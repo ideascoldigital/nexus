@@ -28,6 +28,9 @@ import { watchSandbox } from "@/lib/nexus-sandbox-watch";
 import { NO_CLAUDE_TOKEN } from "@/lib/claude-setup";
 import { clearRunDraft, setRunDraft } from "@/lib/run-drafts";
 import { fnpmPath } from "@/lib/fnpm";
+import { withSkillCommand } from "@/lib/bot-skills";
+import { renderProjectSkills } from "@/lib/nexus-skills";
+import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 
 export const NEXUS_KIND = "nexus";
@@ -370,11 +373,17 @@ async function runClaude(opts: {
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.CLAUDE_CONFIG_DIR;
 
+  // The project's skills: in the instructions every time, and "/name" asks for one.
+  const skills = opts.project ? await loadProjectSkills(opts.project.id) : [];
+  const prompt = withSkillCommand(opts.prompt, skills.map((x) => x.name));
+
   // Attachments go inside the message: the chat has no file tools to open them.
-  const message = nexusMessage(opts.botId, opts.prompt);
+  const message = nexusMessage(opts.botId, prompt);
   const args = nexusClaudeArgs({
     prompt: message.blocks ? null : message.text,
-    systemPrompt: renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()) }),
+    systemPrompt: [renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()) }), renderProjectSkills(skills)]
+      .filter(Boolean)
+      .join("\n\n"),
     mcpConfig,
     allowedTools,
     resume: opts.resume,

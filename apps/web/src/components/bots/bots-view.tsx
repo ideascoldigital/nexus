@@ -635,6 +635,17 @@ function BotWorkspace({
       run: procs.map((p) => ({ repo: p.repo, command: tailCommand(p.logPath), label: p.label })),
     });
   };
+  /** Start commands on this Mac — the chat's Run card, the project card's Run list. */
+  const runCommands = (commands: { repo: string; command: string; label: string }[]) => {
+    if (!bot.projectId) return;
+    // Detached processes, so they outlive a reload; the terminal only shows their output.
+    void startLocalProcesses(bot.projectId, commands)
+      .then((started) => {
+        qc.invalidateQueries({ queryKey: ["local-processes", bot.projectId] });
+        openProcesses(started);
+      })
+      .catch((err) => toast({ title: "Could not start it", description: (err as Error).message, variant: "destructive" }));
+  };
   const [cardOpen, setCardOpen] = useState(false);
   // A wide chat keeps the project card pinned at its top right (and leaves it
   // room); a narrow one shows it as a popover from the chat's name.
@@ -769,16 +780,7 @@ function BotWorkspace({
               </>
             ) : null
           }
-          onRun={(commands) => {
-            if (!bot.projectId) return;
-            // Detached processes, so they outlive a reload; the terminal only shows their output.
-            void startLocalProcesses(bot.projectId, commands)
-              .then((started) => {
-                qc.invalidateQueries({ queryKey: ["local-processes", bot.projectId] });
-                openProcesses(started);
-              })
-              .catch((err) => toast({ title: "Could not start it", description: (err as Error).message, variant: "destructive" }));
-          }}
+          onRun={runCommands}
           insetRight={pinCard ? 340 : 0}
           dockMode="off"
           onDockMode={() => {}}
@@ -792,6 +794,8 @@ function BotWorkspace({
             projectId={bot.projectId}
             pinned={pinCard}
             onClose={() => setCardOpen(false)}
+            onRun={runCommands}
+            onOpenProcess={(p) => openProcesses([p])}
             onOpenSurface={(kind) => {
               setPane("sandbox");
               setSurfaceAsk({ kind, at: Date.now() });

@@ -6,7 +6,7 @@
 // terminal, follow its URL, stop it, or start it again once it ended.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Loader2, RotateCcw, Square, SquareTerminal } from "lucide-react";
+import { ExternalLink, Loader2, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
 
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -56,22 +56,21 @@ export async function startLocalProcesses(
 /** A terminal command that shows a process's output live (Ctrl-C leaves the view, not the app). */
 export const tailCommand = (logPath: string) => `tail -n 400 -F '${logPath.replace(/'/g, `'\\''`)}'`;
 
-export function LocalProcessesStrip({
-  projectId,
-  onOpen,
-}: {
-  projectId: string;
-  /** Show its output in a panel terminal. */
-  onOpen: (proc: LocalProcessView) => void;
-}) {
+/** Stop (or, once ended, remove) and start-again for a project's processes. */
+export function useProcessActions(projectId: string, onOpen: (proc: LocalProcessView) => void) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const list = useLocalProcesses(projectId);
   const refresh = () => qc.invalidateQueries({ queryKey: ["local-processes", projectId] });
   const stop = useMutation({
     mutationFn: async (id: string) => {
       const res = await fetch(`/api/projects/${projectId}/local-processes/${id}`, { method: "DELETE", headers: json, body: "{}" });
       if (!res.ok) throw new Error("Could not stop it");
+    },
+    // Dismissed ones leave at once, not on the next poll.
+    onMutate: (id) => {
+      qc.setQueryData<LocalProcessView[]>(["local-processes", projectId], (old) =>
+        old?.filter((p) => p.running || p.id !== id),
+      );
     },
     onSettled: refresh,
     onError: (err) => toast({ title: (err as Error).message, variant: "destructive" }),
@@ -84,6 +83,20 @@ export function LocalProcessesStrip({
     },
     onError: (err) => toast({ title: "Could not start it again", description: (err as Error).message, variant: "destructive" }),
   });
+
+  return { stop, restart };
+}
+
+export function LocalProcessesStrip({
+  projectId,
+  onOpen,
+}: {
+  projectId: string;
+  /** Show its output in a panel terminal. */
+  onOpen: (proc: LocalProcessView) => void;
+}) {
+  const list = useLocalProcesses(projectId);
+  const { stop, restart } = useProcessActions(projectId, onOpen);
 
   const procs = list.data ?? [];
   if (!procs.length) return null;
@@ -132,16 +145,27 @@ export function LocalProcessesStrip({
                   {stop.isPending && stop.variables === p.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Square className="h-3 w-3 fill-current" />}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => restart.mutate(p)}
-                  disabled={restart.isPending}
-                  className={icon}
-                  aria-label={`Start ${p.label} again`}
-                  title="Start it again"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => restart.mutate(p)}
+                    disabled={restart.isPending}
+                    className={icon}
+                    aria-label={`Start ${p.label} again`}
+                    title="Start it again"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stop.mutate(p.id)}
+                    className={icon}
+                    aria-label={`Remove ${p.label} from the list`}
+                    title="Remove from the list"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </>
               )}
             </span>
           </div>

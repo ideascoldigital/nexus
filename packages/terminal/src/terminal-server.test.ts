@@ -378,3 +378,12 @@ test("an unknown endpoint closes the session instead of falling back to this mac
   assert.ok(!/No such container/i.test(s.output()), s.output());
   s.ws.close();
 });
+
+test("a terminal's shell gets none of the dev server's pnpm environment", async () => {
+  const { shellEnv } = await import("./terminal-server");
+  const env = shellEnv({ HOME: "/h", npm_config_prefix: "/opt/homebrew", npm_lifecycle_event: "dev", PATH: "/x/node_modules/.bin:/usr/bin" });
+  assert.equal(env.HOME, "/h");
+  assert.equal(env.npm_config_prefix, undefined);
+  assert.equal(env.npm_lifecycle_event, undefined);
+  assert.equal(env.PATH, "/usr/bin");
+});

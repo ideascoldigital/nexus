@@ -8,9 +8,10 @@
 // opens on its setup log, and adds a terminal once the machine is running.
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import {
+  Activity,
   ArrowLeft,
   ChevronRight,
   ExternalLink,
@@ -32,10 +33,13 @@ import {
   X,
 } from "lucide-react";
 
+import { startLocalProcesses, tailCommand, type LocalProcessView } from "@/components/bots/local-processes-strip";
+import { ProcessesSurface } from "@/components/bots/processes-surface";
 import { ProjectDetailsPanel } from "@/components/bots/project-details-panel";
 import { ProjectTodos } from "@/components/bots/project-todos";
 import { PullRequestsSurface } from "@/components/bots/pull-requests-surface";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { dockerTerminalTarget } from "@/lib/terminal-target";
@@ -47,7 +51,7 @@ const RealTerminal = dynamic(() => import("@/components/terminal/real-terminal")
   ssr: false,
 });
 
-export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "prs" | "tasks" | "settings";
+export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "processes" | "prs" | "tasks" | "settings";
 /** Kept for the chat header's "Sandbox ▾" menu, which opens one of these. */
 export type SandboxTab = "terminal" | "log";
 
@@ -56,6 +60,7 @@ const SURFACES: { kind: SurfaceKind; label: string; key: string; icon: typeof Sq
   { kind: "files", label: "Files", key: "F", icon: FileIcon },
   { kind: "log", label: "Setup log", key: "L", icon: ScrollText },
   { kind: "preview", label: "Preview", key: "P", icon: Globe },
+  { kind: "processes", label: "Processes", key: "O", icon: Activity },
   { kind: "prs", label: "Pull requests", key: "R", icon: GitPullRequest },
   { kind: "tasks", label: "Tasks", key: "K", icon: ListTodo },
   { kind: "settings", label: "Settings", key: "S", icon: Settings },
@@ -202,30 +207,47 @@ export function ProjectSandboxPanel({
       setActive(tab.id);
     }
   }
+  /**
+   * One terminal per command, on this Mac, in its repository's folder (only
+   * the project's own repositories — never a path from the chat).
+   */
+  const openRuns = (runs: RunRequest[]) => {
+    let next = tabs;
+    let focus: string | null = null;
+    for (const r of runs) {
+      // Already showing that output: go to it instead of opening another.
+      const same = next.find((t) => t.kind === "terminal" && t.command === r.command);
+      if (same) {
+        focus ??= same.id;
+        continue;
+      }
+      const repo = project.data?.repositories.find((x) => x.name === r.repo);
+      const tab = newTab("terminal", next, { local: true, cwd: repo?.localPath ?? here ?? "", command: r.command, title: r.label });
+      next = [...next, tab];
+      focus ??= tab.id;
+    }
+    setTabs(next);
+    if (focus) setActive(focus);
+  };
+  /** A process's live output (its log, tailed) in a terminal tab. */
+  const openProcess = (p: LocalProcessView) => openRuns([{ repo: p.repo, command: tailCommand(p.logPath), label: p.label }]);
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const runHere = (commands: RunRequest[]) => {
+    void startLocalProcesses(projectId, commands)
+      .then((started) => {
+        void qc.invalidateQueries({ queryKey: ["local-processes", projectId] });
+        if (started[0]) openProcess(started[0]);
+      })
+      .catch((err) => toast({ title: "Could not start it", description: (err as Error).message, variant: "destructive" }));
+  };
+
   // The chat header's Sandbox ▾ asked for a surface.
   const [handled, setHandled] = useState(0);
   if (requested && requested.at !== handled && (!requested.run || project.data)) {
     setHandled(requested.at);
-    if (requested.run?.length) {
-      // One terminal per command, on this Mac, in its repository's folder
-      // (only the project's own repositories — never a path from the chat).
-      let next = tabs;
-      let focus: string | null = null;
-      for (const r of requested.run) {
-        // Already showing that output: go to it instead of opening another.
-        const same = next.find((t) => t.kind === "terminal" && t.command === r.command);
-        if (same) {
-          focus ??= same.id;
-          continue;
-        }
-        const repo = project.data?.repositories.find((x) => x.name === r.repo);
-        const tab = newTab("terminal", next, { local: true, cwd: repo?.localPath ?? here ?? "", command: r.command, title: r.label });
-        next = [...next, tab];
-        focus ??= tab.id;
-      }
-      setTabs(next);
-      if (focus) setActive(focus);
-    } else openSurface(requested.kind);
+    if (requested.run?.length) openRuns(requested.run);
+    else openSurface(requested.kind);
   }
 
   // T, F, L, P open surfaces while the panel has focus (not while typing in it).
@@ -342,6 +364,13 @@ export function ProjectSandboxPanel({
           <ProjectDetailsPanel projectId={projectId} bot={bot} embedded />
         ) : activeTab?.kind === "prs" ? (
           <PullRequestsSurface projectId={projectId} />
+        ) : activeTab?.kind === "processes" ? (
+          <ProcessesSurface
+            projectId={projectId}
+            multiRepo={(project.data?.repositories.length ?? 0) > 1}
+            onRun={runHere}
+            onOpen={openProcess}
+          />
         ) : activeTab?.kind === "tasks" ? (
           <div className="h-full overflow-y-auto px-4 py-4">
             <div className="mx-auto w-full max-w-xl">

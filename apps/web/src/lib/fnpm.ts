@@ -37,3 +37,37 @@ export function fnpmRunCommand(pm: string, script: string, install = true): stri
   const run = `fnpm run ${script}`;
   return `[ -d .fnpm ] || fnpm setup ${manager}; ${install ? `fnpm install && ${run}` : run}`;
 }
+
+// Built-in subcommands, never a package.json script in the short form ("pnpm add").
+const BUILTINS = new Set(["add", "remove", "rm", "exec", "dlx", "x", "create", "init", "update", "up", "upgrade", "outdated", "audit", "publish", "link", "ci", "uninstall", "why", "list", "ls", "config", "set", "store", "approve-builds", "rebuild", "install", "i"]);
+
+/**
+ * A plain package-manager command from the chat — "pnpm install && pnpm dev",
+ * "npm run start:dev", "bun install" — as its fnpm equivalent, so fnpm is the
+ * default even when the chat wrote the repo's own manager. Anything else
+ * (flags, extra arguments, other tools, already fnpm) comes back unchanged. Pure.
+ */
+export function toFnpmCommand(command: string): string {
+  const parts = command.trim().split(/\s*&&\s*/);
+  if (parts.length > 2) return command;
+  const pmOf = (s: string) => /^(npm|pnpm|yarn|bun)\b/.exec(s)?.[1] ?? null;
+  const pm = pmOf(parts[0]!);
+  if (!pm || parts.some((p) => pmOf(p) !== pm)) return command;
+  const isInstall = (s: string) => new RegExp(`^${pm}(?: (?:install|i))?$`).test(s) && (s !== pm || pm === "yarn");
+  const scriptOf = (s: string) => {
+    const m = new RegExp(`^${pm} (?:run (\\S+)|(\\S+))$`).exec(s);
+    if (!m) return null;
+    const script = m[1] ?? m[2]!;
+    if (!/^[\w:.-]+$/.test(script)) return null;
+    if (!m[1] && BUILTINS.has(script)) return null;
+    return script;
+  };
+  const setup = `[ -d .fnpm ] || fnpm setup ${pm};`;
+  if (parts.length === 1) {
+    if (isInstall(parts[0]!)) return `${setup} fnpm install`;
+    const script = scriptOf(parts[0]!);
+    return script ? fnpmRunCommand(pm, script, false) : command;
+  }
+  const script = scriptOf(parts[1]!);
+  return isInstall(parts[0]!) && script ? fnpmRunCommand(pm, script, true) : command;
+}

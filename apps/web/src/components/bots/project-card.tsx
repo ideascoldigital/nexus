@@ -2,8 +2,8 @@
 
 // The floating details card of a project chat (spec 39), after T3 Code's:
 // opened from the chat's name, it says where the project runs, opens its
-// folder, lists its repositories and open pull requests, and jumps to the
-// panel's surfaces. Click outside or Escape closes it.
+// folder, lists its repositories, what they can run and open pull requests,
+// and jumps to the panel's surfaces. Click outside or Escape closes it.
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +11,8 @@ import { ChevronDown, FolderGit2, FolderOpen, ListTodo, Monitor, Settings, Squar
 import { siCursor, siZedindustries } from "simple-icons";
 
 import { useProjectSandboxes, type SurfaceKind } from "@/components/bots/project-sandbox-panel";
+import type { LocalProcessView } from "@/components/bots/local-processes-strip";
+import { ProjectRunnables } from "@/components/bots/project-runnables";
 import { PullRequestRow, useProjectPullRequests } from "@/components/bots/pull-requests-surface";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -66,10 +68,16 @@ export function ProjectCard({
   projectId,
   onOpenSurface,
   onClose,
+  onRun,
+  onOpenProcess,
   pinned = false,
 }: {
   projectId: string;
   onOpenSurface: (kind: SurfaceKind) => void;
+  /** Start commands on this Mac (as the chat's Run card does). */
+  onRun: (commands: { repo: string; command: string; label: string }[]) => void;
+  /** Show a running process's output in a panel terminal. */
+  onOpenProcess: (proc: LocalProcessView) => void;
   onClose: () => void;
   /** Always there, at the chat's top right (wide chats); otherwise a popover under its name. */
   pinned?: boolean;
@@ -255,6 +263,20 @@ export function ProjectCard({
           {reposOpen ? "Show less" : `Show ${repos.length - 1} more`}
         </button>
       )}
+
+      {/* What it can run on this Mac. */}
+      <ProjectRunnables
+        projectId={projectId}
+        multiRepo={repos.length > 1}
+        onRun={(commands) => {
+          onRun(commands);
+          if (!pinned) onClose();
+        }}
+        onOpenProcess={(proc) => {
+          onOpenProcess(proc);
+          if (!pinned) onClose();
+        }}
+      />
 
       {/* Open pull requests. */}
       {open.length > 0 && (

@@ -222,6 +222,14 @@ export function BotChat({
     onSuccess: onChange,
     onError: failed("Could not delete the conversation"),
   });
+  const clearChat = useMutation({
+    mutationFn: () => deleteBotConversation(bot.id),
+    onSuccess: () => {
+      onChange();
+      toast({ title: "Conversation cleared", description: "The next message starts a new session." });
+    },
+    onError: failed("Could not clear the conversation"),
+  });
   const [confirm, setConfirm] = useState<"restart" | "delete" | null>(null);
 
   // A sandbox's step-by-step notices ("· pulling …") predate the live strip
@@ -317,22 +325,30 @@ export function BotChat({
   // The "/" menu (spec 38): open while a command is typed alone at the start,
   // until it is picked or dismissed with Escape.
   const skills = useBotSkills(bot.id);
-  // The Nexus chat (spec 39) has no computer, details panel or skills.
+  // The Nexus chat (spec 39) has no computer or details panel; a project's
+  // Nexus chat has skills — the project's, in every message.
   const nexus = bot.kind === "nexus";
+  const skillsHere = !nexus || Boolean(bot.projectId);
   const [skillsOpen, setSkillsOpen] = useState(false);
   // The highlighted row, for the query it was picked on: typing more resets it.
   const [slashSel, setSlashSel] = useState<{ q: string | null; i: number }>({ q: null, i: 0 });
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   const slash = slashQuery(prompt);
   const slashMenu =
-    !nexus && slash !== null && slashDismissed !== prompt
-      ? slashOptions(slash, (skills.data ?? []).filter((s) => s.loaded))
+    slash !== null && slashDismissed !== prompt
+      ? slashOptions(slash, (skills.data ?? []).filter((s) => s.loaded), skillsHere)
       : [];
   const slashActive = slashSel.q === slash ? slashSel.i : 0;
   const setSlashActive = (next: number | ((i: number) => number)) =>
     setSlashSel({ q: slash, i: typeof next === "function" ? next(slashActive) : next });
   const pickSlash = (o: SlashOption) => {
-    if (o.kind === "skills") {
+    if (o.kind === "clear") {
+      // Like Claude Code's /clear: the messages go, and the next one starts a new session.
+      setPrompt("");
+      setPickedSkill(null);
+      files.clear();
+      clearChat.mutate();
+    } else if (o.kind === "skills") {
       setPrompt("");
       setSkillsOpen(true);
     } else {
@@ -743,7 +759,13 @@ export function BotChat({
           </div>
         </div>
       </div>
-      <BotSkillsDialog botId={bot.id} botName={bot.name} open={skillsOpen} onOpenChange={setSkillsOpen} />
+      <BotSkillsDialog
+        botId={bot.id}
+        botName={bot.name}
+        projectName={nexus && bot.projectId ? bot.name : null}
+        open={skillsOpen}
+        onOpenChange={setSkillsOpen}
+      />
       <ConfirmDialog
         open={confirm === "restart"}
         onOpenChange={(o) => !o && setConfirm(null)}

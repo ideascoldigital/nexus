@@ -4,6 +4,10 @@ import { z } from "zod";
 
 import { expandHome } from "@nexux/storage";
 
+import fs from "node:fs";
+import path from "node:path";
+
+import { fnpmPath, toFnpmCommand } from "@/lib/fnpm";
 import { localRequestRejection } from "@/lib/local-request";
 import { listLocalProcesses, startLocalProcess } from "@/lib/local-processes";
 
@@ -42,8 +46,12 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
   const folder = project.repositories.find((r) => r.name === repo)?.localPath;
   if (!folder) return NextResponse.json({ error: `"${repo}" has no folder on this machine` }, { status: 400 });
+  const cwd = expandHome(folder);
+  // fnpm is the default for JavaScript repositories when it is installed, even
+  // when the chat wrote the repo's own package manager.
+  const run = fnpmPath() && fs.existsSync(path.join(cwd, "package.json")) ? toFnpmCommand(command) : command;
   try {
-    const proc = startLocalProcess({ projectId, repo, label: label || repo, command, cwd: expandHome(folder) });
+    const proc = startLocalProcess({ projectId, repo, label: label || repo, command: run, cwd });
     return NextResponse.json(proc, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Could not start it" }, { status: 400 });
