@@ -54,3 +54,20 @@ test("a skill from another workspace is not in the library", async () => {
   const foreign = await prisma.skill.create({ data: { name: "bs-foreign", workspaceId: "ws-other" } });
   assert.equal((await put(bot.id, [foreign.id])).status, 400);
 });
+
+test("a project's Nexus chat turns skills on in the project, and the chat reads them", async () => {
+  const project = await prisma.project.create({ data: { name: "Booking", workspacePath: "/tmp/booking" } });
+  const chat = await prisma.bot.create({ data: { name: "Booking", kind: "nexus", projectId: project.id } });
+  const skill = await prisma.skill.create({ data: { name: "bs-house-style", description: "How we write code", body: "Use tabs." } });
+
+  assert.equal((await put(chat.id, [skill.id])).status, 200);
+  const rows = await prisma.projectSkill.findMany({ where: { projectId: project.id } });
+  assert.deepEqual(rows.map((r) => r.skillId), [skill.id]);
+  assert.equal(await prisma.botSkill.count({ where: { botId: chat.id } }), 0);
+
+  const { loadProjectSkills } = await import("@/services/project-skill-store");
+  assert.deepEqual(await loadProjectSkills(project.id), [{ name: "bs-house-style", description: "How we write code", body: "Use tabs." }]);
+
+  await put(chat.id, []);
+  assert.equal(await prisma.projectSkill.count({ where: { projectId: project.id } }), 0);
+});
