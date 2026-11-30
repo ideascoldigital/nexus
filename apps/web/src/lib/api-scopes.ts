@@ -18,6 +18,8 @@ export const API_SCOPES = [
   "tasks:write",
   "sandboxes:read",
   "sandboxes:write",
+  "drive:read",
+  "drive:write",
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];

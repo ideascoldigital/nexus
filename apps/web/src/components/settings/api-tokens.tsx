@@ -97,6 +97,14 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
     label: "Control sandboxes",
     detail: "Launch, pause and resume machines — this provisions real infrastructure and costs money.",
   },
+  "drive:read": {
+    label: "Read Google Drive",
+    detail: "Search and read files in the connected Google Drive — only in the Nexus chat, as its access allows.",
+  },
+  "drive:write": {
+    label: "Add to Google Drive",
+    detail: "Create new files and folders in the connected Google Drive. Never edits or deletes existing ones.",
+  },
 };
 
 /** The one scope worth a second look before handing the token to something. */

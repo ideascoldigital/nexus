@@ -155,6 +155,28 @@ test("the system prompt carries the job, the computer rules and the input marker
   assert.doesNotMatch(bare, /whose job is/);
 });
 
+test("apps it can ask for are listed with the connect block, never the connection string", () => {
+  const p = renderBotSystemPrompt({
+    name: "B",
+    needsInputMarker: "Q:",
+    connectable: [{ id: "mongodb", name: "MongoDB", tagline: "Query your database" }],
+  });
+  assert.match(p, /# Connecting apps/);
+  assert.match(p, /- `mongodb` — MongoDB: Query your database/);
+  const example = p.match(/```connect-app\n(.*)\n```/)![1]!;
+  assert.equal(JSON.parse(example).app, "mongodb");
+  assert.match(p, /don't ask for the connection string, token or password in the chat/);
+  assert.doesNotMatch(renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:" }), /# Connecting apps/);
+});
+
+test("Drive in the prompt: its tools, read everything, create new, never edit what exists", () => {
+  const p = renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:", drive: ["me@x.com"] });
+  assert.match(p, /# Google Drive\n\nThe user connected Google Drive for you: `me@x.com`/);
+  assert.match(p, /`drive_read`/);
+  assert.match(p, /cannot edit, move or delete files that already exist/);
+  assert.doesNotMatch(renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:" }), /# Google Drive/);
+});
+
 test("the screen URL is loopback and starts view-only", () => {
   const url = new URL(botVncUrl(49153, "p&w"));
   assert.equal(url.host, "127.0.0.1:49153");

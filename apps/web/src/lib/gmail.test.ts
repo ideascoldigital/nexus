@@ -73,7 +73,7 @@ test("which apps a token covers is read off its scopes", () => {
 });
 
 test("apps from the browser: known names only, Gmail when none", () => {
-  assert.deepEqual(parseApps(["calendar", "calendar", "drive"]), ["calendar"]);
+  assert.deepEqual(parseApps(["calendar", "calendar", "drive", "photos"]), ["calendar", "drive"]);
   assert.deepEqual(parseApps(undefined), ["gmail"]);
   assert.deepEqual(parseApps("calendar"), ["gmail"]);
   assert.deepEqual(scopesFor(["gmail"]), GOOGLE_SCOPES);

@@ -19,6 +19,8 @@ export const SCOPES = [
   "tasks:write",
   "sandboxes:read",
   "sandboxes:write",
+  "drive:read",
+  "drive:write",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];
@@ -213,6 +215,12 @@ export type NexuxContext = {
     newText: string,
     all?: boolean,
   ): Promise<unknown>;
+  /**
+   * Spec 41 — Google Drive, as the caller (the Nexus chat) may use it: the
+   * accounts its access list allows. `call.tool` is one of accounts, search,
+   * read, create_folder, create_file. Refuses outside a chat that has a bot.
+   */
+  drive(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
   getActivity(): Promise<ActivitySummary>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;

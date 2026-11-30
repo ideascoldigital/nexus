@@ -40,10 +40,30 @@ GitHub), and which bots may use it (all by default, like the vault).
   scoped tokens and limits each app to the bots chosen for it.
 - Disconnect deletes the row; bots lose the app on their next message.
 
+## Connecting from the chat
+
+A bot used to answer "add a MongoDB server in Nexus" with setup steps, or ask
+for the connection string in the chat. Now its system prompt lists the catalog
+apps it does not have (`connectable`: MCP apps without a server for it; Gmail and
+Calendar when it has no account and reaches Nexus), and it asks for one by
+ending a reply with:
+
+```connect-app
+{"app": "mongodb", "reason": "to read the new and existing sign-ups"}
+```
+
+`lib/bot-connect.ts` pulls the block out in `splitReply`; the chat shows a
+`ConnectAppCard` — the app, why, Connect — whose dialog is Connect Apps' own
+`McpSetup` form, starting with only that bot allowed. Saving goes straight to
+`/api/connectors`, then the card sends "I connected MongoDB…" as the user's
+message; MCP servers load per message, so that very reply has the tools. An app
+already connected for other bots shows "Let <bot> use it" instead (adds the bot
+to `botIds`). Works in every bot's chat, not only project chats.
+
 ## Not in v1
 
-- Apps whose MCP needs OAuth (Vercel, Linear, Cloudflare, Figma, Google Drive):
-  an MCP OAuth client in Nexus, or more scopes on the Google app (as Calendar
-  did, spec 36).
+- Apps whose MCP needs OAuth (Vercel, Linear, Cloudflare, Figma): an MCP OAuth
+  client in Nexus. (Google Drive took the other road — more scopes on the Google
+  app, spec 41 — as Calendar did, spec 36.)
 - Checking a token works before saving (each app has its own "who am I").
 - The Mac's own apps (Messages, Notes, …): bots run in Linux computers.

@@ -41,7 +41,7 @@ const RUN_TIMEOUT_MS = 15 * 60_000;
  * What the chat may do: create projects, read the rest, launch sandboxes —
  * a cloud one only after the user taps Confirm (nexus-confirmations).
  */
-export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read"];
+export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write"];
 /** Of sandboxes:write, only launching for now: no pause/resume, data reset or stack repair from the chat. */
 const NEXUS_TOOL_DENY = new Set(["nexux_sandbox_power", "nexux_reset_sandbox_data", "nexux_repair_stack"]);
 
@@ -146,6 +146,7 @@ async function drain(botId: string): Promise<void> {
       // It reports on its own: steps as they happen, then ready or failed.
       onSandboxLaunched: (sandboxId) => watchSandbox(botId, sandboxId, (p) => enqueueNexusPrompt(botId, p)),
       deny: [...NEXUS_TOOL_DENY],
+      botId,
     });
     const started = Date.now();
     let outcome: RunOutcome;
@@ -278,6 +279,14 @@ export function renderNexusSystemPrompt(
           "For JavaScript repositories, use the repository's own package manager. Once, you may mention fnpm (github.com/ideascoldigital/fnpm — keeps the lockfile and audits packages before they install), which Nexus uses by default when it is installed.",
         ]),
     "A project does not need a sandbox to be worked on. When the user asks about its code, find it with nexux_list_files and read it with nexux_read_file — a big file comes in parts: keep calling with the `next` offset until you have what you need, never answer from a partial read. When the user asks for a change, make it yourself with nexux_edit_file (exact text from the file, small unique pieces; all: true for a repeated string) or nexux_write_file for a new file, then say in a line or two what you changed. Do not offer to hand them text to paste, or send them to another tool, for something you can edit. Files marked secret (.env, keys, .git) cannot be read or written — say so, never ask the user to paste them. To run commands, point the user to the Terminal in the panel.",
+    "",
+    "# Google Drive",
+    "When the user points at something in their Google Drive (a PRD, a spec, a sheet), or asks you to put something there, use the nexux_drive_* tools: nexux_drive_search to find it, nexux_drive_read to read Docs, Slides, Sheets (as CSV) and text files — in parts, following `next` until it is null —, nexux_drive_create_file / nexux_drive_create_folder for new ones (with convertTo: document, Markdown becomes a Google Doc). You can read everything and create new files; you cannot edit, move or delete existing ones — for a new version, create a new file. Give the user the link of what you create.",
+    "If nexux_drive_accounts comes back empty, Drive is not connected for this chat: say so in one line and end your reply with this card, which lets the user connect it right there (never ask for a password or token in the chat):",
+    "",
+    "```connect-app",
+    '{"app": "google-drive", "reason": "to read the PRD in your Drive"}',
+    "```",
     "",
     "# How you talk",
     "Reply in the user's language. Short, warm, plain messages; no headings. Never invent ids or paths — get them from the tools.",

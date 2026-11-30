@@ -1,14 +1,14 @@
 "use client";
 
-// Google for bots — Gmail (spec 34) and Calendar (spec 36): set up the user's
-// own Google OAuth app once, then connect accounts through Google's consent
-// screen in their browser. One account can have either app or both; adding one
-// later is an incremental consent that keeps the other. Bots use them through
+// Google for bots — Gmail (spec 34), Calendar (spec 36) and Drive (spec 41):
+// set up the user's own Google OAuth app once, then connect accounts through
+// Google's consent screen in their browser. One account can have any of the
+// apps; adding one later is an incremental consent that keeps the others. Bots use them through
 // Nexus — the tokens stay sealed here.
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ChevronDown, ChevronRight, ExternalLink, Loader2, Mail, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, ExternalLink, HardDrive, Loader2, Mail, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -48,6 +48,20 @@ const APPS: Record<GoogleAppName, { name: string; short: string; tagline: string
     icon: CalendarDays,
     empty: "No account yet. Connect one and your bots read and schedule on your calendar through Nexus.",
   },
+  drive: {
+    name: "Google Drive",
+    short: "Drive",
+    tagline: "bots and Nexus find, read and create files",
+    icon: HardDrive,
+    empty: "No account yet. Connect one and your bots and Nexus read your Drive and create new files in it, through Nexus.",
+  },
+};
+
+/** The API each app needs enabled in the user's Google Cloud project. */
+const APIS: Record<GoogleAppName, { label: string; url: string }> = {
+  gmail: { label: "Gmail API", url: "https://console.cloud.google.com/apis/library/gmail.googleapis.com" },
+  calendar: { label: "Google Calendar API", url: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" },
+  drive: { label: "Google Drive API", url: "https://console.cloud.google.com/apis/library/drive.googleapis.com" },
 };
 
 const hasApp = (a: GoogleAccount, app: GoogleAppName) => a.status === "connected" && a.apps.includes(app);
@@ -135,15 +149,15 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
               {meta.empty}
             </p>
           )}
-          {which === "calendar" && (
+          {which !== "gmail" && (
             <p className="px-1 text-[11.5px] text-muted-foreground">
-              Set the app up before Calendar existed? Enable the{" "}
+              Set the app up before {APPS[which].short} existed? Enable the{" "}
               <button
                 type="button"
-                onClick={() => void openExternal("https://console.cloud.google.com/apis/library/calendar-json.googleapis.com")}
+                onClick={() => void openExternal(APIS[which].url)}
                 className="underline underline-offset-2 hover:text-foreground"
               >
-                Google Calendar API
+                {APIS[which].label}
               </button>{" "}
               in its project too.
             </p>
@@ -268,16 +282,15 @@ function AppSetup({ clientId, onDone, onCancel }: { clientId: string | null; onD
   return (
     <div className="space-y-3 rounded-2xl border border-border bg-card/60 px-4 py-3.5">
       <p className="text-[12.5px] text-muted-foreground">
-        Gmail and Google Calendar need a Google OAuth app of your own — one time, about five minutes, and the same
-        app serves both. With a Google Workspace account, make it <span className="text-foreground">Internal</span>:
+        Gmail, Google Calendar and Google Drive need a Google OAuth app of your own — one time, about five minutes,
+        and the same app serves all three. With a Google Workspace account, make it <span className="text-foreground">Internal</span>:
         no review by Google, and access does not expire.
       </p>
       <ol className="list-decimal space-y-1 pl-5 text-[12.5px] text-muted-foreground">
         <li>In {link("https://console.cloud.google.com/projectcreate", "Google Cloud")}, create a project (or pick one).</li>
         <li>
-          Enable the {link("https://console.cloud.google.com/apis/library/gmail.googleapis.com", "Gmail API")} and the{" "}
-          {link("https://console.cloud.google.com/apis/library/calendar-json.googleapis.com", "Google Calendar API")} —
-          the ones your bots will use.
+          Enable the {link(APIS.gmail.url, APIS.gmail.label)}, the {link(APIS.calendar.url, APIS.calendar.label)} and the{" "}
+          {link(APIS.drive.url, APIS.drive.label)} — the ones your bots will use.
         </li>
         <li>
           In {link("https://console.cloud.google.com/auth/branding", "Google Auth Platform")}, set up the app with
