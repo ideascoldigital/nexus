@@ -105,6 +105,22 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
     label: "Add to Google Drive",
     detail: "Create new files and folders in the connected Google Drive. Never edits or deletes existing ones.",
   },
+  "gmail:read": {
+    label: "Read Gmail",
+    detail: "Search and read the connected Gmail — only in the Nexus chat, as its access allows.",
+  },
+  "gmail:write": {
+    label: "Draft and send email",
+    detail: "Save drafts and send email from the connected Gmail — only in the Nexus chat.",
+  },
+  "calendar:read": {
+    label: "Read Google Calendar",
+    detail: "Read the agenda and free time of the connected Google Calendar — only in the Nexus chat.",
+  },
+  "calendar:write": {
+    label: "Change Google Calendar",
+    detail: "Create, move and cancel events in the connected Google Calendar — only in the Nexus chat.",
+  },
 };
 
 /** The one scope worth a second look before handing the token to something. */

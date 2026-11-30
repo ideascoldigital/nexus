@@ -17,6 +17,8 @@ import type {
 
 import { createTask } from "@/lib/task-manager";
 import { runDriveTool, type DriveCall } from "@/services/drive-tools";
+import { gmailCallSchema, parseCall, runGmailTool, type ToolOutcome } from "@/services/gmail-tools";
+import { calendarCallSchema, runCalendarTool } from "@/services/calendar-tools";
 import {
   getSandboxReadiness,
   launchSandbox,
@@ -287,6 +289,18 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       const out = await runDriveTool(opts.botId, call as unknown as DriveCall);
       if (!out.ok) throw new Error(out.error);
       return out.result;
+    },
+
+    async gmail(call) {
+      if (!opts.botId) throw new Error("Gmail is only available in the Nexus chat.");
+      const parsed = parseCall(gmailCallSchema, call, "gmail");
+      return resultOf(parsed.ok ? await runGmailTool(opts.botId, parsed.call) : parsed);
+    },
+
+    async calendar(call) {
+      if (!opts.botId) throw new Error("Google Calendar is only available in the Nexus chat.");
+      const parsed = parseCall(calendarCallSchema, call, "calendar");
+      return resultOf(parsed.ok ? await runCalendarTool(opts.botId, parsed.call) : parsed);
     },
 
     async scanDirectory(directory: string) {
@@ -679,4 +693,10 @@ export async function resolveEndpointArg(
     );
   }
   return endpoint.id;
+}
+
+/** A tool's answer, or its error thrown for the MCP layer to hand back to the model. */
+function resultOf(out: ToolOutcome | { ok: false; error: string }): unknown {
+  if (!out.ok) throw new Error(out.error);
+  return out.result;
 }

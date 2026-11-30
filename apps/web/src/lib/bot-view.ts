@@ -12,6 +12,7 @@ import { isHandback, isIntro } from "@/lib/bot-prompts";
 import { restartedRun } from "@/lib/bot-restart";
 import { describeCron, routineRun, splitReply } from "@/lib/bot-routines";
 import { BOT_SHAPES } from "@/lib/bot-shapes";
+import { connectorById } from "@/lib/connectors";
 
 export const botInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
@@ -239,6 +240,7 @@ export function botPreview(
   if (reply.mails.length) return reply.mails.length === 1 ? `Email to review · ${clean(reply.mails[0]!.subject)}` : `${reply.mails.length} emails to review`;
   if (reply.handoffs.length) return `Sent to ${reply.handoffs[0]!.to}`;
   if (reply.routines.length) return `Updated routine · ${reply.routines[0]!.name}`;
+  if (reply.connects.length) return `Wants to connect ${connectorById(reply.connects[0]!.app)?.name ?? reply.connects[0]!.app}`;
   return "Done";
 }
 

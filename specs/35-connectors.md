@@ -60,6 +60,21 @@ message; MCP servers load per message, so that very reply has the tools. An app
 already connected for other bots shows "Let <bot> use it" instead (adds the bot
 to `botIds`). Works in every bot's chat, not only project chats.
 
+### In the Nexus chat
+
+The Nexus chat (spec 39) offers and uses the whole catalog too, as its own bot
+row — the same per-app bot lists decide. Gmail, Calendar and Drive go through
+Nexus (`nexux_gmail_*`, `nexux_calendar_*`, `nexux_drive_*`; `services/*-tools.ts`
+is the one implementation behind both the bots' relays and these tools). An MCP
+app is added to the chat's `--mcp-config` with `mcp__<id>` allowed: it has no
+computer, so a local server (`npx`) runs on this Mac. `lib/nexus-apps.ts` starts
+it through a tiny `node -e` launcher that hands it only PATH, HOME, a few locale
+variables and its own `env` — never Nexus's environment (the Claude token, the
+vault key); its secret stays in `env`, off the command line. Remote servers
+(GitHub, Stripe) are used as they are. The chat's instructions list what it
+has and what it can ask for (`connectable`), and the inbox previews a reply
+that is only a card as "Wants to connect MongoDB".
+
 ## Not in v1
 
 - Apps whose MCP needs OAuth (Vercel, Linear, Cloudflare, Figma): an MCP OAuth

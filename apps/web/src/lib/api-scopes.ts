@@ -20,6 +20,10 @@ export const API_SCOPES = [
   "sandboxes:write",
   "drive:read",
   "drive:write",
+  "gmail:read",
+  "gmail:write",
+  "calendar:read",
+  "calendar:write",
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];

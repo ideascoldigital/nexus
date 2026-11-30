@@ -39,6 +39,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (url.startsWith("https://openidconnect.googleapis.com/v1/userinfo")) return json(200, { email: "me@example.com" });
   const u = new URL(url);
+  if (url.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages")) return json(200, { messages: [], resultSizeEstimate: 0 });
+  if (u.pathname === "/calendar/v3/users/me/calendarList") {
+    return json(200, { items: [{ id: "me@example.com", summary: "Me", accessRole: "owner", primary: true }] });
+  }
   if (u.pathname === "/drive/v3/files" && method === "GET") return json(200, { files: [DOC, PDF] });
   if (u.pathname === `/drive/v3/files/${DOC.id}/export`) return new Response("Line one\nLine two");
   if (u.pathname === `/drive/v3/files/${DOC.id}`) return json(200, DOC);
@@ -164,4 +168,24 @@ test("the Nexus chat uses Drive as its own bot; API tokens without a chat get no
   await patchAccount(req("", "PATCH", { botIds: ["someone-else"] }), p({ accountId: account.id }));
   await assert.rejects(ctx.drive({ tool: "search" }), /No Google Drive is connected for you/);
   await assert.rejects(createMcpContext().drive({ tool: "accounts" }), /only available in the Nexus chat/);
+});
+
+test("the Nexus chat reads Gmail and Calendar as its own bot, with the bots' validation", async () => {
+  const CALENDAR = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly";
+  granted = `openid email ${GMAIL} ${CALENDAR}`;
+  await consent(["gmail", "calendar"]);
+  const chat = await prisma.bot.create({ data: { name: "Nexus", kind: "nexus" } });
+  const ctx = createMcpContext({ botId: chat.id });
+
+  assert.deepEqual(await ctx.gmail({ tool: "accounts" }), ["me@example.com"]);
+  await ctx.gmail({ tool: "search", query: "from:ana@x.com" });
+  assert.ok(calls.some((c) => c.url.includes("gmail/v1/users/me/messages") && c.auth === "Bearer at-1"));
+  await assert.rejects(ctx.gmail({ tool: "send", to: "not an address", subject: "x" }), /must be email addresses/);
+  await assert.rejects(ctx.gmail({ tool: "delete" }), /gmail: tool/, "only the tools the bots have");
+
+  const cals = (await ctx.calendar({ tool: "calendars" })) as Array<{ id: string }>;
+  assert.equal(cals[0]!.id, "me@example.com");
+  await assert.rejects(ctx.calendar({ tool: "events", timeMin: "tomorrow", timeMax: "later" }), /with an offset/);
+  assert.deepEqual(await ctx.drive({ tool: "accounts" }), [], "Drive was not consented");
+  await assert.rejects(createMcpContext().gmail({ tool: "accounts" }), /only available in the Nexus chat/);
 });

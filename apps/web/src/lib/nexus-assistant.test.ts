@@ -97,3 +97,19 @@ test("a project chat is created from the New Bot dialog, with no computer and it
   assert.equal(run?.session.containerName, "nexus-host");
   assert.equal(run?.session.status, "host");
 });
+
+test("the chat's instructions name its connected apps and offer the rest with a connect card", () => {
+  const prompt = renderNexusSystemPrompt(null, {
+    apps: {
+      servers: { mongodb: { type: "stdio", command: "node" } },
+      connected: [{ id: "mongodb", name: "MongoDB" }],
+      connectable: [{ id: "slack", name: "Slack", tagline: "Read and post messages" }],
+    },
+  });
+  assert.match(prompt, /MongoDB \(mcp__mongodb__\*\)/);
+  assert.match(prompt, /- `slack` — Slack/);
+  assert.match(prompt, /```connect-app/);
+  assert.match(prompt, /nexux_gmail_send sends at once/);
+  // Nothing left to connect: no card offered.
+  assert.doesNotMatch(renderNexusSystemPrompt(null, { apps: { servers: {}, connected: [], connectable: [] } }), /```connect-app/);
+});

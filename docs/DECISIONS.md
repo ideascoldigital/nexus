@@ -1007,3 +1007,11 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 **Decision:** in a chat run, the MCP context's launch asks a gate first. Unapproved, the tool fails with an action id; the chat shows a confirm card; the user's Confirm is an HTTP call to Nexus that approves that exact action (same project, provider, name) for one use within 30 minutes. Local and endpoint sandboxes, which cost nothing, skip it. Saved API tokens keep their old behaviour: `sandboxes:write` on the token is the consent.
 
 **Consequences:** approvals live in memory, so a restart between the card and the tap means asking again. The same gate will cover destroying sandboxes and adding credentials when the chat gets those.
+
+## D-105 — The Nexus chat runs connected MCP apps on the host, in a clean environment (2026-11-30)
+
+**Context:** bots and the Nexus chat can now ask to connect an app from a card in the chat (spec 35). The user wanted every app connectable from every chat. Bots run an app's MCP server (`npx …`) inside their Docker computer, but the Nexus chat has no computer, and AGENTS.md allowed it only Nexus's own MCP server.
+
+**Decision:** Gmail, Calendar and Drive reach the chat as `nexux_*` tools backed by the same dispatchers as the bots' relays (`services/{gmail,calendar,drive}-tools.ts`), so the Google token never leaves Nexus. Catalog MCP apps join the chat's `--mcp-config` with `mcp__<id>` allowed, as decided by the same per-app bot lists. A local server runs on the host through a `node -e` launcher that drops everything but PATH, HOME, a few locale variables and the server's own `env`. That keeps the Claude token and the vault key out of third-party packages, and the secret stays off the command line. The AGENTS.md rule was widened by the user's choice.
+
+**Consequences:** a connected `npx` app is third-party code running on the Mac as the user, with its own token. The catalog picks official packages, and read-only stays the default for databases. The first message after connecting may wait while `npx` downloads the server (`MCP_TIMEOUT` is raised to 2 minutes). The model still has no shell: it gets only the tools those servers expose.

@@ -392,3 +392,32 @@ test("Drive: reads under drive:read, anything that creates under drive:write, al
   const readOnly = await callTool(ctx, ["drive:read"], "nexux_drive_create_folder", { name: "x" });
   assert.equal(readOnly.ok, false, "a read-only token cannot create");
 });
+
+test("Gmail and Calendar: reads and writes under their own scopes, shaped and handed to ctx", async () => {
+  assert.deepEqual(
+    toolsFor(["gmail:read"]).map((t) => t.name),
+    ["nexux_gmail_accounts", "nexux_gmail_search", "nexux_gmail_read"],
+  );
+  assert.deepEqual(toolsFor(["gmail:write"]).map((t) => t.name), ["nexux_gmail_draft", "nexux_gmail_send"]);
+  assert.deepEqual(
+    toolsFor(["calendar:write"]).map((t) => t.name),
+    ["nexux_calendar_create_event", "nexux_calendar_update_event", "nexux_calendar_delete_event"],
+  );
+
+  const seen: Array<{ app: string; call: Record<string, unknown> }> = [];
+  const { ctx } = stubContext({
+    gmail: async (call) => (seen.push({ app: "gmail", call }), { ok: true }),
+    calendar: async (call) => (seen.push({ app: "calendar", call }), { ok: true }),
+  });
+  // Unknown keys are dropped and `tool` cannot be overridden by the model.
+  await callTool(ctx, ALL, "nexux_gmail_send", { to: "a@x.com", subject: "Hi", tool: "draft", extra: 1 });
+  assert.deepEqual(seen.at(-1), { app: "gmail", call: { to: "a@x.com", subject: "Hi", tool: "send" } });
+  await callTool(ctx, ALL, "nexux_calendar_events", { timeMin: "2026-11-24T00:00:00-05:00", timeMax: "2026-11-25T00:00:00-05:00" });
+  assert.equal(seen.at(-1)!.call.tool, "events");
+
+  const missing = await callTool(ctx, ALL, "nexux_calendar_create_event", { start: "2026-11-24T10:00" });
+  assert.equal(missing.ok, false);
+  const readOnly = await callTool(ctx, ["gmail:read"], "nexux_gmail_send", { to: "a@x.com" });
+  assert.equal(readOnly.ok, false);
+  assert.equal(seen.length, 2);
+});

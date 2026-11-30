@@ -21,6 +21,10 @@ export const SCOPES = [
   "sandboxes:write",
   "drive:read",
   "drive:write",
+  "gmail:read",
+  "gmail:write",
+  "calendar:read",
+  "calendar:write",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];
@@ -221,6 +225,10 @@ export type NexuxContext = {
    * read, create_folder, create_file. Refuses outside a chat that has a bot.
    */
   drive(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
+  /** Gmail, as the caller (the Nexus chat) may use it (spec 34). Validated on Nexus's side. */
+  gmail(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
+  /** Google Calendar, as the caller (the Nexus chat) may use it (spec 36). Validated on Nexus's side. */
+  calendar(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
   getActivity(): Promise<ActivitySummary>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;
