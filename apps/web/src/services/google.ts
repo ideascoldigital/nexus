@@ -119,7 +119,7 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
   return json;
 }
 
-const APP_NAMES: Record<GoogleApp, string> = { gmail: "Gmail", calendar: "Google Calendar" };
+const APP_NAMES: Record<GoogleApp, string> = { gmail: "Gmail", calendar: "Google Calendar", drive: "Google Drive" };
 
 /** "Gmail and Google Calendar" — for messages. */
 export function appNames(apps: GoogleApp[]): string {

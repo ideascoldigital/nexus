@@ -89,6 +89,7 @@ import {
 } from "@/lib/nexus-cards";
 import { RunCard } from "@/components/bots/run-card";
 import { CredentialCard } from "@/components/bots/credential-card";
+import { ConnectAppCard } from "@/components/bots/connect-app-card";
 import { ConfirmCard } from "@/components/bots/confirm-card";
 import { ProjectSourceCard } from "@/components/bots/project-source-card";
 import { findTeammate, handoffRun, replyRun } from "@/lib/bot-handoffs";
@@ -1537,7 +1538,8 @@ const RunMessages = memo(function RunMessages({
             {(reply?.body ||
               (!reply?.routines.length &&
                 !reply?.handoffs.length &&
-                !reply?.mails.length)) && (
+                !reply?.mails.length &&
+                !reply?.connects.length)) && (
               <Bubble>
                 {reply?.body ? (
                   <MarkdownReport variant="chat">{reply.body}</MarkdownReport>
@@ -1550,6 +1552,18 @@ const RunMessages = memo(function RunMessages({
             {mails}
           </>
         ))}
+
+      {/* "Connect MongoDB": an app the bot asked for, connected right here. */}
+      {reply?.connects.map((c) => (
+        <ConnectAppCard
+          key={c.app}
+          app={c.app}
+          reason={c.reason}
+          bot={bot}
+          disabled={!canChoose}
+          onConnected={onChoose}
+        />
+      ))}
 
       {reply?.routines.map((r, i) => (
         <p

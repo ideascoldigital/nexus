@@ -1,6 +1,8 @@
 import { READ_TOOLS } from "./tools/read";
 import { WRITE_TOOLS } from "./tools/write";
 import { PROJECT_TOOLS } from "./tools/projects";
+import { DRIVE_TOOLS } from "./tools/drive";
+import { GOOGLE_TOOLS } from "./tools/google";
 import {
   ScopeError,
   type NexuxContext,
@@ -23,6 +25,8 @@ export const TOOLS: readonly ToolDefinition<any>[] = [
   ...READ_TOOLS,
   ...WRITE_TOOLS,
   ...PROJECT_TOOLS,
+  ...DRIVE_TOOLS,
+  ...GOOGLE_TOOLS,
 ];
 
 export function toolByName(name: string): ToolDefinition | undefined {

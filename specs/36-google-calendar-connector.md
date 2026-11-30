@@ -67,4 +67,4 @@ answers Calendar calls with an "API not enabled" error, which the bot relays.
 
 - Reminders, recurrence rules on create, colours, working hours.
 - Responding to invitations (accept/decline) as the user.
-- Drive: same app and consent, more scopes — next.
+- Drive: same app and consent, more scopes — done in spec 41.

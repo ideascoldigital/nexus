@@ -139,6 +139,11 @@ test("botPreview is one clean line per run state", () => {
     botPreview({ ...run, status: "queued", prompt: "[nexux:restarted] to load the new tool" }),
     "Restarting its computer…",
   );
+  // A reply that is only a connect card says which app it asks for.
+  assert.equal(
+    botPreview({ ...run, result: '```connect-app\n{"app": "mongodb", "reason": "to read sign-ups"}\n```' }),
+    "Wants to connect MongoDB",
+  );
   assert.equal(botPreview(null), null);
 });
 

@@ -2,11 +2,13 @@
 // project. It is a bot of kind "nexus" so it reuses the whole chat — the
 // inbox, bubbles, choice cards, unread marks — but it has no computer: each
 // message runs Claude Code on this machine (AGENTS.md's second sanctioned
-// exception) with nothing but Nexus's own MCP tools. No shell, no file reads
-// or edits, no user settings or hooks: `--tools ""`, `--strict-mcp-config`,
-// `--allowedTools` limited to the granted `nexux_*` tools, run from an empty
-// folder. Credentials never reach it; the tools name them and Nexus applies
-// them on its side.
+// exception) with nothing but Nexus's own MCP tools and the MCP servers of the
+// apps connected for that chat (lib/nexus-apps: a local one runs here with a
+// clean environment). No shell, no built-in file reads or edits, no user
+// settings or hooks: `--tools ""`, `--strict-mcp-config`, `--allowedTools`
+// limited to the granted `nexux_*` tools and those apps' servers, run from an
+// empty folder. Credentials never reach the model; the tools name them and
+// Nexus (or the app's server) applies them.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -32,6 +34,8 @@ import { withSkillCommand } from "@/lib/bot-skills";
 import { renderProjectSkills } from "@/lib/nexus-skills";
 import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
+import type { NexusApps } from "@/lib/nexus-apps";
+import { nexusApps } from "@/services/nexus-apps";
 
 export const NEXUS_KIND = "nexus";
 /** The row every Nexus chat's runs hang off — it has no container. */
@@ -41,7 +45,7 @@ const RUN_TIMEOUT_MS = 15 * 60_000;
  * What the chat may do: create projects, read the rest, launch sandboxes —
  * a cloud one only after the user taps Confirm (nexus-confirmations).
  */
-export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read"];
+export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write"];
 /** Of sandboxes:write, only launching for now: no pause/resume, data reset or stack repair from the chat. */
 const NEXUS_TOOL_DENY = new Set(["nexux_sandbox_power", "nexux_reset_sandbox_data", "nexux_repair_stack"]);
 
@@ -146,6 +150,7 @@ async function drain(botId: string): Promise<void> {
       // It reports on its own: steps as they happen, then ready or failed.
       onSandboxLaunched: (sandboxId) => watchSandbox(botId, sandboxId, (p) => enqueueNexusPrompt(botId, p)),
       deny: [...NEXUS_TOOL_DENY],
+      botId,
     });
     const started = Date.now();
     let outcome: RunOutcome;
@@ -224,7 +229,7 @@ type RunOutcome = {
 export function renderNexusSystemPrompt(
   project: { id: string; name: string } | null,
   /** fnpm is installed on this Mac: installs and scripts go through it by default. */
-  opts: { fnpm?: boolean } = {},
+  opts: { fnpm?: boolean; apps?: Pick<NexusApps, "connected" | "connectable" | "servers"> } = {},
 ): string {
   return [
     "You are Nexus, the assistant that runs the user's Nexus app — a local-first workspace where they keep projects (their repositories), sandboxes that run them, and AI teammates (bots). The user drives everything by talking to you; there are no other screens for projects. Act through the nexux_* tools. You have no shell, but you can work on the project's own files on this Mac (no sandbox needed): nexux_list_files, nexux_read_file, nexux_edit_file and nexux_write_file.",
@@ -279,6 +284,7 @@ export function renderNexusSystemPrompt(
         ]),
     "A project does not need a sandbox to be worked on. When the user asks about its code, find it with nexux_list_files and read it with nexux_read_file — a big file comes in parts: keep calling with the `next` offset until you have what you need, never answer from a partial read. When the user asks for a change, make it yourself with nexux_edit_file (exact text from the file, small unique pieces; all: true for a repeated string) or nexux_write_file for a new file, then say in a line or two what you changed. Do not offer to hand them text to paste, or send them to another tool, for something you can edit. Files marked secret (.env, keys, .git) cannot be read or written — say so, never ask the user to paste them. To run commands, point the user to the Terminal in the panel.",
     "",
+    ...renderAppsSection(opts.apps),
     "# How you talk",
     "Reply in the user's language. Short, warm, plain messages; no headings. Never invent ids or paths — get them from the tools.",
     "Code goes in fenced blocks with its language (```ts, ```bash, ```pine…). When you name a file of the project, link it with its absolute path, optionally with a line: [caja.pine](/Users/…/caja.pine:42) — the app opens it in the user's editor.",
@@ -291,6 +297,38 @@ export function renderNexusSystemPrompt(
     "The app shows the options as buttons and adds a \"Something else\" choice by itself, so never add an \"other\" option. Put the question only in the block. When the user picks one, its text comes back as their message.",
     `When you need something typed (a folder path, a URL), end your reply with a final line starting exactly with "${NEEDS_INPUT_MARKER}" followed by the question.`,
   ].join("\n");
+}
+
+/** The apps the chat has and the ones it can ask the user to connect (spec 35). */
+function renderAppsSection(apps: Pick<NexusApps, "connected" | "connectable" | "servers"> | undefined): string[] {
+  const mcp = Object.keys(apps?.servers ?? {});
+  const named = (ids: string[]) => ids.map((id) => apps?.connected.find((c) => c.id === id)?.name ?? id);
+  return [
+    "# Connected apps",
+    "Use the user's apps through your tools — never ask for a password, token or connection string in the chat.",
+    "- Google Drive (nexux_drive_*): nexux_drive_search to find a file, nexux_drive_read to read Docs, Slides, Sheets (as CSV) and text files — in parts, following `next` until it is null —, nexux_drive_create_file / nexux_drive_create_folder for new ones (with convertTo: document, Markdown becomes a Google Doc). You can read everything and create new files; you cannot edit, move or delete existing ones — for a new version, create a new file. Give the user the link of what you create.",
+    "- Gmail (nexux_gmail_*): search with Gmail's syntax, read, save drafts. nexux_gmail_send sends at once and cannot be undone — only when the user asked for that email to be sent; when in doubt, save a draft and say so.",
+    "- Google Calendar (nexux_calendar_*): read the agenda and free time, create, move and cancel events when the user asked for it, and say exactly what you put on the calendar. Check the slot first. Add only guests the user named, and notify: true only when they asked for invitations to go out.",
+    "Each *_accounts tool says which accounts this chat may use; empty means that app is not connected for it.",
+    ...(mcp.length
+      ? [`These apps are connected for this chat as MCP tools (mcp__<app>__*): ${named(mcp).map((n, i) => `${n} (mcp__${mcp[i]}__*)`).join(", ")}. Use them for the user's data in those apps; they run on this Mac with the user's own token.`]
+      : []),
+    ...(apps?.connectable.length
+      ? [
+          "",
+          "The user can connect these apps for this chat in one step, from a card in the chat (Nexus keeps the token; it never passes through the chat):",
+          ...apps.connectable.map((c) => `- \`${c.id}\` — ${c.name}: ${c.tagline}`),
+          "When a task needs one of them (their data, their account), don't explain how to set it up. Say in one line why you need it and end your reply with:",
+          "",
+          "```connect-app",
+          '{"app": "mongodb", "reason": "to read the new and existing sign-ups"}',
+          "```",
+          "",
+          "The card shows that app's connect form right there; you get a message when it is connected, and its tools are there on that message. One block per app, and no choices block in the same reply.",
+        ]
+      : []),
+    "",
+  ];
 }
 
 /** The CLI arguments for one message. Pure, for tests: the isolation lives here. */
@@ -351,8 +389,11 @@ async function runClaude(opts: {
     return { ok: false, error: NO_CLAUDE_TOKEN };
   }
   const port = process.env.PORT || "3000";
+  // The apps connected for this chat: their MCP servers join Nexus's own.
+  const apps = await nexusApps(opts.botId);
   const mcpConfig = JSON.stringify({
     mcpServers: {
+      ...apps.servers,
       nexus: {
         type: "http",
         url: `http://127.0.0.1:${port}/api/mcp`,
@@ -362,7 +403,9 @@ async function runClaude(opts: {
   });
   const allowedTools = toolsFor(NEXUS_SCOPES)
     .filter((t) => !NEXUS_TOOL_DENY.has(t.name))
-    .map((t) => `mcp__nexus__${t.name}`);
+    .map((t) => `mcp__nexus__${t.name}`)
+    // Every tool of a connected app (its own read-only setting still applies).
+    .concat(Object.keys(apps.servers).map((id) => `mcp__${id}`));
   const cwd = path.join(os.tmpdir(), "nexux-nexus-chat");
   fs.mkdirSync(cwd, { recursive: true });
 
@@ -372,6 +415,8 @@ async function runClaude(opts: {
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.CLAUDE_CONFIG_DIR;
+  // A local app's first `npx` downloads its server: give it time to come up.
+  if (Object.values(apps.servers).some((s) => s.type === "stdio")) env.MCP_TIMEOUT ??= "120000";
 
   // The project's skills: in the instructions every time, and "/name" asks for one.
   const skills = opts.project ? await loadProjectSkills(opts.project.id) : [];
@@ -381,7 +426,7 @@ async function runClaude(opts: {
   const message = nexusMessage(opts.botId, prompt);
   const args = nexusClaudeArgs({
     prompt: message.blocks ? null : message.text,
-    systemPrompt: [renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()) }), renderProjectSkills(skills)]
+    systemPrompt: [renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()), apps }), renderProjectSkills(skills)]
       .filter(Boolean)
       .join("\n\n"),
     mcpConfig,

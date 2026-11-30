@@ -39,7 +39,7 @@ test("installs only a release newer than the running build", () => {
 
 test("does not reinstall a release that is only waiting for a restart", () => {
   const waiting = { phase: "installed" as const, tag: "v0.3.6" };
-  assert.equal(shouldInstall("0.3.5", "v0.3.6", waiting), false, "every 6h check would redownload it");
+  assert.equal(shouldInstall("0.3.5", "v0.3.6", waiting), false, "every hourly check would redownload it");
   assert.equal(shouldInstall("0.3.5", "v0.3.7", waiting), true, "a newer one supersedes it");
 });
 

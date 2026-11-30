@@ -12,6 +12,7 @@ import {
   CONNECTORS,
   connectorById,
   connectorServers,
+  googleAppOf,
   publicValues,
   validateConnectorValues,
 } from "@/lib/connectors";
@@ -44,7 +45,7 @@ export async function listConnectors(): Promise<ConnectorStatus[]> {
   const [rows, google] = await Promise.all([prisma.connector.findMany(), listGoogleAccounts()]);
   return CONNECTORS.map((def) => {
     // The Google apps: connected when some account carries the app's scopes.
-    const googleApp = def.id === "gmail" ? "gmail" : def.id === "google-calendar" ? "calendar" : null;
+    const googleApp = googleAppOf(def.id);
     if (googleApp) {
       const n = google.filter((a) => a.status === "connected" && a.apps.includes(googleApp)).length;
       return { id: def.id, connected: n > 0, botIds: null, values: {}, secretsSet: [], accounts: n, updatedAt: null };

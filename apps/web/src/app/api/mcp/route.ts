@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
 
   const scopes = (run ? run.scopes : verified!.scopes) as Scope[];
   const ctx = run
-    ? createMcpContext({ workspaceId: run.workspaceId, onProjectCreated: run.onProjectCreated, confirm: run.confirm, onSandboxLaunched: run.onSandboxLaunched })
+    ? createMcpContext({ workspaceId: run.workspaceId, onProjectCreated: run.onProjectCreated, confirm: run.confirm, onSandboxLaunched: run.onSandboxLaunched, botId: run.botId })
     : createMcpContext();
 
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} } });

@@ -1083,6 +1083,8 @@ export const BOT_HANDOFF_FENCE = "handoff";
 export const BOT_MAIL_FENCE = "mail";
 /** Fence of the block a bot restarts its own computer with (spec 37). */
 export const BOT_RESTART_FENCE = "restart";
+/** Fence of the block a bot asks the user to connect an app with (spec 35). */
+export const BOT_CONNECT_FENCE = "connect-app";
 
 /** What the bot knows about itself and its computer, every run. */
 export function renderBotSystemPrompt(bot: {
@@ -1110,6 +1112,10 @@ export function renderBotSystemPrompt(bot: {
   gmail?: string[];
   /** Google accounts whose calendars it reaches through the connector (spec 36). */
   calendar?: string[];
+  /** Google accounts whose Drive it reaches through the connector (spec 41). */
+  drive?: string[];
+  /** Apps from the Connect Apps catalog it does not have yet, which it can ask the user to connect. */
+  connectable?: { id: string; name: string; tagline: string }[];
 }): string {
   const parts = [
     `You are "${bot.name}", an AI teammate${bot.role?.trim() ? ` whose job is: ${bot.role.trim()}` : ""}.`,
@@ -1213,6 +1219,17 @@ export function renderBotSystemPrompt(bot: {
       "- Guests: adding someone in `attendees` puts the event on their calendar. Set `notify: true` (which emails them the invitation, the change or the cancellation) only when the user asked for invitations to go out. Never add guests the user did not name.",
     );
   }
+  if (bot.drive?.length) {
+    parts.push(
+      "",
+      "# Google Drive",
+      "",
+      `The user connected Google Drive for you: ${bot.drive.map((e) => `\`${e}\``).join(", ")}. Use the \`drive\` MCP tools — \`drive_search\` to find files, \`drive_read\` to read Docs, Sheets (as CSV), Slides and text files, \`drive_download\` to save one (PDFs, images, Office files) on this computer, \`drive_upload\` / \`drive_create_file\` / \`drive_create_folder\` to add new ones — never Drive in the browser.`,
+      "- You can read everything the account can see, and create new files and folders. You cannot edit, move or delete files that already exist: for a new version, create a new file and say so.",
+      "- New files go into My Drive or into folders you created; a folder the user made may refuse them — then create in My Drive and tell the user where it is.",
+      "- When you create something, give the user its link (`link` in the result). Long documents come in parts: keep calling `drive_read` with `offset` = `next` until it is null before you answer about the whole file.",
+    );
+  }
   parts.push(
     "",
     "# Your teammates",
@@ -1247,8 +1264,26 @@ export function renderBotSystemPrompt(bot: {
       "# Your tools",
       "",
       `Besides the browser, the user connected these MCP servers for you: ${bot.mcpServers.map((n) => `\`${n}\``).join(", ")} (their tools are named \`mcp__<server>__<tool>\`). When one covers the task, use it instead of clicking through the website — it is faster and more reliable — and tell the user briefly which one you used. If one fails (not authorized, unreachable), say so plainly and fall back to the browser if you can.`,
-      "- They are loaded fresh on every message, so a server the user adds, changes or removes in Nexus is there (or gone) on your very next message. You do not need to restart your computer for it, and you cannot add one yourself — ask the user to add it in Nexus → the bot's details → Tools.",
+      "- They are loaded fresh on every message, so a server the user adds, changes or removes in Nexus is there (or gone) on your very next message. You do not need to restart your computer for it, and you cannot add one yourself — for an app in the catalog below, ask for it with the connect block; for anything else, ask the user to add it in Nexus → the bot's details → Tools.",
       `- A server that answers "not authorized", "unauthorized" or asks for a sign-in needs the user to press **Sign in** next to it in Nexus → Tools. That opens a terminal and a consent page on this very screen; approve it there if they hand you control. The sign-in is kept in ${BOT_CLAUDE_DIR}, which survives this computer, so it is asked for once — do not try to run \`claude mcp login\` yourself.`,
+    );
+  }
+  if (bot.connectable?.length) {
+    parts.push(
+      "",
+      "# Connecting apps",
+      "",
+      "The user can connect these apps for you in one step, from a card in this chat (Nexus keeps the token or connection string; it never passes through the chat):",
+      ...bot.connectable.map((c) => `- \`${c.id}\` — ${c.name}: ${c.tagline}`),
+      "",
+      "When a task needs one of them (their data, their account), don't explain how to set it up and don't ask for the connection string, token or password in the chat. End your reply with:",
+      "",
+      "```" + BOT_CONNECT_FENCE,
+      '{"app": "mongodb", "reason": "to read the new and existing sign-ups"}',
+      "```",
+      "",
+      "- The app shows that app's connect form right there. Say in one line why you need it; the user fills it in and you get a message when it is connected — its tools are there on that message, no restart.",
+      "- One block per app. Don't add a choices block to the same reply: wait until it is connected to ask what to do with it.",
     );
   }
   if (bot.skippedMcp?.length) {

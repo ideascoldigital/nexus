@@ -16,6 +16,9 @@ import type {
 } from "@nexux/mcp";
 
 import { createTask } from "@/lib/task-manager";
+import { runDriveTool, type DriveCall } from "@/services/drive-tools";
+import { gmailCallSchema, parseCall, runGmailTool, type ToolOutcome } from "@/services/gmail-tools";
+import { calendarCallSchema, runCalendarTool } from "@/services/calendar-tools";
 import {
   getSandboxReadiness,
   launchSandbox,
@@ -203,6 +206,11 @@ export type McpContextOptions = {
   confirm?: (action: { key: string; summary: string }) => string | null;
   /** Told about each sandbox launched through this context (the chat follows it). */
   onSandboxLaunched?: (sandboxId: string) => void;
+  /**
+   * The Nexus chat this context serves (its bot row): Google Drive (spec 41)
+   * uses the accounts whose access list allows it. API tokens have none.
+   */
+  botId?: string;
 };
 
 /** Thrown when an action waits for the user's tap on a confirm card. */
@@ -270,6 +278,29 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
 
     async editProjectFile(projectId: string, repository: string, file: string, oldText: string, newText: string, all?: boolean) {
       return editProjectFile(await repoRoot(projectId, repository), file, oldText, newText, all);
+    },
+
+    async drive(call) {
+      if (!opts.botId) throw new Error("Google Drive is only available in the Nexus chat.");
+      // The tools hand over text; uploads from a disk are a bot's (it has one).
+      if (!["accounts", "search", "read", "create_folder", "create_file"].includes(call.tool)) {
+        throw new Error(`Unknown Drive tool: ${call.tool}`);
+      }
+      const out = await runDriveTool(opts.botId, call as unknown as DriveCall);
+      if (!out.ok) throw new Error(out.error);
+      return out.result;
+    },
+
+    async gmail(call) {
+      if (!opts.botId) throw new Error("Gmail is only available in the Nexus chat.");
+      const parsed = parseCall(gmailCallSchema, call, "gmail");
+      return resultOf(parsed.ok ? await runGmailTool(opts.botId, parsed.call) : parsed);
+    },
+
+    async calendar(call) {
+      if (!opts.botId) throw new Error("Google Calendar is only available in the Nexus chat.");
+      const parsed = parseCall(calendarCallSchema, call, "calendar");
+      return resultOf(parsed.ok ? await runCalendarTool(opts.botId, parsed.call) : parsed);
     },
 
     async scanDirectory(directory: string) {
@@ -662,4 +693,10 @@ export async function resolveEndpointArg(
     );
   }
   return endpoint.id;
+}
+
+/** A tool's answer, or its error thrown for the MCP layer to hand back to the model. */
+function resultOf(out: ToolOutcome | { ok: false; error: string }): unknown {
+  if (!out.ok) throw new Error(out.error);
+  return out.result;
 }

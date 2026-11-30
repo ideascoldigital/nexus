@@ -15,6 +15,7 @@ import { parseChoices, type BotChoices } from "@/lib/bot-choices";
 import { handoffRun, parseHandoffBlocks, replyRun, type HandoffSpec } from "@/lib/bot-handoffs";
 import { mailRun, parseMailBlocks, type MailDraft } from "@/lib/bot-mail";
 import { parseRestartBlocks, restartedRun, type RestartSpec } from "@/lib/bot-restart";
+import { parseConnectBlocks, type ConnectSpec } from "@/lib/bot-connect";
 import { isHandback, isIntro } from "@/lib/bot-prompts";
 
 export const ROUTINE_FENCE = "routine";
@@ -61,15 +62,17 @@ export function splitReply(text: string | null | undefined): {
   handoffs: HandoffSpec[];
   mails: MailDraft[];
   restart: RestartSpec | null;
+  connects: ConnectSpec[];
 } {
   const { body: withoutRoutines, routines } = parseRoutineBlocks(text);
   const { body: withoutMails, mails } = parseMailBlocks(withoutRoutines);
   const { body: withoutRestart, restart } = parseRestartBlocks(withoutMails);
-  const { body, handoffs } = parseHandoffBlocks(withoutRestart);
+  const { body: withoutConnects, connects } = parseConnectBlocks(withoutRestart);
+  const { body, handoffs } = parseHandoffBlocks(withoutConnects);
   const choices = parseChoices(body);
   // NEEDS_INPUT: is for the app (it flags the reply), not for reading.
   const shown = (choices ? choices.body : body).replace(/^NEEDS_INPUT:\s*/gm, "").trim();
-  return { body: shown, choices, routines, handoffs, mails, restart };
+  return { body: shown, choices, routines, handoffs, mails, restart, connects };
 }
 
 // ---- Runs a routine fires ------------------------------------------------------

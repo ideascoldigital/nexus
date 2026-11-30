@@ -18,6 +18,8 @@ export type RunGrant = {
   onSandboxLaunched?: (sandboxId: string) => void;
   /** Tools its scopes would allow that this run still may not call. */
   deny?: string[];
+  /** The chat's bot row: whose Google Drive access applies (spec 41). */
+  botId?: string;
 };
 
 const g = globalThis as unknown as { nexuxRunGrants?: Map<string, RunGrant> };
