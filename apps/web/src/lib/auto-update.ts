@@ -50,7 +50,10 @@ export type AutoUpdateState = {
 };
 
 const FIRST_CHECK_DELAY_MS = 60 * 1000;
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+// Hourly: a published release reaches open apps the same afternoon. One
+// unauthenticated GitHub call an hour is far under its 60/h limit, and the
+// download only happens when there is something new.
+const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 // Next bundles route handlers and instrumentation separately, so a plain
 // module-level variable would be one copy per bundle — the install route and
@@ -138,8 +141,13 @@ async function runInstall({ force = false }: { force?: boolean }): Promise<AutoU
   const current = await buildVersion();
   const checkedAt = new Date().toISOString();
   set({ ...prev, phase: prev.phase === "installed" ? "installed" : "checking", current, checkedAt });
+  // Known once the release is read, so a failed download still says which
+  // version is waiting — the notice offers it with an Install button.
+  let tag: string | undefined;
   try {
-    const { tag, assets } = await latestReleaseAssets();
+    const latest = await latestReleaseAssets();
+    tag = latest.tag;
+    const { assets } = latest;
     if (!shouldInstall(current, tag, prev)) {
       // Nothing new — keep an install that is waiting for its restart.
       set(prev.phase === "installed" ? { ...prev, checkedAt } : { phase: "idle", current, checkedAt });
@@ -166,12 +174,12 @@ async function runInstall({ force = false }: { force?: boolean }): Promise<AutoU
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[auto-update] failed: ${message}`);
-    set({ phase: "error", current, message, checkedAt });
+    set({ phase: "error", current, tag, message, checkedAt });
   }
   return autoUpdateState();
 }
 
-/** Start the background loop: one check shortly after boot, then every 6h. */
+/** Start the background loop: one check shortly after boot, then every hour. */
 export function startAutoUpdater(): void {
   const s = shared();
   if (s.started) return;
@@ -187,5 +195,5 @@ export function startAutoUpdater(): void {
   // window coming up, and a 200 MB download competes with all of it.
   setTimeout(tick, FIRST_CHECK_DELAY_MS).unref();
   setInterval(tick, CHECK_INTERVAL_MS).unref();
-  console.log("[auto-update] on — first check in 60s, then every 6h");
+  console.log("[auto-update] on — first check in 60s, then every hour");
 }
