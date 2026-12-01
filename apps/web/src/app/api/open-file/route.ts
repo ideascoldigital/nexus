@@ -34,7 +34,10 @@ export async function POST(req: NextRequest) {
   );
   const realRoots = await Promise.all(roots.map((r) => fs.promises.realpath(r).catch(() => null)));
   const inside = realRoots.some((r) => r && (real === r || real.startsWith(r + path.sep)));
-  if (!inside) return NextResponse.json({ error: "Only files inside a project's folders open from the chat" }, { status: 403 });
+  if (!inside) {
+    console.log(`[open-file] refused ${path.basename(real)}: not inside a project's folders`);
+    return NextResponse.json({ error: "Only files inside a project's folders open from the chat" }, { status: 403 });
+  }
 
   const installed = availableOpeners();
   const asked = OPENERS.includes(body.app as OpenerId) ? (body.app as OpenerId) : null;
@@ -43,6 +46,9 @@ export async function POST(req: NextRequest) {
   const num = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined);
   const isDir = (await fs.promises.stat(real)).isDirectory();
   const [bin, ...args] = openFileCommand(isDir && app === "finder" ? "finder" : app, real, isDir ? {} : { line: num(body.line), column: num(body.column) });
-  spawn(bin, args, { detached: true, stdio: "ignore" }).unref();
+  console.log(`[open-file] opening ${path.basename(real)} with ${app}`);
+  const child = spawn(bin, args, { detached: true, stdio: "ignore" });
+  child.on("error", (err) => console.warn(`[open-file] ${bin} failed: ${err.message}`));
+  child.unref();
   return NextResponse.json({ opened: real, app });
 }

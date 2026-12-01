@@ -9,7 +9,24 @@ import { toast } from "@/hooks/use-toast";
 import { installExternalLinkBridge, LINK_FAILED_EVENT } from "@/lib/external-links";
 
 export function ExternalLinks() {
-  useEffect(() => installExternalLinkBridge(), []);
+  // The desktop app is known by the shell's IPC or, when the webview does not
+  // inject it, by the server: /api/version says native.
+  useEffect(() => {
+    let uninstall = installExternalLinkBridge();
+    let cancelled = false;
+    void fetch("/api/version")
+      .then((r) => (r.ok ? (r.json() as Promise<{ native?: boolean }>) : null))
+      .then((v) => {
+        if (cancelled || !v?.native) return;
+        uninstall();
+        uninstall = installExternalLinkBridge({ native: true });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      uninstall();
+    };
+  }, []);
   // A link that could not be opened says so, with the URL to copy by hand.
   useEffect(() => {
     const onFailed = (e: Event) => {

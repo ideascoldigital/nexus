@@ -78,29 +78,34 @@ export async function openOutside(
   post: (url: string) => Promise<Response> = (u) =>
     fetch("/api/open-url", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: u }) }),
 ): Promise<"shell" | "server" | "failed"> {
-  let shellError = "the desktop shell is not reachable";
-  if (invoke) {
-    try {
-      await invoke("plugin:opener|open_url", { url });
-      return "shell";
-    } catch (err) {
-      shellError = err instanceof Error ? err.message : String(err);
-    }
-  }
+  const problems: string[] = [];
+  // Nexus's own server first: it runs the OS opener itself, and answers for
+  // certain — the shell's opener can resolve without anything opening.
   // mailto/tel go only through the shell; the server opens http(s).
   if (/^https?:/i.test(url)) {
     try {
       const res = await post(url);
       if (res.ok) return "server";
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      shellError = `${shellError}; Nexus: ${body.error ?? res.status}`;
+      problems.push(`Nexus: ${body.error ?? res.status}`);
     } catch (err) {
-      shellError = `${shellError}; Nexus: ${err instanceof Error ? err.message : String(err)}`;
+      problems.push(`Nexus: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  console.warn(`[links] could not open ${url}: ${shellError}`);
+  if (invoke) {
+    try {
+      await invoke("plugin:opener|open_url", { url });
+      return "shell";
+    } catch (err) {
+      problems.push(`app: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  } else {
+    problems.push("app: the desktop shell is not reachable");
+  }
+  const error = problems.join("; ");
+  console.warn(`[links] could not open ${url}: ${error}`);
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(LINK_FAILED_EVENT, { detail: { url, error: shellError } }));
+    window.dispatchEvent(new CustomEvent(LINK_FAILED_EVENT, { detail: { url, error } }));
   }
   return "failed";
 }
@@ -108,10 +113,15 @@ export async function openOutside(
 /**
  * Sends outward clicks to the system browser, for as long as the page lives.
  * A no-op in a browser, where the link already works.
+ *
+ * `native` is the server saying this is the desktop app. The shell's IPC alone
+ * is not a reliable sign: when the webview does not inject it into the
+ * sidecar's page, waiting for it left every outward link dead — the very thing
+ * this exists to prevent.
  */
-export function installExternalLinkBridge(): () => void {
+export function installExternalLinkBridge(opts: { native?: boolean } = {}): () => void {
   const invoke = shell();
-  if (!invoke) return () => {};
+  if (!invoke && !opts.native) return () => {};
   const onClick = (event: MouseEvent) => {
     // Someone's own handler already took this click (a router, a menu).
     if (event.defaultPrevented || event.button !== 0) return;
@@ -129,6 +139,7 @@ export function installExternalLinkBridge(): () => void {
     event.preventDefault();
     void openOutside(url, invoke);
   };
-  document.addEventListener("click", onClick);
-  return () => document.removeEventListener("click", onClick);
+  // Capture: no handler below can swallow the click before it is seen.
+  document.addEventListener("click", onClick, true);
+  return () => document.removeEventListener("click", onClick, true);
 }

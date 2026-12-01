@@ -75,6 +75,10 @@ export async function POST(req: Request) {
     );
   }
   const [cmd, ...args] = openerCommand(process.platform, url);
-  spawn(cmd, args, { detached: true, stdio: "ignore" }).unref();
+  // Only the origin: a URL's path and query can carry tokens.
+  console.log(`[open-url] opening ${new URL(url).origin} in the browser`);
+  const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+  child.on("error", (err) => console.warn(`[open-url] ${cmd} failed: ${err.message}`));
+  child.unref();
   return NextResponse.json({ ok: true });
 }
