@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { BUNDLE_ID, relaunchScript, relaunchTarget } from "./relaunch";
+import { BUNDLE_ID, relaunchEnv, relaunchScript, relaunchTarget } from "./relaunch";
 
 test("macOS reopens the bundle the sidecar runs from", () => {
   assert.equal(
@@ -50,4 +50,16 @@ test("the script waits for the app to exit, then starts the new build", async ()
   }
   assert.equal(started.trim(), "ok", "the new build was launched after the old one quit");
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("the reopened app inherits nothing of the old one's identity", () => {
+  const env = relaunchEnv({
+    PATH: "/usr/bin",
+    HOME: "/Users/me",
+    NEXUX_VERSION: "0.5.0",
+    NEXUX_GIT_SHA: "387f154",
+    NEXUX_DATA_DIR: "/Users/me/.nexux",
+    DATABASE_URL: "file:x",
+  });
+  assert.deepEqual(env, { PATH: "/usr/bin", HOME: "/Users/me" });
 });
