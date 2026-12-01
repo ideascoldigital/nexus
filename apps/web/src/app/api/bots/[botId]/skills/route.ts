@@ -12,17 +12,57 @@ type Params = { params: Promise<{ botId: string }> };
  * skills plus the machine-wide ones in the default workspace, its own winning
  * a name clash — each marked loaded or not. Loaded skills go into its
  * computer's ~/.claude/skills before its next prompt.
+ *
+ * A project's Nexus chat (spec 39) has no computer: its skills are the
+ * PROJECT's (ProjectSkill) — installed once in the project, and in every
+ * message the chat sends from then on.
  */
-async function library(bot: { id: string; workspaceId: string }) {
+type BotRef = { id: string; workspaceId: string; projectId: string | null };
+
+async function loadedIds(bot: BotRef): Promise<string[]> {
+  if (bot.projectId) {
+    const rows = await prisma.projectSkill.findMany({ where: { projectId: bot.projectId }, select: { skillId: true } });
+    return rows.map((r) => r.skillId);
+  }
+  const rows = await prisma.botSkill.findMany({ where: { botId: bot.id }, select: { skillId: true } });
+  return rows.map((r) => r.skillId);
+}
+
+/** Load (add) skills on the bot — or on its project, for a project chat. */
+async function loadSkills(bot: BotRef, skillIds: string[]) {
+  if (bot.projectId) {
+    const projectId = bot.projectId;
+    return Promise.all(
+      skillIds.map((skillId) =>
+        prisma.projectSkill.upsert({
+          where: { projectId_skillId: { projectId, skillId } },
+          create: { projectId, skillId },
+          update: {},
+        }),
+      ),
+    );
+  }
+  return Promise.all(
+    skillIds.map((skillId) =>
+      prisma.botSkill.upsert({
+        where: { botId_skillId: { botId: bot.id, skillId } },
+        create: { botId: bot.id, skillId },
+        update: {},
+      }),
+    ),
+  );
+}
+
+async function library(bot: BotRef) {
   const [rows, loaded] = await Promise.all([
     prisma.skill.findMany({
       where: { workspaceId: { in: [bot.workspaceId, "ws-default"] } },
       select: { id: true, name: true, description: true, source: true, workspaceId: true },
       orderBy: { name: "asc" },
     }),
-    prisma.botSkill.findMany({ where: { botId: bot.id }, select: { skillId: true } }),
+    loadedIds(bot),
   ]);
-  const on = new Set(loaded.map((l) => l.skillId));
+  const on = new Set(loaded);
   const byName = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
     const seen = byName.get(row.name);
@@ -37,8 +77,11 @@ async function library(bot: { id: string; workspaceId: string }) {
   }));
 }
 
-async function findBot(botId: string) {
-  return prisma.bot.findUnique({ where: { id: botId }, select: { id: true, workspaceId: true } });
+async function findBot(botId: string): Promise<BotRef | null> {
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, workspaceId: true, kind: true, projectId: true } });
+  if (!bot) return null;
+  // Only a Nexus chat uses its project's skills; a bot on a project keeps its own.
+  return { id: bot.id, workspaceId: bot.workspaceId, projectId: bot.kind === "nexus" ? bot.projectId : null };
 }
 
 const notFound = () => NextResponse.json({ error: "Bot not found" }, { status: 404 });
@@ -61,16 +104,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const wanted = [...new Set(parsed.data.skillIds)];
   const unknown = wanted.filter((id) => !allowed.has(id));
   if (unknown.length) return NextResponse.json({ error: "Unknown skill" }, { status: 400 });
-  await prisma.$transaction([
-    prisma.botSkill.deleteMany({ where: { botId: bot.id, skillId: { notIn: wanted } } }),
-    ...wanted.map((skillId) =>
-      prisma.botSkill.upsert({
-        where: { botId_skillId: { botId: bot.id, skillId } },
-        create: { botId: bot.id, skillId },
-        update: {},
-      }),
-    ),
-  ]);
+  if (bot.projectId) {
+    await prisma.projectSkill.deleteMany({ where: { projectId: bot.projectId, skillId: { notIn: wanted } } });
+  } else {
+    await prisma.botSkill.deleteMany({ where: { botId: bot.id, skillId: { notIn: wanted } } });
+  }
+  await loadSkills(bot, wanted);
   return NextResponse.json({ skills: await library(bot) });
 }
 
@@ -99,10 +138,6 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     skillId = (err as SkillInstallError).existing!.id;
   }
-  await prisma.botSkill.upsert({
-    where: { botId_skillId: { botId: bot.id, skillId } },
-    create: { botId: bot.id, skillId },
-    update: {},
-  });
+  await loadSkills(bot, [skillId]);
   return NextResponse.json({ skills: await library(bot) }, { status: 201 });
 }

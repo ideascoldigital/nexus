@@ -11,10 +11,21 @@
  */
 export const API_SCOPES = [
   "projects:read",
+  "projects:write",
+  "files:read",
+  "files:write",
   "tasks:read",
   "tasks:write",
   "sandboxes:read",
   "sandboxes:write",
+  "drive:read",
+  "drive:write",
+  "gmail:read",
+  "gmail:write",
+  "calendar:read",
+  "calendar:write",
+  "sheets:read",
+  "sheets:write",
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];

@@ -1183,6 +1183,8 @@ export const BOT_HANDOFF_FENCE = "handoff";
 export const BOT_MAIL_FENCE = "mail";
 /** Fence of the block a bot restarts its own computer with (spec 37). */
 export const BOT_RESTART_FENCE = "restart";
+/** Fence of the block a bot asks the user to connect an app with (spec 35). */
+export const BOT_CONNECT_FENCE = "connect-app";
 
 /** What the bot knows about itself and its computer, every run. */
 export function renderBotSystemPrompt(bot: {
@@ -1210,6 +1212,12 @@ export function renderBotSystemPrompt(bot: {
   gmail?: string[];
   /** Google accounts whose calendars it reaches through the connector (spec 36). */
   calendar?: string[];
+  /** Google accounts whose Drive it reaches through the connector (spec 41). */
+  drive?: string[];
+  /** Google accounts whose spreadsheets this bot may read and edit through Nexus (spec 42). */
+  sheets?: string[];
+  /** Apps from the Connect Apps catalog it does not have yet, which it can ask the user to connect. */
+  connectable?: { id: string; name: string; tagline: string }[];
 }): string {
   const parts = [
     `You are "${bot.name}", an AI teammate${bot.role?.trim() ? ` whose job is: ${bot.role.trim()}` : ""}.`,
@@ -1313,6 +1321,31 @@ export function renderBotSystemPrompt(bot: {
       "- Guests: adding someone in `attendees` puts the event on their calendar. Set `notify: true` (which emails them the invitation, the change or the cancellation) only when the user asked for invitations to go out. Never add guests the user did not name.",
     );
   }
+  if (bot.drive?.length) {
+    parts.push(
+      "",
+      "# Google Drive",
+      "",
+      `The user connected Google Drive for you: ${bot.drive.map((e) => `\`${e}\``).join(", ")}. Use the \`drive\` MCP tools — \`drive_search\` to find files, \`drive_read\` to read Docs, Sheets (as CSV), Slides and text files, \`drive_download\` to save one (PDFs, images, Office files) on this computer, \`drive_upload\` / \`drive_create_file\` / \`drive_create_folder\` to add new ones — never Drive in the browser.`,
+      "- You can read everything the account can see, and create new files and folders. You cannot edit, move or delete files that already exist: for a new version, create a new file and say so.",
+      bot.sheets?.length
+        ? "- To change an existing spreadsheet (add rows, fix cells), use the `sheets` tools below."
+        : "- To change an existing spreadsheet (add rows, fix cells), you need Google Sheets: ask the user to connect `google-sheets` with a connect card — don't offer a copy instead.",
+      "- New files go into My Drive or into folders you created; a folder the user made may refuse them — then create in My Drive and tell the user where it is.",
+      "- When you create something, give the user its link (`link` in the result). Long documents come in parts: keep calling `drive_read` with `offset` = `next` until it is null before you answer about the whole file.",
+    );
+  }
+  if (bot.sheets?.length) {
+    parts.push(
+      "",
+      "# Google Sheets",
+      "",
+      `The user connected Google Sheets for you: ${bot.sheets.map((e) => `\`${e}\``).join(", ")}. Use the \`sheets\` MCP tools to keep their spreadsheets up to date — \`sheets_info\` for the tabs, \`sheets_read\` for the values, \`sheets_append\` to add rows, \`sheets_update\` to change cells — never Sheets in the browser. This edits their existing spreadsheets, which Drive cannot.`,
+      "- Before adding rows, read the header row and a few recent rows: match the column order and the way values are written (dates, currency, decimals). Don't add a row that is already there.",
+      "- `sheets_append` adds after the last row and never overwrites. Use `sheets_update` only to change cells the user asked about, and say exactly what changed (cell, old value, new value).",
+      "- To find a spreadsheet by name use `drive_search` (kind: spreadsheet) when you have Drive; otherwise ask for its link.",
+    );
+  }
   parts.push(
     "",
     "# Your teammates",
@@ -1347,8 +1380,26 @@ export function renderBotSystemPrompt(bot: {
       "# Your tools",
       "",
       `Besides the browser, the user connected these MCP servers for you: ${bot.mcpServers.map((n) => `\`${n}\``).join(", ")} (their tools are named \`mcp__<server>__<tool>\`). When one covers the task, use it instead of clicking through the website — it is faster and more reliable — and tell the user briefly which one you used. If one fails (not authorized, unreachable), say so plainly and fall back to the browser if you can.`,
-      "- They are loaded fresh on every message, so a server the user adds, changes or removes in Nexus is there (or gone) on your very next message. You do not need to restart your computer for it, and you cannot add one yourself — ask the user to add it in Nexus → the bot's details → Tools.",
+      "- They are loaded fresh on every message, so a server the user adds, changes or removes in Nexus is there (or gone) on your very next message. You do not need to restart your computer for it, and you cannot add one yourself — for an app in the catalog below, ask for it with the connect block; for anything else, ask the user to add it in Nexus → the bot's details → Tools.",
       `- A server that answers "not authorized", "unauthorized" or asks for a sign-in needs the user to press **Sign in** next to it in Nexus → Tools. That opens a terminal and a consent page on this very screen; approve it there if they hand you control. The sign-in is kept in ${BOT_CLAUDE_DIR}, which survives this computer, so it is asked for once — do not try to run \`claude mcp login\` yourself.`,
+    );
+  }
+  if (bot.connectable?.length) {
+    parts.push(
+      "",
+      "# Connecting apps",
+      "",
+      "The user can connect these apps for you in one step, from a card in this chat (Nexus keeps the token or connection string; it never passes through the chat):",
+      ...bot.connectable.map((c) => `- \`${c.id}\` — ${c.name}: ${c.tagline}`),
+      "",
+      "When a task needs one of them (their data, their account), don't explain how to set it up and don't ask for the connection string, token or password in the chat. End your reply with:",
+      "",
+      "```" + BOT_CONNECT_FENCE,
+      '{"app": "mongodb", "reason": "to read the new and existing sign-ups"}',
+      "```",
+      "",
+      "- The app shows that app's connect form right there. Say in one line why you need it; the user fills it in and you get a message when it is connected — its tools are there on that message, no restart.",
+      "- One block per app. Don't add a choices block to the same reply: wait until it is connected to ask what to do with it.",
     );
   }
   if (bot.skippedMcp?.length) {
@@ -1383,31 +1434,39 @@ export function renderBotSystemPrompt(bot: {
   return parts.join("\n");
 }
 
+/** Claude Code's --effort levels. */
+export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number];
+
 export function buildBotClaudeCommand(
   prompt: string,
   opts: {
     systemPrompt: string;
     resumeSessionId?: string | null;
     model?: string | null;
+    /** claude --effort: low, medium, high, xhigh or max; null = the CLI default. */
+    effort?: string | null;
     /** Also load BOT_USER_MCP_CONFIG (the bot's own servers, written by writeBotMcpConfig). */
     userMcp?: boolean;
   },
 ): string {
   const resume = opts.resumeSessionId ? `--resume ${shq(opts.resumeSessionId)} ` : "";
   const model = opts.model?.trim() ? `--model ${shq(opts.model.trim())} ` : "";
+  const effort = opts.effort && CLAUDE_EFFORTS.includes(opts.effort as ClaudeEffort) ? `--effort ${opts.effort} ` : "";
   // A bot's own stdio MCP servers usually start with `npx -y <pkg>`, and its
   // computer is fresh after every sleep: the first download can take a minute
   // or more (mongodb-mcp-server: ~72s), past Claude Code's 30s startup wait.
   const mcpWait = opts.userMcp ? `MCP_TIMEOUT=${BOT_MCP_STARTUP_MS} ` : "";
   return (
-    `${mcpWait}claude ${resume}${model}-p ${shq(prompt)}` +
+    `${mcpWait}claude ${resume}${model}${effort}-p ${shq(prompt)}` +
     ` --append-system-prompt ${shq(opts.systemPrompt)}` +
     // --strict-mcp-config: these files are the whole list. The computer's own
     // Claude config holds throwaway registrations (spec 37: `claude mcp login`
     // only acts on servers Claude has configured), and a run must not load a
     // server because a sign-in left it there.
     ` --mcp-config ${BOT_MCP_CONFIG}${opts.userMcp ? ` ${BOT_USER_MCP_CONFIG}` : ""} --strict-mcp-config` +
-    ` --permission-mode bypassPermissions --output-format stream-json --verbose`
+    // Partial messages: the reply streams into the chat as it is written.
+    ` --permission-mode bypassPermissions --output-format stream-json --verbose --include-partial-messages`
   );
 }
 
@@ -1442,8 +1501,11 @@ export async function runBotPrompt(
     systemPrompt: string;
     resumeSessionId?: string | null;
     model?: string | null;
+    effort?: string | null;
     userMcp?: boolean;
     onLog?: LogSink;
+    /** The reply so far, each time it grows (see nextDraft). */
+    onDraft?: (draft: string) => void;
     timeoutMs?: number;
     signal?: AbortSignal;
     /** Working directory for Claude; defaults to the scratch BOT_WORKDIR. */
@@ -1451,7 +1513,7 @@ export async function runBotPrompt(
     target?: DockerTarget | null;
   },
 ): Promise<ClaudeRunResult> {
-  const parser = createStreamParser(opts.onLog);
+  const parser = createStreamParser(opts.onLog, opts.onDraft);
   const cwd = opts.cwd ?? BOT_WORKDIR;
   await ensureBotCwd(opts.container, cwd, opts.target);
   const res = await execRemote(buildBotClaudeCommand(prompt, opts), {

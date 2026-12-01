@@ -63,6 +63,48 @@ export function externalUrl(link: LinkIntent, pageUrl: string): string | null {
   return url.origin === page.origin ? null : url.href;
 }
 
+/** Why a link could not be opened, for the page to show. */
+export const LINK_FAILED_EVENT = "nexux:link-failed";
+
+/**
+ * Opens a URL outside the app: the shell's opener first, then Nexus's own
+ * server (`/api/open-url`, which runs the OS opener itself), so a refused or
+ * missing IPC call never leaves a dead link. When both fail the page hears why
+ * (LINK_FAILED_EVENT) instead of the click doing nothing.
+ */
+export async function openOutside(
+  url: string,
+  invoke: ShellInvoke | null,
+  post: (url: string) => Promise<Response> = (u) =>
+    fetch("/api/open-url", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: u }) }),
+): Promise<"shell" | "server" | "failed"> {
+  let shellError = "the desktop shell is not reachable";
+  if (invoke) {
+    try {
+      await invoke("plugin:opener|open_url", { url });
+      return "shell";
+    } catch (err) {
+      shellError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  // mailto/tel go only through the shell; the server opens http(s).
+  if (/^https?:/i.test(url)) {
+    try {
+      const res = await post(url);
+      if (res.ok) return "server";
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      shellError = `${shellError}; Nexus: ${body.error ?? res.status}`;
+    } catch (err) {
+      shellError = `${shellError}; Nexus: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+  console.warn(`[links] could not open ${url}: ${shellError}`);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(LINK_FAILED_EVENT, { detail: { url, error: shellError } }));
+  }
+  return "failed";
+}
+
 /**
  * Sends outward clicks to the system browser, for as long as the page lives.
  * A no-op in a browser, where the link already works.
@@ -85,7 +127,7 @@ export function installExternalLinkBridge(): () => void {
     );
     if (!url) return;
     event.preventDefault();
-    void invoke("plugin:opener|open_url", { url }).catch(() => undefined);
+    void openOutside(url, invoke);
   };
   document.addEventListener("click", onClick);
   return () => document.removeEventListener("click", onClick);

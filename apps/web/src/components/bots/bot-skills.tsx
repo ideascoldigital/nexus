@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Loader2, Search, Sparkles, Wand2 } from "lucide-react";
+import { Download, Eraser, Loader2, Search, Sparkles, Wand2 } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -62,6 +62,8 @@ export function SlashMenu({
         >
           {o.kind === "skills" ? (
             <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
+          ) : o.kind === "clear" ? (
+            <Eraser className="h-4 w-4 shrink-0 text-muted-foreground" />
           ) : (
             <Wand2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           )}
@@ -90,11 +92,14 @@ const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : n >= 1
 export function BotSkillsDialog({
   botId,
   botName,
+  projectName,
   open,
   onOpenChange,
 }: {
   botId: string;
   botName: string;
+  /** A project's Nexus chat: the skills are the project's, used in every message. */
+  projectName?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -128,10 +133,11 @@ export function BotSkillsDialog({
     onSuccess: (r, id) => {
       done(r);
       const name = id.split("/").pop();
-      toast({
-        title: `${botName} has “${name}”`,
-        description: `It uses it when a task fits. To ask for it now, type /${name} in the chat.`,
-      });
+      toast(
+        projectName
+          ? { title: `“${name}” is installed in ${projectName}`, description: `The chat uses it whenever it fits. To ask for it now, type /${name}.` }
+          : { title: `${botName} has “${name}”`, description: `It uses it when a task fits. To ask for it now, type /${name} in the chat.` },
+      );
     },
     onError: failed("Could not install the skill"),
   });
@@ -160,10 +166,11 @@ export function BotSkillsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[80vh] flex-col gap-3 sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{botName}&apos;s skills</DialogTitle>
+          <DialogTitle>{projectName ? `${projectName}'s skills` : `${botName}'s skills`}</DialogTitle>
           <DialogDescription>
-            Loaded skills go into its computer before its next message, and it uses them when they fit. Type
-            “/name” in the chat to ask for one.
+            {projectName
+              ? "Skills turned on here are installed in the project: its chat follows them in every message. Type “/name” to ask for one."
+              : "Loaded skills go into its computer before its next message, and it uses them when they fit. Type “/name” in the chat to ask for one."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex gap-1 rounded-full bg-muted p-0.5 text-[12.5px]">

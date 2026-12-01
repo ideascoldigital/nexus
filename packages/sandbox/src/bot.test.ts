@@ -117,7 +117,7 @@ test("the Claude command resumes, picks the model, and wires the browser MCP", (
   assert.ok(cmd.includes(`'busca '\\''vuelos'\\'''`));
   assert.ok(cmd.includes(`--mcp-config ${BOT_MCP_CONFIG}`));
   assert.ok(cmd.includes("--append-system-prompt 'You are X'"));
-  assert.ok(cmd.endsWith("--permission-mode bypassPermissions --output-format stream-json --verbose"));
+  assert.ok(cmd.endsWith("--permission-mode bypassPermissions --output-format stream-json --verbose --include-partial-messages"));
   // A sign-in registers servers in the computer's own Claude config (spec 37);
   // a run must load exactly the two files it was given, never those.
   assert.ok(cmd.includes("--strict-mcp-config"));
@@ -156,6 +156,28 @@ test("the system prompt carries the job, the computer rules and the input marker
   const tooled = renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:", mcpServers: ["context7", "crm"] });
   assert.match(tooled, /# Your tools\n\nBesides the browser, the user connected these MCP servers for you: `context7`, `crm`/);
   assert.doesNotMatch(bare, /whose job is/);
+});
+
+test("apps it can ask for are listed with the connect block, never the connection string", () => {
+  const p = renderBotSystemPrompt({
+    name: "B",
+    needsInputMarker: "Q:",
+    connectable: [{ id: "mongodb", name: "MongoDB", tagline: "Query your database" }],
+  });
+  assert.match(p, /# Connecting apps/);
+  assert.match(p, /- `mongodb` — MongoDB: Query your database/);
+  const example = p.match(/```connect-app\n(.*)\n```/)![1]!;
+  assert.equal(JSON.parse(example).app, "mongodb");
+  assert.match(p, /don't ask for the connection string, token or password in the chat/);
+  assert.doesNotMatch(renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:" }), /# Connecting apps/);
+});
+
+test("Drive in the prompt: its tools, read everything, create new, never edit what exists", () => {
+  const p = renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:", drive: ["me@x.com"] });
+  assert.match(p, /# Google Drive\n\nThe user connected Google Drive for you: `me@x.com`/);
+  assert.match(p, /`drive_read`/);
+  assert.match(p, /cannot edit, move or delete files that already exist/);
+  assert.doesNotMatch(renderBotSystemPrompt({ name: "B", needsInputMarker: "Q:" }), /# Google Drive/);
 });
 
 test("the screen URL is loopback and starts view-only", () => {
@@ -440,4 +462,21 @@ test("a woken computer starts clean: old markers and X lock go, and a closed bro
   const entry = renderBotEntrypoint();
   assert.match(entry, /rm -f \/tmp\/nexux-bot-ready \/tmp\/nexux-bot-failed \/tmp\/nexux-bot-stopping \/tmp\/\.X99-lock/);
   assert.match(entry, /while \[ ! -f \/tmp\/nexux-bot-stopping \]; do/);
+});
+
+test("a bot's reasoning effort rides along as --effort, only a known level", () => {
+  assert.match(buildBotClaudeCommand("hi", { systemPrompt: "s", effort: "high" }), / --effort high -p /);
+  assert.doesNotMatch(buildBotClaudeCommand("hi", { systemPrompt: "s", effort: "x; rm" }), /--effort/);
+  assert.doesNotMatch(buildBotClaudeCommand("hi", { systemPrompt: "s" }), /--effort/);
+});
+
+test("Google Sheets: a section when connected; without it, Drive points to connecting it", () => {
+  const base = { name: "Isa", instructions: "", drive: ["me@x.com"] } as Parameters<typeof renderBotSystemPrompt>[0];
+  const without = renderBotSystemPrompt(base);
+  assert.match(without, /connect `google-sheets`/);
+  assert.doesNotMatch(without, /# Google Sheets/);
+  const withSheets = renderBotSystemPrompt({ ...base, sheets: ["me@x.com"] });
+  assert.match(withSheets, /# Google Sheets/);
+  assert.match(withSheets, /sheets_append/);
+  assert.doesNotMatch(withSheets, /connect `google-sheets`/);
 });

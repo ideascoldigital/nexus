@@ -55,6 +55,21 @@ export function relaunchTarget(platform: NodeJS.Platform, execPath: string): str
   return appImage;
 }
 
+/** What the reopened app inherits: the session basics, nothing of this process. */
+const RELAUNCH_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"] as const;
+
+/**
+ * The relaunch script's environment. `open` hands its environment to the app
+ * it starts, so without this the new app inherited the old sidecar's
+ * NEXUX_VERSION, data paths and ports — and, being told it was the old
+ * version, installed the update again on every launch.
+ */
+export function relaunchEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of RELAUNCH_ENV) { const v = env[k]; if (v !== undefined) out[k] = v; }
+  return out;
+}
+
 export function relaunch(): void {
   const platform = process.platform;
   const script = relaunchScript(platform);
@@ -65,5 +80,6 @@ export function relaunch(): void {
   spawn("/bin/sh", ["-c", script, "nexus-relaunch", String(process.ppid), target], {
     detached: true,
     stdio: "ignore",
+    env: relaunchEnv(process.env) as NodeJS.ProcessEnv,
   }).unref();
 }

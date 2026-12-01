@@ -69,6 +69,18 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
     label: "Read projects",
     detail: "List projects, features and phases.",
   },
+  "projects:write": {
+    label: "Create projects",
+    detail: "Create projects, clone their repositories and recognise their stack.",
+  },
+  "files:read": {
+    label: "Read project files",
+    detail: "List and read the files in a project's folders — never .env files, keys or other secrets.",
+  },
+  "files:write": {
+    label: "Edit project files",
+    detail: "Create and edit files in a project's folders on this machine — never .env files, keys or .git.",
+  },
   "tasks:read": {
     label: "Read runs",
     detail: "Activity, run status and logs — what is blocked or finished.",
@@ -84,6 +96,38 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
   "sandboxes:write": {
     label: "Control sandboxes",
     detail: "Launch, pause and resume machines — this provisions real infrastructure and costs money.",
+  },
+  "drive:read": {
+    label: "Read Google Drive",
+    detail: "Search and read files in the connected Google Drive — only in the Nexus chat, as its access allows.",
+  },
+  "drive:write": {
+    label: "Add to Google Drive",
+    detail: "Create new files and folders in the connected Google Drive. Never edits or deletes existing ones.",
+  },
+  "gmail:read": {
+    label: "Read Gmail",
+    detail: "Search and read the connected Gmail — only in the Nexus chat, as its access allows.",
+  },
+  "gmail:write": {
+    label: "Draft and send email",
+    detail: "Save drafts and send email from the connected Gmail — only in the Nexus chat.",
+  },
+  "calendar:read": {
+    label: "Read Google Calendar",
+    detail: "Read the agenda and free time of the connected Google Calendar — only in the Nexus chat.",
+  },
+  "calendar:write": {
+    label: "Change Google Calendar",
+    detail: "Create, move and cancel events in the connected Google Calendar — only in the Nexus chat.",
+  },
+  "sheets:read": {
+    label: "Read Google Sheets",
+    detail: "Read the tabs and values of the connected account's spreadsheets — only in the Nexus chat.",
+  },
+  "sheets:write": {
+    label: "Edit Google Sheets",
+    detail: "Add rows and change cells in the connected account's spreadsheets — only in the Nexus chat.",
   },
 };
 

@@ -153,6 +153,7 @@ export {
 export {
   buildClaudeCommand,
   createStreamParser,
+  nextDraft,
   describeEvent,
   execRemote,
   fetchRemoteDir,
@@ -292,3 +293,5 @@ export {
 } from "./bot-vault";
 export { BOT_GMAIL_MCP_SCRIPT, botGmailMcpServer, renderGmailMcpScript, writeBotGmailScript } from "./bot-gmail";
 export { BOT_CALENDAR_MCP_SCRIPT, botCalendarMcpServer, renderCalendarMcpScript, writeBotCalendarScript } from "./bot-calendar";
+export { BOT_DRIVE_MCP_SCRIPT, botDriveMcpServer, renderDriveMcpScript, writeBotDriveScript } from "./bot-drive";
+export { BOT_SHEETS_MCP_SCRIPT, botSheetsMcpServer, renderSheetsMcpScript, SHEETS_TOOL_NAMES, writeBotSheetsScript } from "./bot-sheets";

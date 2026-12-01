@@ -41,7 +41,7 @@ test("splitReply separates text, a question and routine changes", () => {
   assert.equal(r.body, "Hecho.");
   assert.equal(r.choices?.question, "¿La programo?");
   assert.equal(r.routines[0]?.name, "R");
-  assert.deepEqual(splitReply(null), { body: "", choices: null, routines: [], handoffs: [], mails: [], restart: null });
+  assert.deepEqual(splitReply(null), { body: "", choices: null, routines: [], handoffs: [], mails: [], restart: null, connects: [] });
   assert.equal(splitReply("No tengo acceso.\nNEEDS_INPUT: ¿Qué cuenta uso?").body, "No tengo acceso.\n¿Qué cuenta uso?");
 });
 

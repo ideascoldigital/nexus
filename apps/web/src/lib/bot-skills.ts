@@ -1,5 +1,6 @@
 // The chat's slash commands (spec 38). Typing "/" at the start of a message
-// opens a menu: /skills manages what the bot has loaded, and each loaded skill
+// opens a menu: /skills manages what the bot has loaded, /clear empties the
+// conversation and starts a new session, and each loaded skill
 // is a command of its own — "/pdf turn this into a report" asks the bot to use
 // that skill for the message. Pure: the composer and the manager both use it.
 
@@ -7,7 +8,7 @@ export type SlashOption = {
   /** What goes after the slash. */
   command: string;
   description: string;
-  kind: "skills" | "skill";
+  kind: "skills" | "clear" | "skill";
 };
 
 /** A slash command being typed: "/" then a word, alone, at the very start. */
@@ -16,14 +17,19 @@ export function slashQuery(input: string): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
-/** The menu for what is typed so far: /skills, then the bot's skills, best match first. */
+/**
+ * The menu for what is typed so far: /skills, /clear, then the bot's skills,
+ * best match first. `withSkills: false` (a chat with no skills) leaves only /clear.
+ */
 export function slashOptions(
   query: string,
   skills: { name: string; description?: string | null }[],
+  withSkills = true,
 ): SlashOption[] {
   const all: SlashOption[] = [
-    { command: "skills", description: "Load or install skills for this bot", kind: "skills" },
-    ...skills.map((s) => ({
+    ...(withSkills ? [{ command: "skills", description: "Load or install skills", kind: "skills" as const }] : []),
+    { command: "clear", description: "Clear the conversation and start a new session", kind: "clear" },
+    ...(withSkills ? skills : []).map((s) => ({
       command: s.name,
       description: s.description?.trim() || "Use this skill for the message",
       kind: "skill" as const,
@@ -37,7 +43,7 @@ export function slashOptions(
     const c = o.command.toLowerCase();
     if (c.startsWith(q)) return 0;
     if (c.includes(q)) return 1;
-    const desc = o.kind === "skills" ? o.description.toLowerCase() : (own.get(o.command) ?? "");
+    const desc = o.kind === "skill" ? (own.get(o.command) ?? "") : o.description.toLowerCase();
     return desc.includes(q) ? 2 : 3;
   };
   return all

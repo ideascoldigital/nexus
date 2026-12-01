@@ -10,16 +10,31 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Search, Trash2 } from "lucide-react";
 import {
   siAirtable,
+  siAnthropic,
+  siBitbucket,
   siBrave,
+  siCivo,
+  siClaude,
+  siClickup,
   siGithub,
+  siGitlab,
+  siGooglegemini,
+  siLmstudio,
+  siOllama,
+  siOpenrouter,
+  siTailscale,
+  siX,
   siGmail,
   siGooglecalendar,
+  siGoogledrive,
+  siGooglesheets,
   siHubspot,
   siMongodb,
   siNotion,
   siPostgresql,
   siStripe,
   siSupabase,
+  siTelegram,
 } from "simple-icons";
 
 import { Button } from "@/components/ui/button";
@@ -29,7 +44,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { GoogleAccounts } from "@/components/vault/google-accounts";
 import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { CONNECTOR_CATEGORIES, CONNECTORS, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
+import { CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
 import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, type ConnectorStatus } from "@/services/connectors";
 import { openExternal } from "@/services/updates";
@@ -37,7 +52,22 @@ import { openExternal } from "@/services/updates";
 const ICONS: Record<string, { path: string; hex: string }> = {
   gmail: siGmail,
   "google-calendar": siGooglecalendar,
+  "google-drive": siGoogledrive,
+  "google-sheets": siGooglesheets,
   slack: { path: BRAND_PATHS.slack, hex: "4A154B" },
+  telegram: siTelegram,
+  gitlab: siGitlab,
+  clickup: siClickup,
+  claude: siClaude,
+  "anthropic-key": siAnthropic,
+  openrouter: siOpenrouter,
+  google: siGooglegemini,
+  "xai-llm": siX,
+  ollama: siOllama,
+  lmstudio: siLmstudio,
+  civo: siCivo,
+  tailscale: siTailscale,
+  bitbucket: siBitbucket,
   notion: siNotion,
   airtable: siAirtable,
   github: siGithub,
@@ -213,7 +243,7 @@ function AppDetail({ def, status, onBack }: { def: ConnectorDef; status: Connect
         {status?.connected && <span className="text-[12.5px] font-medium text-emerald-500">Connected</span>}
       </div>
       {def.kind === "native" ? (
-        <GoogleAccounts app={def.id === "google-calendar" ? "calendar" : "gmail"} />
+        <GoogleAccounts app={googleAppOf(def.id) ?? "gmail"} />
       ) : (
         <McpSetup key={status?.updatedAt ?? "new"} def={def} status={status} onDisconnected={onBack} />
       )}
@@ -221,7 +251,25 @@ function AppDetail({ def, status, onBack }: { def: ConnectorDef; status: Connect
   );
 }
 
-function McpSetup({ def, status, onDisconnected }: { def: ConnectorDef; status: ConnectorStatus | undefined; onDisconnected: () => void }) {
+/**
+ * One app's connect form: the steps, the fields, which bots may use it. Also
+ * shown inside a bot's chat (the connect-app card), where it starts with just
+ * that bot allowed and tells the chat once it is saved.
+ */
+export function McpSetup({
+  def,
+  status,
+  onDisconnected,
+  defaultBotIds = null,
+  onSaved,
+}: {
+  def: ConnectorDef;
+  status: ConnectorStatus | undefined;
+  onDisconnected?: () => void;
+  /** Who may use it when it is not connected yet; null = every bot. */
+  defaultBotIds?: string[] | null;
+  onSaved?: () => void;
+}) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const connected = status?.connected ?? false;
@@ -233,7 +281,7 @@ function McpSetup({ def, status, onDisconnected }: { def: ConnectorDef; status: 
       ]),
     ),
   );
-  const [botIds, setBotIds] = useState<string[] | null>(status?.botIds ?? null);
+  const [botIds, setBotIds] = useState<string[] | null>(connected ? (status?.botIds ?? null) : defaultBotIds);
   const [confirm, setConfirm] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["connectors"] });
 
@@ -242,6 +290,7 @@ function McpSetup({ def, status, onDisconnected }: { def: ConnectorDef; status: 
     onSuccess: () => {
       refresh();
       toast({ title: connected ? `${def.name} updated` : `${def.name} connected`, description: "Bots get it on their next message." });
+      onSaved?.();
     },
     onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
@@ -254,7 +303,7 @@ function McpSetup({ def, status, onDisconnected }: { def: ConnectorDef; status: 
     mutationFn: () => disconnectConnector(def.id),
     onSuccess: () => {
       refresh();
-      onDisconnected();
+      onDisconnected?.();
     },
     onError: (err) => toast({ title: "Could not disconnect", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });

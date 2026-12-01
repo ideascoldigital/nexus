@@ -56,3 +56,25 @@ test("nothing to open is not an error", () => {
   assert.equal(externalUrl({ href: "" }, PAGE), null);
   assert.equal(externalUrl({ href: "ht tp://nope" }, PAGE), null);
 });
+
+test("a link the shell refuses still opens, through Nexus's server", async () => {
+  const { openOutside } = await import("./external-links");
+  const refused = async () => {
+    throw new Error("open_url not allowed on this URL");
+  };
+  const posted: string[] = [];
+  const ok = async (u: string) => (posted.push(u), new Response("{}", { status: 200 }));
+  assert.equal(await openOutside("https://github.com", refused, ok), "server");
+  assert.deepEqual(posted, ["https://github.com"]);
+  // No shell at all: same fallback.
+  assert.equal(await openOutside("https://github.com", null, ok), "server");
+  // The shell works: the server is not asked.
+  assert.equal(await openOutside("https://x.y", async () => undefined, ok), "shell");
+  assert.equal(posted.length, 2);
+  // Both fail: reported, not silent.
+  const down = async () => new Response(JSON.stringify({ error: "native app only" }), { status: 404 });
+  assert.equal(await openOutside("https://x.y", refused, down), "failed");
+  // mailto has no server fallback.
+  assert.equal(await openOutside("mailto:a@b.c", refused, ok), "failed");
+  assert.equal(posted.length, 2);
+});

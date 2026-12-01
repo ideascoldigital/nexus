@@ -255,7 +255,7 @@ export function startTerminalServer(
     rows,
     cwd: spawnCwd,
     env: {
-      ...process.env,
+      ...shellEnv(process.env),
       TERM: "xterm-256color",
       COLORTERM: "truecolor",
     },
@@ -479,4 +479,24 @@ if (isMain) {
     console.log("[terminal] Shutting down");
     handle.close().then(() => process.exit(0));
   });
+}
+
+/**
+ * Nexus's own environment minus what its package manager put there: pnpm's
+ * npm_config_* (nvm refuses to load with npm_config_prefix set), its
+ * lifecycle variables, and its node_modules/.bin at the front of PATH — a
+ * terminal should be the user's, not the dev server's. Pure.
+ */
+export function shellEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = {} as NodeJS.ProcessEnv;
+  for (const [k, v] of Object.entries(from)) {
+    if (/^(npm_|pnpm_)/i.test(k) || k === "INIT_CWD") continue;
+    env[k] = v;
+  }
+  if (env.PATH) {
+    env.PATH = env.PATH.split(path.delimiter)
+      .filter((d) => !/node_modules[\\/]\.bin$/.test(d))
+      .join(path.delimiter);
+  }
+  return env;
 }

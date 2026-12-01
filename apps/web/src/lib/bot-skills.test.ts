@@ -10,13 +10,18 @@ test("slashQuery: only a lone command at the very start", () => {
   assert.equal(slashQuery("/a/b"), null);
 });
 
-test("slashOptions: /skills first, the bot's skills after, best match first", () => {
+test("slashOptions: /skills and /clear first, the bot's skills after, best match first", () => {
   const skills = [{ name: "pdf", description: "Make PDFs" }, { name: "frontend-design", description: null }];
-  assert.deepEqual(slashOptions("", skills).map((o) => o.command), ["skills", "pdf", "frontend-design"]);
+  assert.deepEqual(slashOptions("", skills).map((o) => o.command), ["skills", "clear", "pdf", "frontend-design"]);
+  assert.deepEqual(slashOptions("cl", skills).map((o) => o.command), ["clear"]);
   assert.deepEqual(slashOptions("de", skills).map((o) => o.command), ["frontend-design"]);
   assert.deepEqual(slashOptions("sk", skills).map((o) => o.command), ["skills"]);
   assert.deepEqual(slashOptions("pdfs", skills).map((o) => o.command), ["pdf"]);
-  assert.equal(slashOptions("", skills)[2].description, "Use this skill for the message");
+  assert.equal(slashOptions("", skills)[3].description, "Use this skill for the message");
+});
+
+test("slashOptions: a chat without skills still has /clear", () => {
+  assert.deepEqual(slashOptions("", [{ name: "pdf" }], false).map((o) => o.command), ["clear"]);
 });
 
 test("skillCommand: a loaded skill's name, case aside; anything else is not one", () => {

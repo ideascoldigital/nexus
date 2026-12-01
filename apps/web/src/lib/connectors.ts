@@ -8,6 +8,7 @@
 // values into a server definition. Pure and client-safe.
 
 import type { BotMcpServers } from "@/lib/bot-mcp";
+import type { GoogleApp } from "@/lib/gmail";
 import { normalizeDbUri } from "@/lib/db-uri";
 
 export type ConnectorCategory = "Communication" | "Productivity" | "Developer" | "Data" | "Sales" | "Payments" | "Search";
@@ -68,6 +69,22 @@ export const CONNECTORS: ConnectorDef[] = [
     name: "Google Calendar",
     category: "Productivity",
     tagline: "Read the agenda, find free time, schedule and move events",
+    kind: "native",
+    fields: [],
+  },
+  {
+    id: "google-drive",
+    name: "Google Drive",
+    category: "Productivity",
+    tagline: "Find and read Docs, Sheets and files; upload and create new ones",
+    kind: "native",
+    fields: [],
+  },
+  {
+    id: "google-sheets",
+    name: "Google Sheets",
+    category: "Productivity",
+    tagline: "Read your spreadsheets, add rows and update cells",
     kind: "native",
     fields: [],
   },
@@ -228,6 +245,11 @@ export const CONNECTORS: ConnectorDef[] = [
     server: (v) => ({ command: "npx", args: ["-y", "@brave/brave-search-mcp-server"], env: { BRAVE_API_KEY: v.token } }),
   },
 ];
+
+/** The Google app behind a native catalog entry (Gmail, Calendar, Drive, Sheets); null for the rest. */
+export function googleAppOf(connectorId: string): GoogleApp | null {
+  return ({ gmail: "gmail", "google-calendar": "calendar", "google-drive": "drive", "google-sheets": "sheets" } as const)[connectorId as "gmail"] ?? null;
+}
 
 export function connectorById(id: string): ConnectorDef | undefined {
   return CONNECTORS.find((c) => c.id === id);

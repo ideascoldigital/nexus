@@ -16,9 +16,9 @@ export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 export const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-/** Which Google apps an account is connected for (spec 34 Gmail, spec 36 Calendar). */
-export type GoogleApp = "gmail" | "calendar";
-export const GOOGLE_APPS: GoogleApp[] = ["gmail", "calendar"];
+/** Which Google apps an account is connected for (spec 34 Gmail, spec 36 Calendar, spec 41 Drive, spec 42 Sheets). */
+export type GoogleApp = "gmail" | "calendar" | "drive" | "sheets";
+export const GOOGLE_APPS: GoogleApp[] = ["gmail", "calendar", "drive", "sheets"];
 
 /** Who the account is — asked on every connection. */
 const IDENTITY_SCOPES = ["openid", "email"];
@@ -31,6 +31,12 @@ export const APP_SCOPES: Record<GoogleApp, string[]> = {
   // calendar list and free/busy. No calendar settings, sharing or deletion of
   // calendars themselves.
   calendar: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.readonly"],
+  // Read every file; create new ones (drive.file covers only files Nexus made
+  // or uploaded). No editing, moving or deleting what the user already has.
+  drive: ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"],
+  // Read and change the values of every spreadsheet the user can open: append
+  // rows, update ranges. Nexus offers no tool that deletes a sheet or a file.
+  sheets: ["https://www.googleapis.com/auth/spreadsheets"],
 };
 
 /** Gmail's scopes plus identity — what a plain connection asked for before Calendar. */

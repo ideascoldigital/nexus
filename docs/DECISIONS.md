@@ -991,3 +991,35 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 **Decision:** containers are created without `--rm`. Idle, the "put to sleep" button and an app restart that finds a computer down all *sleep* it: Chromium is closed over DevTools (`Browser.close`, a normal shutdown) with a stopping marker so the entrypoint does not relaunch it, then `docker stop`. The session row becomes `asleep` and the next prompt `docker start`s the same container on the same row — same disk, browser and `claudeSessionId`, so the conversation resumes. The entrypoint clears the old `/tmp` markers and X lock on every boot. A container carries a fingerprint label (image tag, Claude token, mounts, hashed); a sleeping one whose fingerprint no longer matches, or that will not wake, is deleted and a new computer takes its place. Restart and deleting the bot still delete.
 
 **Consequences:** a sleeping computer costs disk, not memory. A new app version (new image tag) still means a new computer on the next wake, but the sign-ins survive it now because the browser is always closed properly first. Computers made before this change were run with `--rm`, so their first sleep deletes them; from the next one on they are kept.
+
+## D-102 — Nexus is driven from a chat; the bots view is the home (2026-11-26)
+
+**Context:** the user wants to stop using the dashboard: create projects, recognise them, set up and launch sandboxes, run and schedule tasks — all by talking, with one Nexus chat per project (spec 39).
+
+**Decision:** the chat drives the existing MCP control surface (`packages/mcp`, `/api/mcp`) rather than a new API, so the dashboard, the ⌘I assistant and the chat share one set of tools and one scope check. Creating projects adds a `projects:write` scope. Credentials are listed by name and id and applied by Nexus on its own side — the chat never holds a secret, since what it reads (pages, issues, third-party skills) could talk it into sending one somewhere. Confirmation is required only for what costs or destroys. `/` now opens the bots view, which is the whole app: Settings opens as a modal on it (`/settings?tab=…` redirects to `/bots?settings=1&tab=…`), and every other dashboard page (projects, skills, agents, terminal, workspaces) redirects to `/bots`. What used to be one Settings page is three modals: **Vault** holds every key (logins and secrets, AI providers, cloud, git — all sealed at rest by the vault extension already), **Connect apps** everything Nexus talks to (apps for bots, Telegram/Slack, GitHub/GitLab/ClickUp accounts), and **Settings** only this machine (Docker endpoints and naming, API tokens, terminal, appearance, desktop, backup); an old `?tab=` lands in whichever holds it; the pages stay in the code until each flow has a chat equivalent. A dev build and the packaged app share Docker, so on start each removes only the bot computers its own database made.
+
+**Consequences:** the chat's brain is the user's Claude Code subscription, which needs the host rule against `claude -p` to allow this one, tool-limited case — a change the user makes to AGENTS.md/CLAUDE.md, not the agent. In the ⌘I assistant `projects:write` tools go through its approval card like every other `:write` scope. Agents left the navigation; their tables stay, since dropping them deletes data.
+
+## D-103 — A project chat is a bot without a computer, made from the New Bot dialog (2026-11-27)
+
+**Context:** spec 39 first had an always-present "Nexus · New project" chat. The user preferred one place to start: creating a bot asks whether it is an assistant or a project.
+
+**Decision:** `Bot.kind` is `bot` or `nexus`, plus `Bot.projectId`. A `nexus` bot reuses the whole chat UI but runs each message with `claude -p` on the host — the exception AGENTS.md now allows — with built-in tools off, only the Nexus MCP server, `--allowedTools` limited to its tools, and a per-run token that lives in memory and is scoped to the chat's workspace. When it creates a project it binds to it.
+
+**Consequences:** no Docker needed for the project chat, and it answers in seconds. It can create projects, clone and recognise stacks but not launch sandboxes or spend money yet (no `sandboxes:write`); that comes with confirmations in phase 2. The MCP context now acts in a given workspace instead of always the default one, which per-run tokens use and saved API tokens still do not.
+
+## D-104 — Money is spent only on a tap the model cannot make (2026-11-27)
+
+**Context:** the project chat can now launch sandboxes; a cloud one costs money until destroyed. Asking in the chat is not enough — a model can be talked into "the user said yes".
+
+**Decision:** in a chat run, the MCP context's launch asks a gate first. Unapproved, the tool fails with an action id; the chat shows a confirm card; the user's Confirm is an HTTP call to Nexus that approves that exact action (same project, provider, name) for one use within 30 minutes. Local and endpoint sandboxes, which cost nothing, skip it. Saved API tokens keep their old behaviour: `sandboxes:write` on the token is the consent.
+
+**Consequences:** approvals live in memory, so a restart between the card and the tap means asking again. The same gate will cover destroying sandboxes and adding credentials when the chat gets those.
+
+## D-105 — The Nexus chat runs connected MCP apps on the host, in a clean environment (2026-11-30)
+
+**Context:** bots and the Nexus chat can now ask to connect an app from a card in the chat (spec 35). The user wanted every app connectable from every chat. Bots run an app's MCP server (`npx …`) inside their Docker computer, but the Nexus chat has no computer, and AGENTS.md allowed it only Nexus's own MCP server.
+
+**Decision:** Gmail, Calendar and Drive reach the chat as `nexux_*` tools backed by the same dispatchers as the bots' relays (`services/{gmail,calendar,drive}-tools.ts`), so the Google token never leaves Nexus. Catalog MCP apps join the chat's `--mcp-config` with `mcp__<id>` allowed, as decided by the same per-app bot lists. A local server runs on the host through a `node -e` launcher that drops everything but PATH, HOME, a few locale variables and the server's own `env`. That keeps the Claude token and the vault key out of third-party packages, and the secret stays off the command line. The AGENTS.md rule was widened by the user's choice.
+
+**Consequences:** a connected `npx` app is third-party code running on the Mac as the user, with its own token. The catalog picks official packages, and read-only stays the default for databases. The first message after connecting may wait while `npx` downloads the server (`MCP_TIMEOUT` is raised to 2 minutes). The model still has no shell: it gets only the tools those servers expose.
