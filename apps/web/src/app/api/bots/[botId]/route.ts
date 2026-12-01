@@ -44,7 +44,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, kind: true, projectId: true } });
   if (!bot) return NextResponse.json({ error: "Bot not found" }, { status: 404 });
   const project = bot.kind === "nexus" && bot.projectId && (await projectGoesWithChat(bot.projectId, botId)) ? bot.projectId : null;
-  await stopBotSession(botId);
+  await stopBotSession(botId, { delete: true });
   await prisma.bot.delete({ where: { id: botId } });
   removeBotFiles(botId);
   removeBotProfile(botId);
