@@ -121,6 +121,14 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
     label: "Change Google Calendar",
     detail: "Create, move and cancel events in the connected Google Calendar — only in the Nexus chat.",
   },
+  "sheets:read": {
+    label: "Read Google Sheets",
+    detail: "Read the tabs and values of the connected account's spreadsheets — only in the Nexus chat.",
+  },
+  "sheets:write": {
+    label: "Edit Google Sheets",
+    detail: "Add rows and change cells in the connected account's spreadsheets — only in the Nexus chat.",
+  },
 };
 
 /** The one scope worth a second look before handing the token to something. */

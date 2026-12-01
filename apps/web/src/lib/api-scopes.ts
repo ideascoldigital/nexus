@@ -24,6 +24,8 @@ export const API_SCOPES = [
   "gmail:write",
   "calendar:read",
   "calendar:write",
+  "sheets:read",
+  "sheets:write",
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];

@@ -81,6 +81,14 @@ export const CONNECTORS: ConnectorDef[] = [
     fields: [],
   },
   {
+    id: "google-sheets",
+    name: "Google Sheets",
+    category: "Productivity",
+    tagline: "Read your spreadsheets, add rows and update cells",
+    kind: "native",
+    fields: [],
+  },
+  {
     id: "slack",
     name: "Slack",
     category: "Communication",
@@ -238,9 +246,9 @@ export const CONNECTORS: ConnectorDef[] = [
   },
 ];
 
-/** The Google app behind a native catalog entry (Gmail, Calendar, Drive); null for the rest. */
+/** The Google app behind a native catalog entry (Gmail, Calendar, Drive, Sheets); null for the rest. */
 export function googleAppOf(connectorId: string): GoogleApp | null {
-  return ({ gmail: "gmail", "google-calendar": "calendar", "google-drive": "drive" } as const)[connectorId as "gmail"] ?? null;
+  return ({ gmail: "gmail", "google-calendar": "calendar", "google-drive": "drive", "google-sheets": "sheets" } as const)[connectorId as "gmail"] ?? null;
 }
 
 export function connectorById(id: string): ConnectorDef | undefined {

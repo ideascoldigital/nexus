@@ -448,3 +448,14 @@ test("a bot's reasoning effort rides along as --effort, only a known level", () 
   assert.doesNotMatch(buildBotClaudeCommand("hi", { systemPrompt: "s", effort: "x; rm" }), /--effort/);
   assert.doesNotMatch(buildBotClaudeCommand("hi", { systemPrompt: "s" }), /--effort/);
 });
+
+test("Google Sheets: a section when connected; without it, Drive points to connecting it", () => {
+  const base = { name: "Isa", instructions: "", drive: ["me@x.com"] } as Parameters<typeof renderBotSystemPrompt>[0];
+  const without = renderBotSystemPrompt(base);
+  assert.match(without, /connect `google-sheets`/);
+  assert.doesNotMatch(without, /# Google Sheets/);
+  const withSheets = renderBotSystemPrompt({ ...base, sheets: ["me@x.com"] });
+  assert.match(withSheets, /# Google Sheets/);
+  assert.match(withSheets, /sheets_append/);
+  assert.doesNotMatch(withSheets, /connect `google-sheets`/);
+});

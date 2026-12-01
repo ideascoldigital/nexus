@@ -19,6 +19,7 @@ import { createTask } from "@/lib/task-manager";
 import { runDriveTool, type DriveCall } from "@/services/drive-tools";
 import { gmailCallSchema, parseCall, runGmailTool, type ToolOutcome } from "@/services/gmail-tools";
 import { calendarCallSchema, runCalendarTool } from "@/services/calendar-tools";
+import { runSheetsTool, sheetsCallSchema } from "@/services/sheets-tools";
 import {
   getSandboxReadiness,
   launchSandbox,
@@ -301,6 +302,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       if (!opts.botId) throw new Error("Google Calendar is only available in the Nexus chat.");
       const parsed = parseCall(calendarCallSchema, call, "calendar");
       return resultOf(parsed.ok ? await runCalendarTool(opts.botId, parsed.call) : parsed);
+    },
+
+    async sheets(call) {
+      if (!opts.botId) throw new Error("Google Sheets is only available in the Nexus chat.");
+      const parsed = parseCall(sheetsCallSchema, call, "sheets");
+      return resultOf(parsed.ok ? await runSheetsTool(opts.botId, parsed.call) : parsed);
     },
 
     async scanDirectory(directory: string) {

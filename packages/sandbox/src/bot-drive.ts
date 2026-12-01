@@ -60,7 +60,7 @@ const tools = [
   },
   {
     name: "drive_create_file",
-    description: "Create a new file in Google Drive from text you write. With convertTo: document, Markdown becomes a formatted Google Doc.",
+    description: "Create a new file in Google Drive from text you write. With convertTo: document, Markdown becomes a formatted Google Doc; with convertTo: spreadsheet, CSV (name it .csv) becomes a Google Sheet.",
     inputSchema: { type: "object", properties: { account, name: { type: "string", description: "e.g. Report.md, data.csv" }, content: { type: "string" }, folderId, convertTo, description: { type: "string" } }, required: ["name", "content"], additionalProperties: false },
   },
   {
