@@ -382,3 +382,12 @@ test("lib.rs data dir mirrors the @nexux/config default", () => {
     `lib.rs uses ${rustDir} but @nexux/config default drifted`,
   );
 });
+
+test("sidecar start.js takes its version from the bundle, not from an inherited environment", () => {
+  const sidecarScript = read("apps/native/scripts/build-sidecar.ts");
+  // A Restart after an update opens the new app from the old one's process:
+  // with ||= it kept the old NEXUX_VERSION, saw the release as newer, and
+  // reinstalled it on every launch with the "installed — Restart" notice back.
+  assert.ok(sidecarScript.includes("process.env.NEXUX_VERSION = info.version"), "build-info no longer overrides NEXUX_VERSION");
+  assert.ok(!sidecarScript.includes("NEXUX_VERSION ||="), "an inherited NEXUX_VERSION would win again");
+});

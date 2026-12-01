@@ -273,14 +273,18 @@ const requiredServerFiles = require("./.next/required-server-files.json");
 // Build identity for /api/version — same env contract as the Docker image.
 // Baked into build-info.json at bundle time; a GUI app has no other channel.
 // NEXUX_NATIVE gates the native-only routes (self-install, open-url).
+// The bundle's own file wins over the environment: an app reopened by an
+// older one (Restart after an update) can inherit that one's NEXUX_VERSION,
+// and then believes it is still the old version and reinstalls forever.
 process.env.NEXUX_NATIVE = "1";
+delete process.env.NEXUX_RELEASE_BUILD;
 try {
   const info = require("./build-info.json");
-  if (info.version) process.env.NEXUX_VERSION ||= info.version;
-  if (info.gitSha) process.env.NEXUX_GIT_SHA ||= info.gitSha;
-  if (info.builtAt) process.env.NEXUX_BUILT_AT ||= info.builtAt;
+  if (info.version) process.env.NEXUX_VERSION = info.version;
+  if (info.gitSha) process.env.NEXUX_GIT_SHA = info.gitSha;
+  if (info.builtAt) process.env.NEXUX_BUILT_AT = info.builtAt;
   // Only CI's tag builds update themselves — see lib/auto-update.ts.
-  if (info.release) process.env.NEXUX_RELEASE_BUILD ||= "1";
+  if (info.release) process.env.NEXUX_RELEASE_BUILD = "1";
 } catch {}
 
 // Both set before requiring next: NODE_ENV picks the production app-page
