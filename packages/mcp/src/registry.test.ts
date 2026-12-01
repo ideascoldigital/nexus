@@ -421,3 +421,14 @@ test("Gmail and Calendar: reads and writes under their own scopes, shaped and ha
   assert.equal(readOnly.ok, false);
   assert.equal(seen.length, 2);
 });
+
+test("Sheets: reads under sheets:read, appends and updates under sheets:write", async () => {
+  assert.deepEqual(toolsFor(["sheets:read"]).map((t) => t.name), ["nexux_sheets_accounts", "nexux_sheets_info", "nexux_sheets_read"]);
+  assert.deepEqual(toolsFor(["sheets:write"]).map((t) => t.name), ["nexux_sheets_append", "nexux_sheets_update"]);
+  const seen: Record<string, unknown>[] = [];
+  const { ctx } = stubContext({ sheets: async (call) => (seen.push(call), { ok: true }) });
+  await callTool(ctx, ALL, "nexux_sheets_append", { spreadsheet: "1Ab", tab: "Gastos", rows: [["a", 1]] });
+  assert.deepEqual(seen.at(-1), { spreadsheet: "1Ab", tab: "Gastos", rows: [["a", 1]], tool: "append" });
+  const noRange = await callTool(ctx, ALL, "nexux_sheets_update", { spreadsheet: "1Ab", rows: [["a"]] });
+  assert.equal(noRange.ok, false);
+});

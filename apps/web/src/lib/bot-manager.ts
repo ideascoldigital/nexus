@@ -21,10 +21,12 @@ import {
   botScreenPort,
   botCalendarMcpServer,
   botDriveMcpServer,
+  botSheetsMcpServer,
   botGmailMcpServer,
   botVaultMcpServer,
   writeBotCalendarScript,
   writeBotDriveScript,
+  writeBotSheetsScript,
   writeBotGmailScript,
   writeBotVaultScripts,
   writeBotMcpConfig,
@@ -576,14 +578,14 @@ async function drain(sessionId: string): Promise<void> {
     }
     // Gmail (spec 34) and Calendar (spec 36) through the connector: only when
     // this computer can reach Nexus, since every call goes through it.
-    const googleFor = (app: "gmail" | "calendar" | "drive") =>
+    const googleFor = (app: "gmail" | "calendar" | "drive" | "sheets") =>
       nexusReachable
         ? googleAccountsFor(session.botId, app).catch((err) => {
             console.warn(`[bots] ${session.bot.name}: ${app} accounts not loaded:`, err instanceof Error ? err.message : err);
             return [];
           })
         : Promise.resolve([]);
-    const [gmail, calendar, drive] = await Promise.all([googleFor("gmail"), googleFor("calendar"), googleFor("drive")]);
+    const [gmail, calendar, drive, sheets] = await Promise.all([googleFor("gmail"), googleFor("calendar"), googleFor("drive"), googleFor("sheets")]);
     const systemPrompt = renderBotSystemPrompt({
       name: session.bot.name,
       role: session.bot.role,
@@ -605,12 +607,13 @@ async function drain(sessionId: string): Promise<void> {
       gmail: gmail.map((a) => a.email),
       calendar: calendar.map((a) => a.email),
       drive: drive.map((a) => a.email),
+      sheets: sheets.map((a) => a.email),
       // Catalog apps it lacks, which it can ask for with a connect card. The
       // Google apps go through Nexus, so only when this computer reaches it.
       connectable: CONNECTORS.filter((c) =>
         c.kind === "mcp"
           ? !mcpServers?.[c.id]
-          : nexusReachable && !{ gmail, calendar, drive }[googleAppOf(c.id) ?? "gmail"].length,
+          : nexusReachable && !{ gmail, calendar, drive, sheets }[googleAppOf(c.id) ?? "gmail"].length,
       ).map((c) => ({ id: c.id, name: c.name, tagline: c.tagline })),
     });
     const sysHash = promptHash(systemPrompt);
@@ -696,7 +699,7 @@ async function drain(sessionId: string): Promise<void> {
     let restart: { reason: string | null } | null = null;
     const log = createRunLog(run.id);
     // Valid only while this prompt runs.
-    const vaultToken = fillable.length || gmail.length || calendar.length || drive.length ? grantVault({
+    const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length ? grantVault({
           botId: session.botId,
           runId: run.id,
           container: session.containerName,
@@ -729,6 +732,10 @@ async function drain(sessionId: string): Promise<void> {
         if (vaultToken && drive.length) {
           await writeBotDriveScript(session.containerName, { host: session.dockerHost });
           servers.drive = botDriveMcpServer({ nexusUrl, botId: session.botId, token: vaultToken });
+        }
+        if (vaultToken && sheets.length) {
+          await writeBotSheetsScript(session.containerName, { host: session.dockerHost });
+          servers.sheets = botSheetsMcpServer({ nexusUrl, botId: session.botId, token: vaultToken });
         }
         const any = Object.keys(servers).length > 0;
         await writeBotMcpConfig(session.containerName, any ? servers : null, {

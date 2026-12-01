@@ -1114,6 +1114,8 @@ export function renderBotSystemPrompt(bot: {
   calendar?: string[];
   /** Google accounts whose Drive it reaches through the connector (spec 41). */
   drive?: string[];
+  /** Google accounts whose spreadsheets this bot may read and edit through Nexus (spec 42). */
+  sheets?: string[];
   /** Apps from the Connect Apps catalog it does not have yet, which it can ask the user to connect. */
   connectable?: { id: string; name: string; tagline: string }[];
 }): string {
@@ -1226,8 +1228,22 @@ export function renderBotSystemPrompt(bot: {
       "",
       `The user connected Google Drive for you: ${bot.drive.map((e) => `\`${e}\``).join(", ")}. Use the \`drive\` MCP tools — \`drive_search\` to find files, \`drive_read\` to read Docs, Sheets (as CSV), Slides and text files, \`drive_download\` to save one (PDFs, images, Office files) on this computer, \`drive_upload\` / \`drive_create_file\` / \`drive_create_folder\` to add new ones — never Drive in the browser.`,
       "- You can read everything the account can see, and create new files and folders. You cannot edit, move or delete files that already exist: for a new version, create a new file and say so.",
+      bot.sheets?.length
+        ? "- To change an existing spreadsheet (add rows, fix cells), use the `sheets` tools below."
+        : "- To change an existing spreadsheet (add rows, fix cells), you need Google Sheets: ask the user to connect `google-sheets` with a connect card — don't offer a copy instead.",
       "- New files go into My Drive or into folders you created; a folder the user made may refuse them — then create in My Drive and tell the user where it is.",
       "- When you create something, give the user its link (`link` in the result). Long documents come in parts: keep calling `drive_read` with `offset` = `next` until it is null before you answer about the whole file.",
+    );
+  }
+  if (bot.sheets?.length) {
+    parts.push(
+      "",
+      "# Google Sheets",
+      "",
+      `The user connected Google Sheets for you: ${bot.sheets.map((e) => `\`${e}\``).join(", ")}. Use the \`sheets\` MCP tools to keep their spreadsheets up to date — \`sheets_info\` for the tabs, \`sheets_read\` for the values, \`sheets_append\` to add rows, \`sheets_update\` to change cells — never Sheets in the browser. This edits their existing spreadsheets, which Drive cannot.`,
+      "- Before adding rows, read the header row and a few recent rows: match the column order and the way values are written (dates, currency, decimals). Don't add a row that is already there.",
+      "- `sheets_append` adds after the last row and never overwrites. Use `sheets_update` only to change cells the user asked about, and say exactly what changed (cell, old value, new value).",
+      "- To find a spreadsheet by name use `drive_search` (kind: spreadsheet) when you have Drive; otherwise ask for its link.",
     );
   }
   parts.push(

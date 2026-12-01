@@ -25,6 +25,8 @@ export const SCOPES = [
   "gmail:write",
   "calendar:read",
   "calendar:write",
+  "sheets:read",
+  "sheets:write",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];
@@ -229,6 +231,8 @@ export type NexuxContext = {
   gmail(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
   /** Google Calendar, as the caller (the Nexus chat) may use it (spec 36). Validated on Nexus's side. */
   calendar(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
+  /** Google Sheets, as the caller (the Nexus chat) may use it (spec 42). Validated on Nexus's side. */
+  sheets(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
   getActivity(): Promise<ActivitySummary>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;

@@ -38,7 +38,7 @@ test("a remote app's MCP server is used as it is", () => {
 });
 
 test("the catalog splits into what the chat has and what it can ask for", () => {
-  const { connected, connectable } = splitCatalog(["mongodb"], { gmail: [], calendar: ["me@x.com"], drive: [] });
+  const { connected, connectable } = splitCatalog(["mongodb"], { gmail: [], calendar: ["me@x.com"], drive: [], sheets: [] });
   assert.deepEqual(connected.map((c) => c.id).sort(), ["google-calendar", "mongodb"]);
   const ids = connectable.map((c) => c.id);
   assert.ok(ids.includes("gmail") && ids.includes("google-drive") && ids.includes("slack"));

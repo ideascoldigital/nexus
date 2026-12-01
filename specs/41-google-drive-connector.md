@@ -72,7 +72,7 @@ When no account is connected for it, the chat ends its reply with a
 
 ## Not done
 
-- Editing existing files (a Doc's text, a Sheet's cells) — needs the full scope or the Docs/Sheets APIs.
+- Editing existing files: a Doc's text needs the full scope or the Docs API. A Sheet's cells: done in spec 42 (Google Sheets connector).
 - Sharing files or changing permissions.
 - Reading every sheet of a spreadsheet (export gives the first; the Sheets API would give all).
 - Text out of PDFs and images.

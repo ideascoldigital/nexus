@@ -15,7 +15,7 @@ function googleTool(def: {
   name: string;
   description: string;
   scope: Scope;
-  app: "gmail" | "calendar";
+  app: "gmail" | "calendar" | "sheets";
   tool: string;
   properties?: Props;
   required?: string[];
@@ -198,4 +198,62 @@ const CALENDAR = [
   }),
 ];
 
-export const GOOGLE_TOOLS = [...GMAIL, ...CALENDAR];
+// ── Google Sheets ────────────────────────────────────────────────────────
+
+const spreadsheet = { type: "string", description: "The spreadsheet's id or link (docs.google.com/spreadsheets/…), or an id from nexux_drive_search" };
+const tab = { type: "string", description: "The tab's name, e.g. Gastos 2026. Leave it out for the first tab" };
+const rows = {
+  type: "array",
+  items: { type: "array" },
+  description: "Rows, each a list of cells in column order. Write values as you would type them: 2026-11-30, 6.00, =SUM(B2:B9)",
+};
+
+const SHEETS = [
+  googleTool({
+    name: "nexux_sheets_accounts",
+    description: "The Google accounts whose spreadsheets this chat may use. Empty: Google Sheets is not connected for it.",
+    scope: "sheets:read",
+    app: "sheets",
+    tool: "accounts",
+  }),
+  googleTool({
+    name: "nexux_sheets_info",
+    description: "A spreadsheet's title, link and tabs (with their sizes). Start here to learn the tab names.",
+    scope: "sheets:read",
+    app: "sheets",
+    tool: "info",
+    properties: { account, spreadsheet },
+    required: ["spreadsheet"],
+  }),
+  googleTool({
+    name: "nexux_sheets_read",
+    description:
+      "Read values as the sheet shows them: a whole tab, or a range (A1:F50). Long tabs come in parts — call again with offset = next until next is null. firstRow is the sheet row of the first value.",
+    scope: "sheets:read",
+    app: "sheets",
+    tool: "read",
+    properties: { account, spreadsheet, tab, range: { type: "string", description: "e.g. A1:F50, or A:F" }, offset: { type: "number" } },
+    required: ["spreadsheet"],
+  }),
+  googleTool({
+    name: "nexux_sheets_append",
+    description:
+      "Add rows after the last row of the table in a tab, matching its columns. Never overwrites. Read the header row first so each cell lands in the right column.",
+    scope: "sheets:write",
+    app: "sheets",
+    tool: "append",
+    properties: { account, spreadsheet, tab, range: { type: "string", description: "Optional: the table's columns, e.g. A:F" }, rows },
+    required: ["spreadsheet", "rows"],
+  }),
+  googleTool({
+    name: "nexux_sheets_update",
+    description: "Write values into a range, replacing what those cells had. Only for cells the user asked to change.",
+    scope: "sheets:write",
+    app: "sheets",
+    tool: "update",
+    properties: { account, spreadsheet, tab, range: { type: "string", description: "The top-left cell or the range, e.g. B7 or B7:D7" }, rows },
+    required: ["spreadsheet", "range", "rows"],
+  }),
+];
+
+export const GOOGLE_TOOLS = [...GMAIL, ...CALENDAR, ...SHEETS];
