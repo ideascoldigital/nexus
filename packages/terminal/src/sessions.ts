@@ -59,3 +59,41 @@ export function parseSessionHello(frame: string): { fresh: boolean } | null {
     return null;
   }
 }
+
+/** What Nexus may tell about an open terminal (the chat reads these to see what ran). */
+export type TerminalInfo = {
+  id: string;
+  /** Where it opened: a folder on this Mac, or ssh:// / docker:// for a sandbox. */
+  cwd: string;
+  startedAt: string;
+  /** Someone has it on screen right now. */
+  attached: boolean;
+  /** Its recent output, as printed (escape codes included). */
+  output: () => string;
+};
+
+const g = globalThis as unknown as { nexuxTerminals?: Map<string, TerminalInfo> };
+
+/**
+ * The open terminals of this Nexus, shared through globalThis: the terminal
+ * server runs in the same process as the app's routes, but in another bundle.
+ */
+export const terminalRegistry = (): Map<string, TerminalInfo> => (g.nexuxTerminals ??= new Map());
+
+/** Terminal output as text: colors, cursor moves and titles removed, carriage-return redraws collapsed. */
+export function plainOutput(raw: string): string {
+  return raw
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // OSC (titles, hyperlinks)
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "") // CSI (colors, cursor)
+    .replace(/\x1b[@-Z\\-_]/g, "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.split("\r").filter(Boolean).at(-1) ?? "") // a progress bar keeps its last state
+    .join("\n")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+}
+
+/** The last `n` non-empty-trailing lines of a text. */
+export function lastLines(text: string, n: number): string {
+  return text.replace(/\s+$/, "").split("\n").slice(-n).join("\n");
+}
