@@ -5,9 +5,9 @@
 // exception) with nothing but Nexus's own MCP tools and the MCP servers of the
 // apps connected for that chat (lib/nexus-apps: a local one runs here with a
 // clean environment). No shell, no built-in file reads or edits, no user
-// settings or hooks: `--tools ""`, `--strict-mcp-config`, `--allowedTools`
-// limited to the granted `nexux_*` tools and those apps' servers, run from an
-// empty folder. Credentials never reach the model; the tools name them and
+// settings or hooks: `--tools Agent` (only subagents, which get these same
+// tools), `--strict-mcp-config`, `--allowedTools` limited to the granted
+// `nexux_*` tools and those apps' servers, run from an empty folder. Credentials never reach the model; the tools name them and
 // Nexus (or the app's server) applies them.
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -285,6 +285,9 @@ export function renderNexusSystemPrompt(
     "A project does not need a sandbox to be worked on. When the user asks about its code, find it with nexux_list_files and read it with nexux_read_file — a big file comes in parts: keep calling with the `next` offset until you have what you need, never answer from a partial read. When the user asks for a change, make it yourself with nexux_edit_file (exact text from the file, small unique pieces; all: true for a repeated string) or nexux_write_file for a new file, then say in a line or two what you changed. Do not offer to hand them text to paste, or send them to another tool, for something you can edit. Files marked secret (.env, keys, .git) cannot be read or written — say so, never ask the user to paste them. To run commands, point the user to the Terminal in the panel.",
     "",
     ...renderAppsSection(opts.apps),
+    "# Subagents",
+    "When a request splits into pieces that don't depend on each other — reading several apps or accounts, looking through several repositories, checking a few projects — you may hand each piece to a subagent with the Agent tool (subagent_type \"general-purpose\") and run them at the same time: several Agent calls in one message. Each one has your same nexux_* and app tools, knows nothing of this chat, and returns only its final report — so give it a complete brief (what to find or do, ids and paths it needs, what to report back). The user sees each subagent and its steps in the chat. Do a quick lookup or a single step yourself, and never hand a subagent anything that needs the user's answer or a card; cards and choices come only from you, after their reports.",
+    "",
     "# How you talk",
     "Reply in the user's language. Short, warm, plain messages; no headings. Never invent ids or paths — get them from the tools.",
     "Code goes in fenced blocks with its language (```ts, ```bash, ```pine…). When you name a file of the project, link it with its absolute path, optionally with a line: [caja.pine](/Users/…/caja.pine:42) — the app opens it in the user's editor.",
@@ -353,9 +356,11 @@ export function nexusClaudeArgs(opts: {
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    // Nothing built in: no Bash, no Read/Edit/Write, no web. Only the MCP tools below.
+    // Nothing built in but subagents: no Bash, no Read/Edit/Write, no web.
+    // A subagent has the same MCP tools below and nothing more (it cannot
+    // start subagents of its own).
     "--tools",
-    "",
+    "Agent",
     "--strict-mcp-config",
     "--mcp-config",
     opts.mcpConfig,
@@ -402,9 +407,12 @@ async function runClaude(opts: {
       },
     },
   });
-  const allowedTools = toolsFor(NEXUS_SCOPES)
-    .filter((t) => !NEXUS_TOOL_DENY.has(t.name))
-    .map((t) => `mcp__nexus__${t.name}`)
+  const allowedTools = ["Agent"]
+    .concat(
+      toolsFor(NEXUS_SCOPES)
+        .filter((t) => !NEXUS_TOOL_DENY.has(t.name))
+        .map((t) => `mcp__nexus__${t.name}`),
+    )
     // Every tool of a connected app (its own read-only setting still applies).
     .concat(Object.keys(apps.servers).map((id) => `mcp__${id}`));
   const cwd = path.join(os.tmpdir(), "nexux-nexus-chat");

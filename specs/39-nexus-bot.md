@@ -139,7 +139,8 @@ and its move under the project, then phase 2.
   that project (and takes its name unless you named it). There is no
   always-there chat: you make one per project.
 - **How it runs** (`lib/nexus-assistant.ts`): each message is `claude -p` on
-  this machine with the saved Claude Code credential, `--tools ""`,
+  this machine with the saved Claude Code credential, `--tools Agent`
+  (subagents only, with the same MCP tools — see D-106),
   `--strict-mcp-config` with only the Nexus MCP server, `--allowedTools`
   limited to the granted `nexux_*` tools, `--setting-sources local`,
   `--disable-slash-commands`, from an empty folder; `--resume` keeps the

@@ -398,12 +398,26 @@ export type StreamEvent = {
   total_cost_usd?: number;
   duration_ms?: number;
   session_id?: string;
+  /** Set on a subagent's own events: the id of the Agent tool call that started it. */
+  parent_tool_use_id?: string | null;
+  /** task_started / task_progress / task_notification: the Agent call the task belongs to. */
+  tool_use_id?: string;
+  description?: string;
+  subagent_type?: string;
+  is_backgrounded?: boolean;
+  status?: string;
+  summary?: string;
   message?: {
     content?: Array<{
       type?: string;
       text?: string;
       name?: string;
+      id?: string;
       input?: Record<string, unknown>;
+      /** tool_result blocks (in "user" events). */
+      tool_use_id?: string;
+      is_error?: boolean;
+      content?: unknown;
     }>;
   };
   /** --include-partial-messages: the raw API stream event (text deltas). */
@@ -421,6 +435,8 @@ export type StreamEvent = {
  * not change it. Pure.
  */
 export function nextDraft(draft: string, event: StreamEvent): string | null {
+  // A subagent's writing is its own, not the reply.
+  if (event.parent_tool_use_id) return null;
   if (event.type === "stream_event") {
     const ev = event.event;
     if (ev?.type === "message_start") return draft ? "" : null;
@@ -437,31 +453,99 @@ export function nextDraft(draft: string, event: StreamEvent): string | null {
   return null;
 }
 
+/** The tool that starts a subagent ("Task" in older Claude Code). */
+export const isAgentTool = (name: string | undefined) => name === "Agent" || name === "Task";
+
+/** The log's name for a subagent: the start of its Agent call's id. */
+const agentTag = (toolUseId: string) => `[agent ${toolUseId.replace(/^toolu_/, "").slice(0, 10)}]`;
+
+const oneLine = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+
+function toolDetail(input: Record<string, unknown>): string {
+  // The most identifying input (file path, command, pattern).
+  const detail =
+    (input.file_path as string) ??
+    (input.command as string) ??
+    (input.pattern as string) ??
+    (input.path as string) ??
+    (input.url as string) ?? // WebFetch, browser_navigate
+    (input.query as string) ?? // WebSearch
+    (input.element as string) ?? // browser_click / browser_type: the human description
+    "";
+  return detail ? ` ${oneLine(String(detail), 120)}` : "";
+}
+
+/**
+ * Subagents in the log (pure, given the run's memory of them): each Agent call
+ * is `[agent <id>] start <type> <description>`, the tools its subagent calls
+ * `[agent <id>] <tool> <detail>`, and its end `[agent <id>] done|failed|stopped`.
+ * A backgrounded one ends with its task_notification, not with the tool result
+ * that only says it was launched.
+ */
+export type AgentMemory = Map<string, { background: boolean; ended: boolean }>;
+
+export function describeAgentEvent(event: StreamEvent, agents: AgentMemory): string[] {
+  const lines: string[] = [];
+  const start = (id: string, type: string | undefined, description: string | undefined) => {
+    if (agents.has(id)) return;
+    agents.set(id, { background: false, ended: false });
+    lines.push(`${agentTag(id)} start ${oneLine(type || "general-purpose", 40).replace(/ /g, "-")} ${oneLine(description || "Subagent", 120)}`);
+  };
+  const end = (id: string, status: string, summary?: string) => {
+    const a = agents.get(id);
+    if (!a || a.ended) return;
+    a.ended = true;
+    lines.push(`${agentTag(id)} ${status}${summary ? ` ${oneLine(summary, 160)}` : ""}`);
+  };
+
+  if (event.type === "assistant") {
+    for (const block of event.message?.content ?? []) {
+      if (block.type !== "tool_use") continue;
+      if (event.parent_tool_use_id) {
+        lines.push(`${agentTag(event.parent_tool_use_id)} ${block.name}${toolDetail(block.input ?? {})}`);
+      } else if (isAgentTool(block.name) && block.id) {
+        const input = block.input ?? {};
+        start(block.id, input.subagent_type as string | undefined, input.description as string | undefined);
+      }
+    }
+  } else if (event.type === "user" && !event.parent_tool_use_id) {
+    for (const block of event.message?.content ?? []) {
+      if (block.type !== "tool_result" || !block.tool_use_id) continue;
+      const a = agents.get(block.tool_use_id);
+      if (!a || a.background) continue;
+      const text = typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? "");
+      if (/launched|running in the background/i.test(text) && !block.is_error) {
+        a.background = true;
+        continue;
+      }
+      end(block.tool_use_id, block.is_error ? "failed" : "done");
+    }
+  } else if (event.type === "system" && event.tool_use_id) {
+    const id = event.tool_use_id;
+    if (event.subtype === "task_started") {
+      start(id, event.subagent_type, event.description);
+      if (event.is_backgrounded) agents.get(id)!.background = true;
+    } else if (event.subtype === "task_notification") {
+      end(id, event.status === "completed" ? "done" : event.status === "stopped" ? "stopped" : "failed", event.summary);
+    }
+  }
+  return lines;
+}
+
 /** Turns one stream-json event into a readable progress line (or nothing). */
 export function describeEvent(event: StreamEvent): string | null {
-  if (event.type === "system" && event.subtype === "init") {
+  if (event.type === "system" && event.subtype === "init" && !event.parent_tool_use_id) {
     return "[claude] session started";
   }
+  // A subagent's own events are told by describeAgentEvent.
+  if (event.parent_tool_use_id) return null;
   if (event.type === "assistant") {
     const lines: string[] = [];
     for (const block of event.message?.content ?? []) {
       if (block.type === "text" && block.text?.trim()) {
         lines.push(block.text.trim().split("\n").slice(0, 4).join("\n"));
-      } else if (block.type === "tool_use") {
-        // Show the most identifying input (file path, command, pattern).
-        const input = block.input ?? {};
-        const detail =
-          (input.file_path as string) ??
-          (input.command as string) ??
-          (input.pattern as string) ??
-          (input.path as string) ??
-          (input.url as string) ?? // WebFetch, browser_navigate
-          (input.query as string) ?? // WebSearch
-          (input.element as string) ?? // browser_click / browser_type: the human description
-          "";
-        lines.push(
-          `[claude] ${block.name}${detail ? ` ${String(detail).slice(0, 120)}` : ""}`,
-        );
+      } else if (block.type === "tool_use" && !isAgentTool(block.name)) {
+        lines.push(`[claude] ${block.name}${toolDetail(block.input ?? {})}`);
       }
     }
     return lines.length ? lines.join("\n") : null;
@@ -517,6 +601,7 @@ export function createStreamParser(onLog?: LogSink, onDraft?: (draft: string) =>
   let final: StreamEvent | null = null;
   let buffer = "";
   let draft = "";
+  const agents: AgentMemory = new Map();
 
   const handleLine = (line: string) => {
     const trimmed = line.trim();
@@ -536,7 +621,7 @@ export function createStreamParser(onLog?: LogSink, onDraft?: (draft: string) =>
       const next = nextDraft(draft, event);
       if (next !== null) onDraft((draft = next));
     }
-    const text = describeEvent(event);
+    const text = [describeEvent(event), ...describeAgentEvent(event, agents)].filter(Boolean).join("\n");
     if (text) onLog?.(text + "\n");
   };
 

@@ -23,7 +23,7 @@ test("the Nexus chat runs with Nexus's tools and nothing else", () => {
     allowedTools: ["mcp__nexus__nexux_create_project", "mcp__nexus__nexux_scan_directory"],
   });
   assert.equal(flag(args, "-p"), "hola");
-  assert.equal(flag(args, "--tools"), ""); // no Bash, Read, Edit, Write, web
+  assert.equal(flag(args, "--tools"), "Agent"); // subagents only: no Bash, Read, Edit, Write, web
   assert.ok(args.includes("--strict-mcp-config")); // not the user's MCP servers
   assert.equal(flag(args, "--allowedTools"), "mcp__nexus__nexux_create_project,mcp__nexus__nexux_scan_directory");
   assert.equal(flag(args, "--setting-sources"), "local"); // not the user's settings or hooks

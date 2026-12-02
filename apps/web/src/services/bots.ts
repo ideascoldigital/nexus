@@ -43,6 +43,16 @@ export type BotListItem = Bot & {
 
 export type BotStep = { app: string; action: string; detail: string | null };
 
+/** A helper the bot started for a piece of the work (bot-view's botSubagents). */
+export type BotSubagent = {
+  id: string;
+  type: string;
+  description: string;
+  status: "running" | "done" | "failed" | "stopped";
+  summary: string | null;
+  steps: BotStep[];
+};
+
 export type BotSession = {
   id: string;
   status: "starting" | "ready" | "stopped" | "error";
@@ -76,6 +86,8 @@ export type BotRun = {
   finishedAt: string | null;
   logTail: string | null;
   steps: BotStep[];
+  /** Subagents it ran, each with its own steps; empty for most replies. */
+  subagents?: BotSubagent[];
   /** JSON MailState: what you did with each email card in the reply. */
   mailState: string | null;
 };

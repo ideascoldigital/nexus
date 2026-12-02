@@ -369,3 +369,46 @@ test("nextDraft takes a whole assistant message, ignoring tool-only ones", async
   assert.equal(nextDraft("Listo.", { type: "assistant", message: { content: [{ type: "tool_use", name: "Read" }] } }), null);
   assert.equal(nextDraft("x", { type: "result", result: "x" }), null);
 });
+
+test("subagents get their own log lines, and their writing stays out of the reply", async () => {
+  const { createStreamParser } = await import("./remote");
+  let log = "";
+  const drafts: string[] = [];
+  const p = createStreamParser((l) => (log += l), (d) => drafts.push(d));
+  const ev = (e: object) => p.handleChunk(JSON.stringify(e) + "\n");
+  ev({ type: "assistant", parent_tool_use_id: null, message: { content: [
+    { type: "tool_use", id: "toolu_01AAAAAAAAAAAA", name: "Agent", input: { description: "Read the inbox", subagent_type: "general-purpose", prompt: "…" } },
+    { type: "tool_use", id: "toolu_01BBBBBBBBBBBB", name: "Agent", input: { description: "Check the calendar", prompt: "…" } },
+  ] } });
+  ev({ type: "system", subtype: "task_started", tool_use_id: "toolu_01AAAAAAAAAAAA", description: "Read the inbox" });
+  ev({ type: "assistant", parent_tool_use_id: "toolu_01AAAAAAAAAAAA", message: { content: [
+    { type: "text", text: "Searching now" },
+    { type: "tool_use", id: "toolu_x", name: "mcp__nexus__nexux_gmail_search", input: { query: "is:unread\nnewer_than:1d" } },
+  ] } });
+  ev({ type: "stream_event", parent_tool_use_id: "toolu_01AAAAAAAAAAAA", event: { type: "content_block_delta", delta: { type: "text_delta", text: "child" } } });
+  ev({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "toolu_01AAAAAAAAAAAA", content: [{ type: "text", text: "3 unread" }] }] } });
+  ev({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "toolu_01BBBBBBBBBBBB", is_error: true, content: "boom" }] } });
+  ev({ type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text: "All done" }] } });
+
+  assert.deepEqual(log.trim().split("\n"), [
+    "[agent 01AAAAAAAA] start general-purpose Read the inbox",
+    "[agent 01BBBBBBBB] start general-purpose Check the calendar",
+    "[agent 01AAAAAAAA] mcp__nexus__nexux_gmail_search is:unread newer_than:1d",
+    "[agent 01AAAAAAAA] done",
+    "[agent 01BBBBBBBB] failed",
+    "All done",
+  ]);
+  assert.deepEqual(drafts, ["All done"]);
+});
+
+test("a backgrounded subagent ends with its notification, not with the launch result", async () => {
+  const { describeAgentEvent } = await import("./remote");
+  const agents = new Map();
+  const id = "toolu_01CCCCCCCCCCCC";
+  const lines = [
+    { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Agent", input: { description: "Long job" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "Async agent launched successfully." }] } },
+    { type: "system", subtype: "task_notification", tool_use_id: id, status: "completed", summary: "Found 2 files" },
+  ].flatMap((e) => describeAgentEvent(e, agents));
+  assert.deepEqual(lines, ["[agent 01CCCCCCCC] start general-purpose Long job", "[agent 01CCCCCCCC] done Found 2 files"]);
+});

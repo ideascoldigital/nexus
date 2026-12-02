@@ -9,6 +9,7 @@ import {
   describeRunsOn,
   botPreview,
   botSteps,
+  botSubagents,
   buildProgress,
   formatBuildProgress,
   logTail,
@@ -278,4 +279,40 @@ test("bots sort by their latest activity, newest first; idle ones by when they w
     "new, idle",
     "old, idle",
   ]);
+});
+
+test("subagents come from their own log lines, each with its steps, apart from the reply's", () => {
+  const log = [
+    "[claude] session started",
+    "[agent 01AAAAAAAA] start general-purpose Read the inbox",
+    "[agent 01BBBBBBBB] start general-purpose Check the calendar",
+    "[agent 01AAAAAAAA] mcp__nexus__nexux_gmail_search is:unread",
+    "[agent 01AAAAAAAA] mcp__nexus__nexux_gmail_search is:unread",
+    "[agent 01BBBBBBBB] WebSearch holidays 2026",
+    "[agent 01AAAAAAAA] done 3 unread emails",
+    "[claude] mcp__nexus__nexux_get_project",
+  ].join("\n");
+  const [a, b] = botSubagents(log);
+  assert.deepEqual(a, {
+    id: "01AAAAAAAA",
+    type: "general-purpose",
+    description: "Read the inbox",
+    status: "done",
+    summary: "3 unread emails",
+    steps: [{ app: "Tool", action: "gmail search", detail: "is:unread" }],
+  });
+  assert.equal(b!.status, "running");
+  assert.deepEqual(b!.steps, [{ app: "Search", action: "Searched", detail: "holidays 2026" }]);
+  // The reply's own steps leave the subagents' out.
+  assert.deepEqual(botSteps(log), [{ app: "Tool", action: "get project", detail: null }]);
+  // Once the run is over, one still "running" was stopped with it.
+  assert.equal(botSubagents(log, true)[1]!.status, "stopped");
+  assert.equal(shapeRun({ status: "canceled", log }).subagents[1]!.status, "stopped");
+});
+
+test("a subagent whose start fell off a trimmed log still shows", () => {
+  const [a] = botSubagents("[agent 01ZZ] WebFetch https://x.com\n[agent 01ZZ] failed");
+  assert.equal(a!.description, "Subagent");
+  assert.equal(a!.status, "failed");
+  assert.equal(a!.steps.length, 1);
 });

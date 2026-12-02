@@ -52,6 +52,7 @@ import { isMissingClaudeToken } from "@/lib/claude-setup";
 import { BotSkillsDialog, SlashMenu, useBotSkills } from "@/components/bots/bot-skills";
 import { ModelPicker } from "@/components/bots/model-picker";
 import { MailCard } from "@/components/bots/bot-mail-card";
+import { SubagentsCard } from "@/components/bots/subagents-card";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -1394,6 +1395,9 @@ const RunMessages = memo(function RunMessages({
       {run.status === "queued" && (quiet || incoming) && (
         <RunIndicator color={bot.color} label="Waking up" />
       )}
+
+      {/* Helpers it started for parts of the work, each with its own steps. */}
+      {run.subagents?.length ? <SubagentsCard subagents={run.subagents} /> : null}
 
       {/* While it works: dots and one line that updates in place, then the
           reply itself as it is written. Stop lives on the composer. */}

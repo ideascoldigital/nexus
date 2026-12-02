@@ -155,6 +155,8 @@ export {
   createStreamParser,
   nextDraft,
   describeEvent,
+  describeAgentEvent,
+  isAgentTool,
   execRemote,
   fetchRemoteDir,
   pushLocalDir,
@@ -166,6 +168,7 @@ export {
   type RemoteResult,
   type SandboxAddress,
   type StreamEvent,
+  type AgentMemory,
 } from "./remote";
 export {
   applyGlobalSecrets,

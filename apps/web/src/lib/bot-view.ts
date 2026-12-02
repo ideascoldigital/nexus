@@ -172,15 +172,66 @@ export function botSteps(log: string, max = 12): BotStep[] {
   for (const line of log.split("\n")) {
     const m = line.match(/^\[claude\] (\S+)(?: (.+))?$/);
     if (!m || m[1] === "session" || m[1] === "finished") continue;
-    const tool = m[1]!.replace(/^mcp__.+?__/, "");
-    const known = tool in STEP_NAMES ? STEP_NAMES[tool] : { app: "Tool", action: tool.replace(/_/g, " ") };
-    if (!known) continue;
-    const detail = m[2]?.trim() || null;
-    const prev = steps.at(-1);
-    if (prev && prev.app === known.app && prev.action === known.action && prev.detail === detail) continue;
-    steps.push({ ...known, detail });
+    pushStep(steps, m[1]!, m[2]);
   }
   return steps.slice(-max);
+}
+
+/** Adds a tool call as a chip, unless it is bookkeeping or repeats the last one. */
+function pushStep(steps: BotStep[], name: string, rawDetail: string | undefined) {
+  const tool = name.replace(/^mcp__.+?__/, "");
+  const known = tool in STEP_NAMES ? STEP_NAMES[tool] : { app: "Tool", action: tool.replace(/^nexux_/, "").replace(/_/g, " ") };
+  if (!known) return;
+  const detail = rawDetail?.trim() || null;
+  const prev = steps.at(-1);
+  if (prev && prev.app === known.app && prev.action === known.action && prev.detail === detail) return;
+  steps.push({ ...known, detail });
+}
+
+/** A helper the reply's author started for a piece of the work, with what it did. */
+export type BotSubagent = {
+  id: string;
+  type: string;
+  description: string;
+  status: "running" | "done" | "failed" | "stopped";
+  summary: string | null;
+  steps: BotStep[];
+};
+
+/**
+ * The subagents of a run, from its log's `[agent <id>]` lines (see
+ * describeAgentEvent), in the order they started. One whose start fell off a
+ * trimmed log still shows, as "Subagent". When the run is over, one that never
+ * reported an end was stopped with it.
+ */
+export function botSubagents(log: string, runOver = false, maxSteps = 30): BotSubagent[] {
+  const byId = new Map<string, BotSubagent>();
+  const get = (id: string) => {
+    let a = byId.get(id);
+    if (!a) byId.set(id, (a = { id, type: "general-purpose", description: "Subagent", status: "running", summary: null, steps: [] }));
+    return a;
+  };
+  for (const line of log.split("\n")) {
+    const m = line.match(/^\[agent (\S+)\] (\S+)(?: (.+))?$/);
+    if (!m) continue;
+    const [, id, verb, rest] = m as unknown as [string, string, string, string | undefined];
+    const a = get(id);
+    if (verb === "start") {
+      const [type, ...words] = (rest ?? "").split(" ");
+      a.type = type || a.type;
+      a.description = words.join(" ") || a.description;
+    } else if (verb === "done" || verb === "failed" || verb === "stopped") {
+      a.status = verb;
+      a.summary = rest?.trim() || null;
+    } else {
+      pushStep(a.steps, verb, rest);
+    }
+  }
+  return [...byId.values()].map((a) => ({
+    ...a,
+    status: runOver && a.status === "running" ? "stopped" : a.status,
+    steps: a.steps.slice(-maxSteps),
+  }));
 }
 
 /**
@@ -246,12 +297,14 @@ export function botPreview(
 
 export function shapeRun<
   R extends { status: string; log: string },
->(run: R): Omit<R, "log"> & { logTail: string | null; steps: BotStep[] } {
+>(run: R): Omit<R, "log"> & { logTail: string | null; steps: BotStep[]; subagents: BotSubagent[] } {
   const { log, ...rest } = run;
+  const running = run.status === "running" || run.status === "queued";
   return {
     ...rest,
-    logTail: run.status === "running" ? logTail(log) || null : null,
+    logTail: run.status === "running" ? logTail(log.split("\n").filter((l) => !l.startsWith("[agent ")).join("\n")) || null : null,
     steps: botSteps(log),
+    subagents: botSubagents(log, !running),
   };
 }
 
