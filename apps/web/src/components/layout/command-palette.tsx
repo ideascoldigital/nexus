@@ -1,22 +1,29 @@
 "use client";
 
-// Global ⌘K palette (design 1h / M3): navigation + projects, and — when
-// inside a project — semantic search over its index (code, features,
-// definition document, conversations) in one ranked list.
+// Global ⌘K palette: jump to a bot, a project's chat, another workspace or a
+// Settings section, and search anything — every chat's messages and, when a
+// project is open, its semantic index (code, features, document) — in one list.
+//
+// Mounted by the bots view (where it opens bots and Settings in place) and by
+// the dashboard's header (where those go through /bots links).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
-  BotMessageSquare,
   FileCode2,
   FileText,
   FolderKanban,
   ListTodo,
+  MessageSquare,
   MessageSquareCode,
+  Plus,
   Settings,
 } from "lucide-react";
 
+import { BotAvatar } from "@/components/bots/bot-avatar";
+import { SETTINGS_SECTIONS } from "@/components/settings/settings-panel";
+import { defaultFilter } from "cmdk";
 import {
   Command,
   CommandDialog,
@@ -27,16 +34,13 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
+import type { ChatHit } from "@/lib/chat-search";
+import { getBots, type BotListItem } from "@/services/bots";
 import {
   getProjects,
   searchProject,
   type GroupedSearchResults,
 } from "@/services/projects";
-
-const NAV = [
-  { label: "Bots", href: "/bots", icon: BotMessageSquare },
-  { label: "Settings", href: "/settings", icon: Settings },
-];
 
 function useDebounced(value: string, ms: number): string {
   const [debounced, setDebounced] = useState(value);
@@ -47,35 +51,63 @@ function useDebounced(value: string, ms: number): string {
   return debounced;
 }
 
+/** ⌘K / Ctrl+K toggles the palette, from anywhere on the page. */
+export function usePaletteShortcut(setOpen: (fn: (open: boolean) => boolean) => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setOpen]);
+}
+
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString([], { day: "numeric", month: "short" });
+};
+
 export function CommandPalette({
   open,
   onOpenChange,
+  projectId: projectIdProp,
+  onOpenBot,
+  onOpenSettings,
+  onNewBot,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The project to search semantically; defaults to the one in the URL. */
+  projectId?: string | null;
+  /** Open a bot's chat in place; without it, a /bots link. */
+  onOpenBot?: (botId: string) => void;
+  /** Open a Settings section in place; without it, a /bots link. */
+  onOpenSettings?: (tab: string) => void;
+  onNewBot?: () => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebounced(query, 250);
+  const debouncedQuery = useDebounced(query.trim(), 250);
 
-  // Inside a project, ⌘K also searches its semantic index.
-  const projectId = useMemo(() => {
+  const urlProjectId = useMemo(() => {
     const m = pathname.match(/^\/projects\/([^/?]+)/);
     return m && m[1] !== "new" ? m[1] : null;
   }, [pathname]);
+  const projectId = projectIdProp !== undefined ? projectIdProp : urlProjectId;
 
   useEffect(() => {
     if (!open) setQuery("");
   }, [open]);
 
-  const projects = useQuery({
-    queryKey: ["projects"],
-    queryFn: getProjects,
-    enabled: open,
-    staleTime: 30_000,
-  });
-
+  // Same key as the bots view's inbox, so it is usually already loaded.
+  const bots = useQuery({ queryKey: ["bots"], queryFn: getBots, enabled: open, staleTime: 10_000 });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: getProjects, enabled: open, staleTime: 30_000 });
   const workspaces = useQuery({
     queryKey: ["workspaces"],
     queryFn: async () => {
@@ -83,184 +115,205 @@ export function CommandPalette({
       if (!res.ok) throw new Error("Failed to load workspaces");
       return res.json() as Promise<{
         activeId: string;
-        workspaces: Array<{
-          id: string;
-          name: string;
-          icon: string | null;
-          logo: string | null;
-          projectCount: number;
-        }>;
+        workspaces: Array<{ id: string; name: string; icon: string | null; logo: string | null; projectCount: number }>;
       }>;
     },
     enabled: open,
     staleTime: 30_000,
   });
 
+  const chats = useQuery({
+    queryKey: ["palette-chats", debouncedQuery],
+    queryFn: async () => {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(debouncedQuery)}`);
+      if (!res.ok) throw new Error("search failed");
+      return ((await res.json()) as { chats: ChatHit[] }).chats;
+    },
+    enabled: open && debouncedQuery.length >= 2,
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  const semantic = useQuery<GroupedSearchResults>({
+    queryKey: ["palette-search", projectId, debouncedQuery],
+    queryFn: () => searchProject(projectId!, debouncedQuery, { k: 5 }),
+    enabled: open && Boolean(projectId) && debouncedQuery.length > 2,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const go = useCallback(
+    (href: string) => {
+      close();
+      router.push(href);
+    },
+    [close, router],
+  );
+  const openBot = useCallback(
+    (id: string) => {
+      close();
+      if (onOpenBot) onOpenBot(id);
+      else router.push(`/bots?bot=${encodeURIComponent(id)}`);
+    },
+    [close, onOpenBot, router],
+  );
+  const openSettings = useCallback(
+    (tab: string) => {
+      close();
+      if (onOpenSettings) onOpenSettings(tab);
+      else router.push(`/bots?settings=1&tab=${encodeURIComponent(tab)}`);
+    },
+    [close, onOpenSettings, router],
+  );
   const switchWorkspace = useCallback(async (id: string) => {
     await fetch("/api/workspaces/activate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
     });
-    window.location.href = "/";
+    window.location.href = window.location.pathname.startsWith("/bots") ? "/bots" : "/";
   }, []);
 
-  const semantic = useQuery<GroupedSearchResults>({
-    queryKey: ["palette-search", projectId, debouncedQuery],
-    queryFn: () => searchProject(projectId!, debouncedQuery, { k: 5 }),
-    enabled: open && projectId !== null && debouncedQuery.trim().length > 2,
-    staleTime: 30_000,
-    retry: false,
-  });
-
-  const go = useCallback(
-    (href: string) => {
-      onOpenChange(false);
-      router.push(href);
-    },
-    [onOpenChange, router],
-  );
+  // A project is opened through its chat (spec 39); one without a chat falls
+  // back to its dashboard page.
+  const { teammates, projectRows } = useMemo(() => {
+    const list = bots.data ?? [];
+    const chatOf = new Map<string, BotListItem>();
+    for (const b of list) if (b.kind === "nexus" && b.projectId) chatOf.set(b.projectId, b);
+    return {
+      teammates: list.filter((b) => !(b.kind === "nexus" && b.projectId)),
+      projectRows: (projects.data ?? []).map((p) => ({ project: p, chat: chatOf.get(p.id) ?? null })),
+    };
+  }, [bots.data, projects.data]);
 
   const semanticItems = useMemo(() => {
     if (!semantic.data || !projectId) return [];
-    const items: Array<{
-      id: string;
-      kind: string;
-      title: string;
-      meta: string;
-      score: number;
-      href: string;
-      icon: typeof FileCode2;
-    }> = [];
-    for (const h of semantic.data.repos.slice(0, 5)) {
-      items.push({
+    const flat = (t: string, n: number) => t.replace(/\s+/g, " ").trim().slice(0, n);
+    const items = [
+      ...semantic.data.repos.slice(0, 5).map((h) => ({
         id: `repo-${h.sourceId}-${h.chunkIndex}`,
         kind: "code",
         title: h.filePath,
-        meta: h.snippet.replace(/\s+/g, " ").trim().slice(0, 80),
+        meta: flat(h.snippet, 80),
         score: h.score,
         href: `/projects/${projectId}?tab=search`,
         icon: FileCode2,
-      });
-    }
-    for (const h of semantic.data.projectData.slice(0, 4)) {
-      items.push({
+      })),
+      ...semantic.data.projectData.slice(0, 4).map((h) => ({
         id: `data-${h.sourceId}-${h.chunkIndex}`,
-        kind: h.sourceType === "feature" ? "feature" : "documento",
+        kind: h.sourceType === "feature" ? "feature" : "document",
         title: h.heading ?? h.filePath,
-        meta: h.snippet.replace(/\s+/g, " ").trim().slice(0, 80),
+        meta: flat(h.snippet, 80),
         score: h.score,
-        href:
-          h.sourceType === "feature"
-            ? `/projects/${projectId}?tab=features`
-            : `/projects/${projectId}?tab=definition`,
+        href: `/projects/${projectId}?tab=${h.sourceType === "feature" ? "features" : "definition"}`,
         icon: h.sourceType === "feature" ? ListTodo : FileText,
-      });
-    }
-    for (const h of semantic.data.conversations.slice(0, 3)) {
-      items.push({
+      })),
+      ...semantic.data.conversations.slice(0, 3).map((h) => ({
         id: `conv-${h.sourceId}-${h.chunkIndex}`,
         kind: "chat",
-        title: h.snippet.replace(/\s+/g, " ").trim().slice(0, 70),
+        title: flat(h.snippet, 70),
         meta: "indexed conversation",
         score: h.score,
         href: `/projects/${projectId}?tab=search`,
         icon: MessageSquareCode,
-      });
-    }
-    return items.sort((a, b) => b.score - a.score).slice(0, 10);
+      })),
+    ];
+    return items.sort((a, b) => b.score - a.score).slice(0, 8);
   }, [semantic.data, projectId]);
+
+  const chatHits = debouncedQuery.length >= 2 ? (chats.data ?? []) : [];
+  const searching = chats.isFetching || semantic.isFetching;
 
   return (
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Search everything"
-      description="Navigate, open projects, or semantically search the current project"
+      description="Jump to a bot, project, workspace or setting, or search every chat"
       className="sm:max-w-2xl"
     >
-      <Command shouldFilter={semanticItems.length === 0}>
-      <CommandInput
-        placeholder={
-          projectId
-            ? "Search everything — code, features, document, chats…"
-            : "Search — pages and projects…"
-        }
-        value={query}
-        onValueChange={setQuery}
-      />
-      <CommandList className="max-h-[28rem]">
-        <CommandEmpty>
-          {semantic.isFetching ? "Searching the index…" : "No results."}
-        </CommandEmpty>
+      {/* Values carry ids (unique, but noise to a fuzzy match): score what
+          the row shows and is known by — its keywords. */}
+      <Command filter={(value, search, keywords) => defaultFilter(keywords?.length ? keywords.join(" ") : value, search)}>
+        <CommandInput
+          placeholder="Search bots, projects, settings, messages…"
+          value={query}
+          onValueChange={setQuery}
+        />
+        <CommandList className="max-h-[28rem]">
+          {chatHits.length === 0 && semanticItems.length === 0 && (
+            <CommandEmpty>{searching ? "Searching…" : "No results."}</CommandEmpty>
+          )}
 
-        {semanticItems.length > 0 && (
-          <>
-            <CommandGroup heading="Semantic index">
-              {semanticItems.map((item) => (
+          {onNewBot && (
+            <CommandGroup heading="Actions">
+              <CommandItem value="new bot" keywords={["new bot", "create", "hire", "nuevo"]} onSelect={() => { close(); onNewBot(); }}>
+                <Plus className="h-3.5 w-3.5" />
+                New bot
+              </CommandItem>
+            </CommandGroup>
+          )}
+
+          {teammates.length > 0 && (
+            <CommandGroup heading="Bots">
+              {teammates.map((b) => (
                 <CommandItem
-                  key={item.id}
-                  value={item.id}
-                  onSelect={() => go(item.href)}
+                  key={b.id}
+                  value={`bot ${b.id}`}
+                  keywords={[b.name, b.role ?? ""]}
+                  onSelect={() => openBot(b.id)}
                 >
-                  <item.icon className="h-3.5 w-3.5 text-primary" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs">{item.title}</div>
-                    <div className="truncate text-[10px] text-muted-foreground">
-                      {item.meta}
-                    </div>
-                  </div>
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    {item.kind} · {item.score.toFixed(2)}
-                  </span>
+                  <BotAvatar shape={b.shape} color={b.color} size={18} className="shrink-0" />
+                  <span className="truncate">{b.name}</span>
+                  {b.role && (
+                    <span className="ml-auto max-w-[45%] truncate text-[11px] text-muted-foreground">{b.role}</span>
+                  )}
                 </CommandItem>
               ))}
             </CommandGroup>
-            <CommandSeparator />
-          </>
-        )}
+          )}
 
-        {(projects.data?.length ?? 0) > 0 && (
-          <>
+          {projectRows.length > 0 && (
             <CommandGroup heading="Projects">
-              {projects.data!.map((p) => (
+              {projectRows.map(({ project: p, chat }) => (
                 <CommandItem
                   key={p.id}
-                  value={`project ${p.name}`}
-                  onSelect={() => go(`/projects/${p.id}`)}
+                  value={`project ${p.id}`}
+                  keywords={[p.name, "project"]}
+                  onSelect={() => (chat ? openBot(chat.id) : go(`/projects/${p.id}`))}
                 >
-                  <FolderKanban className="h-3.5 w-3.5" />
-                  {p.name}
+                  {chat ? (
+                    <BotAvatar shape={chat.shape} color={chat.color} size={18} className="shrink-0" />
+                  ) : (
+                    <FolderKanban className="h-3.5 w-3.5" />
+                  )}
+                  <span className="truncate">{p.name}</span>
                   <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                    {p._count.features} features
+                    {chat ? "chat" : "dashboard"}
                   </span>
                 </CommandItem>
               ))}
             </CommandGroup>
-          </>
-        )}
+          )}
 
-        {(workspaces.data?.workspaces.length ?? 0) > 0 && (
-          <>
-            <CommandSeparator />
+          {(workspaces.data?.workspaces.length ?? 0) > 1 && (
             <CommandGroup heading="Workspaces">
               {workspaces.data!.workspaces.map((w) => {
                 const active = w.id === workspaces.data!.activeId;
                 return (
                   <CommandItem
                     key={w.id}
-                    value={`workspace ${w.name}`}
+                    value={`workspace ${w.id}`}
+                    keywords={[w.name, "workspace", "switch"]}
                     onSelect={() => {
-                      if (!active) void switchWorkspace(w.id);
+                      if (active) close();
+                      else void switchWorkspace(w.id);
                     }}
                   >
                     {w.logo ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={w.logo}
-                        alt=""
-                        className="h-3.5 w-3.5 rounded-sm object-cover"
-                      />
+                      <img src={w.logo} alt="" className="h-3.5 w-3.5 rounded-sm object-cover" />
                     ) : (
                       <span className="flex h-3.5 w-3.5 items-center justify-center text-[10px]">
                         {w.icon ?? w.name.slice(0, 1).toUpperCase()}
@@ -268,27 +321,72 @@ export function CommandPalette({
                     )}
                     {w.name}
                     <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                      {active
-                        ? "activo"
-                        : `${w.projectCount} project${w.projectCount === 1 ? "" : "s"}`}
+                      {active ? "current" : `${w.projectCount} project${w.projectCount === 1 ? "" : "s"}`}
                     </span>
                   </CommandItem>
                 );
               })}
             </CommandGroup>
-          </>
-        )}
+          )}
 
-        <CommandSeparator />
-        <CommandGroup heading="Ir a">
-          {NAV.map((n) => (
-            <CommandItem key={n.href} value={n.label} onSelect={() => go(n.href)}>
-              <n.icon className="h-3.5 w-3.5" />
-              {n.label}
+          <CommandGroup heading="Settings">
+            <CommandItem value="settings" keywords={["all settings", "preferences", "configuración", "ajustes"]} onSelect={() => openSettings("")}>
+              <Settings className="h-3.5 w-3.5" />
+              All settings
             </CommandItem>
-          ))}
-        </CommandGroup>
-      </CommandList>
+            {SETTINGS_SECTIONS.map((s) => (
+              <CommandItem
+                key={s.id}
+                value={`settings ${s.id}`}
+                keywords={[s.label, s.group, s.description]}
+                onSelect={() => openSettings(s.id)}
+              >
+                <s.icon className="h-3.5 w-3.5" />
+                <span className="truncate">{s.label}</span>
+                <span className="ml-auto text-[10px] text-muted-foreground">{s.group}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+
+          {/* Server results: already matched, so never filtered out again. */}
+          {chatHits.length > 0 && (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading="In conversations" forceMount>
+                {chatHits.map((h) => (
+                  <CommandItem key={h.runId} value={`chat ${h.runId}`} forceMount onSelect={() => openBot(h.botId)}>
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs">{h.snippet}</div>
+                      <div className="truncate text-[10px] text-muted-foreground">
+                        {h.from === "you" ? `You → ${h.botName}` : h.botName}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{when(h.at)}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </>
+          )}
+
+          {semanticItems.length > 0 && (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading="In the project's index" forceMount>
+                {semanticItems.map((item) => (
+                  <CommandItem key={item.id} value={item.id} forceMount onSelect={() => go(item.href)}>
+                    <item.icon className="h-3.5 w-3.5 text-primary" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs">{item.title}</div>
+                      <div className="truncate text-[10px] text-muted-foreground">{item.meta}</div>
+                    </div>
+                    <span className="font-mono text-[10px] text-muted-foreground">{item.kind}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </>
+          )}
+        </CommandList>
       </Command>
     </CommandDialog>
   );

@@ -26,7 +26,6 @@ import {
   Plus,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
@@ -49,6 +48,7 @@ import {
 } from "@/components/bots/project-sandbox-panel";
 import { ProjectCard } from "@/components/bots/project-card";
 import { NewBotDialog } from "@/components/bots/new-bot-dialog";
+import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-palette";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -130,8 +130,20 @@ function isUnread(bot: BotListItem, seenAt: string | undefined): boolean {
 // ---- Page ---------------------------------------------------------------------
 
 export function BotsView() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // ⌘K from the dashboard links here with ?bot=<id>.
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("bot");
+  });
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("bot")) return;
+    url.searchParams.delete("bot");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, []);
   const [creating, setCreating] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  usePaletteShortcut(setPaletteOpen);
   // Vault, Connect apps and Settings are modals here, not pages. Old links
   // (/settings?tab=…) are redirected to /bots?settings=1&tab=…, which opens
   // whichever of the three holds that section.
@@ -152,7 +164,6 @@ export function BotsView() {
       window.history.replaceState(window.history.state, "", url.toString());
     }
   };
-  const [query, setQuery] = useState<string | null>(null);
   // The inbox folds to a rail of faces, so the chat and the bot's computer get
   // the whole window when you are watching one bot work.
   const [inboxOpen, setInboxOpen] = useState(() => readJson(BOTS_KEYS.inbox, true));
@@ -162,7 +173,6 @@ export function BotsView() {
   const showInbox = (next: boolean) => {
     setInboxOpen(next);
     writeJson(BOTS_KEYS.inbox, next);
-    if (!next) setQuery(null);
   };
   // Written back once the drag settles, not on every pointer move.
   useEffect(() => {
@@ -197,10 +207,6 @@ export function BotsView() {
   });
 
   const selected = bots?.find((b) => b.id === selectedId) ?? bots?.[0] ?? null;
-  const q = query?.trim().toLowerCase() ?? "";
-  const visible = q
-    ? bots?.filter((b) => `${b.name} ${b.role ?? ""} ${b.preview ?? ""}`.toLowerCase().includes(q))
-    : bots;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -246,7 +252,19 @@ export function BotsView() {
             >
               <PanelLeftOpen className="h-3.5 w-3.5" />
             </Button>
-          ) : query === null ? (
+          ) : null}
+          {!inboxOpen ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className="rounded-full"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Search anything"
+              title="Search anything (⌘K)"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </Button>
+          ) : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
                 <span className="titlebar-hide">Bots</span>
@@ -260,39 +278,33 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
-              <Button size="icon-sm" variant="secondary" className="shrink-0 rounded-full" onClick={() => setQuery("")} aria-label="Search bots" title="Search">
-                <Search className="h-3.5 w-3.5" />
-              </Button>
               <Button size="icon-sm" variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreating(true)} aria-label="New bot" title="New bot">
                 <Plus className="h-4 w-4" />
               </Button>
             </>
-          ) : (
-            // Fixed height, the same as the buttons it replaces, so it stays
-            // centred on the traffic lights. Below 768px globals.css gives every
-            // input a 36px min-height (and 16px text, against iOS focus zoom),
-            // which made this pill taller than the title bar; the input keeps
-            // the 16px but not the min-height.
-            <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-card px-3">
-              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Escape" && setQuery(null)}
-                placeholder="Search"
-                className="h-full min-h-0! min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
-              />
-              <button type="button" onClick={() => setQuery(null)} aria-label="Close search" className="text-muted-foreground hover:text-foreground">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
           )}
         </div>
 
+        {inboxOpen && (
+          // Search anything: bots, projects, workspaces, settings and every
+          // chat's messages — the ⌘K palette.
+          <div className="shrink-0 px-3 pb-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="flex h-8 w-full items-center gap-2 rounded-full bg-card px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+              title="Search anything (⌘K)"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate text-left">Search anything</span>
+              <kbd className="rounded bg-muted px-1.5 font-mono text-[10px]">⌘K</kbd>
+            </button>
+          </div>
+        )}
+
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           {isLoading && <Loader2 className="mx-auto my-6 h-4 w-4 animate-spin text-muted-foreground" />}
-          {visible?.map((b) => (
+          {bots?.map((b) => (
             <InboxRow
               key={b.id}
               bot={b}
@@ -304,9 +316,6 @@ export function BotsView() {
               onDelete={() => setDeleting(b)}
             />
           ))}
-          {inboxOpen && q && visible?.length === 0 && (
-            <p className="px-3 py-6 text-center text-[12px] text-muted-foreground">No bots match “{query}”.</p>
-          )}
         </nav>
 
         <div
@@ -359,6 +368,14 @@ export function BotsView() {
         !isLoading && <EmptyTeam onCreate={() => setCreating(true)} />
       )}
 
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        projectId={selected?.projectId ?? null}
+        onOpenBot={setSelectedId}
+        onOpenSettings={(tab) => setPanel({ kind: "settings", tab: tab || null })}
+        onNewBot={() => setCreating(true)}
+      />
       <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={(id) => setSelectedId(id)} />
       <Dialog open={panel !== null} onOpenChange={closePanel}>
         <DialogContent className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-5 sm:max-w-[min(1120px,94vw)]">
