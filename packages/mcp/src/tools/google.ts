@@ -78,6 +78,17 @@ const GMAIL = [
     properties: { account, threadId: { type: "string" }, messageId: { type: "string" } },
   }),
   googleTool({
+    name: "nexux_gmail_attachment",
+    description:
+      "Save an email's attachment (a PDF invoice, an image, a spreadsheet…) as a file on this computer, up to 25 MB, and return its path — then open it with Read. " +
+      "messageId is the email's id from nexux_gmail_search or nexux_gmail_read (each message in a thread has its own); filename is one of the attachments nexux_gmail_read lists, and can be left out when there is only one.",
+    scope: "gmail:read",
+    app: "gmail",
+    tool: "attachment",
+    properties: { account, messageId: { type: "string" }, filename: { type: "string" } },
+    required: ["messageId"],
+  }),
+  googleTool({
     name: "nexux_gmail_draft",
     description: "Save an email as a draft in the user's Gmail. With threadId it is a reply in that conversation.",
     scope: "gmail:write",

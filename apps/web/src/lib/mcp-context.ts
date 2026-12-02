@@ -32,6 +32,7 @@ import { repairProjectStack } from "@/services/stack-repair";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/workspace";
 import { createProject, BootstrapError, ProjectCreateError } from "@/lib/project-create";
 import { editProjectFile, listProjectDir, readProjectFileLines, writeProjectFile } from "@/lib/project-files";
+import { saveMailAttachment } from "@/lib/mail-attachments";
 import { scanDirectory } from "@/lib/repo-scan";
 import { BOOTSTRAP_TEMPLATES } from "@/lib/bootstrap/templates";
 import { cloneRepository } from "@/lib/repo-clone";
@@ -314,7 +315,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
     async gmail(call) {
       if (!opts.botId) throw new Error("Gmail is only available in the Nexus chat.");
       const parsed = parseCall(gmailCallSchema, call, "gmail");
-      return resultOf(parsed.ok ? await runGmailTool(opts.botId, parsed.call) : parsed);
+      const result = resultOf(parsed.ok ? await runGmailTool(opts.botId, parsed.call) : parsed);
+      // An attachment comes back as bytes; the chat gets a file it can Read.
+      if (parsed.ok && parsed.call.tool === "attachment") {
+        return saveMailAttachment(result as Parameters<typeof saveMailAttachment>[0]);
+      }
+      return result;
     },
 
     async calendar(call) {

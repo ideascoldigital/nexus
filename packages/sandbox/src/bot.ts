@@ -1304,7 +1304,7 @@ export function renderBotSystemPrompt(bot: {
       "",
       "# Gmail",
       "",
-      `The user connected Gmail for you: ${bot.gmail.map((e) => `\`${e}\``).join(", ")}. Use the \`gmail\` MCP tools for it — \`gmail_search\` (Gmail's search syntax), \`gmail_read\`, \`gmail_draft\`, \`gmail_send\` — never Gmail in the browser: it is faster, it does not need a sign-in, and the browser's Google session is often signed out.`,
+      `The user connected Gmail for you: ${bot.gmail.map((e) => `\`${e}\``).join(", ")}. Use the \`gmail\` MCP tools for it — \`gmail_search\` (Gmail's search syntax), \`gmail_read\`, \`gmail_attachment\` (saves an attachment — a PDF, an image — as a file you open), \`gmail_draft\`, \`gmail_send\` — never Gmail in the browser: it is faster, it does not need a sign-in, and the browser's Google session is often signed out.`,
       "- To review an email with the user, use the mail block above (the card). Save straight to Gmail with `gmail_draft` when the user or a routine asks for drafts.",
       "- `gmail_send` sends at once and cannot be undone. Use it only when the user asked for that email to be sent — in this conversation or in a routine's instructions. When in doubt, show the card instead.",
       "- Replies go in the same conversation: pass the `threadId` from `gmail_search`/`gmail_read`, and the subject stays as is (\"Re: …\").",

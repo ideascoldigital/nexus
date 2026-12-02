@@ -396,7 +396,7 @@ test("Drive: reads under drive:read, anything that creates under drive:write, al
 test("Gmail and Calendar: reads and writes under their own scopes, shaped and handed to ctx", async () => {
   assert.deepEqual(
     toolsFor(["gmail:read"]).map((t) => t.name),
-    ["nexux_gmail_accounts", "nexux_gmail_search", "nexux_gmail_read"],
+    ["nexux_gmail_accounts", "nexux_gmail_search", "nexux_gmail_read", "nexux_gmail_attachment"],
   );
   assert.deepEqual(toolsFor(["gmail:write"]).map((t) => t.name), ["nexux_gmail_draft", "nexux_gmail_send"]);
   assert.deepEqual(

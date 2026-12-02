@@ -12,6 +12,7 @@ import { validAddresses } from "@/lib/bot-mail";
 import { addressOf } from "@/lib/gmail";
 import {
   createDraft,
+  downloadAttachment,
   GmailError,
   googleAccountsFor,
   readMessage,
@@ -35,6 +36,7 @@ export const gmailCallSchema = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("accounts") }),
   z.object({ tool: z.literal("search"), account: z.string().optional(), query: z.string().max(500).default(""), max: z.number().int().min(1).max(25).optional() }),
   z.object({ tool: z.literal("read"), account: z.string().optional(), threadId: z.string().max(200).optional(), messageId: z.string().max(200).optional() }),
+  z.object({ tool: z.literal("attachment"), account: z.string().optional(), messageId: z.string().min(1).max(200), filename: z.string().max(500).optional() }),
   z.object({ tool: z.literal("draft"), ...mail }),
   z.object({ tool: z.literal("send"), ...mail }),
 ]);
@@ -76,6 +78,8 @@ export async function runGmailTool(botId: string, call: GmailCall): Promise<Tool
       if (call.messageId) return { ok: true, result: await readMessage(account.id, call.messageId) };
       return { ok: false, error: "gmail_read needs a threadId or a messageId", status: 400 };
     }
+    // The bytes (base64): the caller saves them where it can read them.
+    if (call.tool === "attachment") return { ok: true, result: await downloadAttachment(account.id, call.messageId, call.filename) };
     if (!validAddresses(call.to, { required: true }) || !validAddresses(call.cc) || !validAddresses(call.bcc)) {
       return { ok: false, error: "gmail: to, cc and bcc must be email addresses, comma-separated", status: 400 };
     }

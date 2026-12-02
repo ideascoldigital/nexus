@@ -232,6 +232,33 @@ export function attachmentsOf(msg: GmailMessage): { filename: string; mimeType: 
   return out;
 }
 
+/** An attachment's part, found by its file name, ready to fetch. */
+export type AttachmentPart = { filename: string; mimeType: string; size: number; attachmentId?: string; data?: string };
+
+/**
+ * The attachment a call means: the one with that file name (exact, then any
+ * case), or the only one when no name is given. A string says why none fits,
+ * listing what the email has. Gmail's attachment ids change between fetches,
+ * so callers name the file and the id is read from the message just fetched.
+ */
+export function findAttachment(msg: GmailMessage, filename?: string): AttachmentPart | string {
+  const parts: AttachmentPart[] = [];
+  const walk = (p: Part | undefined) => {
+    if (!p) return;
+    if (p.filename) {
+      parts.push({ filename: p.filename, mimeType: p.mimeType ?? "", size: p.body?.size ?? 0, attachmentId: p.body?.attachmentId, data: p.body?.data });
+    }
+    p.parts?.forEach(walk);
+  };
+  walk(msg.payload);
+  if (!parts.length) return "This email has no attachments.";
+  const names = parts.map((p) => p.filename).join(", ");
+  const want = filename?.trim();
+  if (!want) return parts.length === 1 ? parts[0]! : `Say which attachment (filename). This email has: ${names}.`;
+  const hit = parts.find((p) => p.filename === want) ?? parts.find((p) => p.filename.toLowerCase() === want.toLowerCase());
+  return hit ?? `No attachment named "${want}". This email has: ${names}.`;
+}
+
 export type MessageSummary = {
   id: string;
   threadId: string;

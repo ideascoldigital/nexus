@@ -37,11 +37,18 @@ once; Nexus keeps the token; the bot asks Nexus.
   `gmail.modify`: no labels, archive or delete.
 - **Bots.** A `gmail` MCP server inside the computer (`@nexux/sandbox`
   `bot-gmail.ts`, dependency-free, written in with each prompt) with
-  `gmail_accounts`, `gmail_search`, `gmail_read`, `gmail_draft`, `gmail_send`.
-  It holds no Google token, only the prompt's token (the vault's per-run grant,
+  `gmail_accounts`, `gmail_search`, `gmail_read`, `gmail_attachment`,
+  `gmail_draft`, `gmail_send`. It holds no Google token, only the prompt's token (the vault's per-run grant,
   `lib/bot-vault-access.ts`), and relays to `POST /api/bots/:id/gmail`, which
   picks the account (the one named, or the bot's only one), refreshes the token
   and calls the Gmail API. `gmail` is a reserved MCP name.
+- **Attachments.** `gmail_read` lists them (name, type, size);
+  `gmail_attachment` (messageId + filename, which may be left out when there
+  is only one) fetches one, up to 25 MB, as bytes. The file name, not Gmail's
+  attachment id, names it: those ids change between fetches. A bot's script
+  saves it in the computer (`~/Downloads` or the path given); the Nexus chat's
+  `nexux_gmail_attachment` saves it under the system temp folder
+  (`nexus-mail-attachments/<random>/`, 0600) and returns the path to Read.
 - **Who may use an account.** Like vault entries: no list means every bot.
 - **Sending.** The user chose that bots may send. The system prompt limits
   `gmail_send` to emails the user asked to have sent — in the conversation or

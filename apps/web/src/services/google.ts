@@ -20,6 +20,7 @@ import {
   accountEmail,
   botMayUseAccount,
   buildRawMessage,
+  findAttachment,
   GMAIL_API,
   GOOGLE_REVOKE_URL,
   GOOGLE_TOKEN_URL,
@@ -357,6 +358,34 @@ export async function readThread(accountId: string, threadId: string) {
 
 export async function readMessage(accountId: string, messageId: string) {
   return readable(await gmail<GmailMessage>(accountId, `/messages/${encodeURIComponent(messageId)}?format=full`));
+}
+
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+/**
+ * One attachment of a message, as bytes (base64), up to 25 MB — what a caller
+ * saves to disk to read it (a PDF invoice, a spreadsheet).
+ */
+export async function downloadAttachment(accountId: string, messageId: string, filename?: string) {
+  const msg = await gmail<GmailMessage>(accountId, `/messages/${encodeURIComponent(messageId)}?format=full`);
+  const part = findAttachment(msg, filename);
+  if (typeof part === "string") throw new GoogleApiError(part, 404);
+  if (part.size > MAX_ATTACHMENT_BYTES) {
+    throw new GoogleApiError(`"${part.filename}" is ${Math.round(part.size / 1048576)} MB; the limit is 25 MB.`, 400);
+  }
+  const data =
+    part.data ??
+    (part.attachmentId
+      ? (
+          await gmail<{ data?: string }>(
+            accountId,
+            `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(part.attachmentId)}`,
+          )
+        ).data
+      : undefined);
+  if (!data) throw new GoogleApiError(`Gmail returned no content for "${part.filename}".`, 502);
+  const bytes = Buffer.from(data, "base64url");
+  return { name: part.filename, mimeType: part.mimeType, base64: bytes.toString("base64"), size: bytes.length };
 }
 
 /** Threading headers for a reply: the Message-ID it answers, and the chain. */
