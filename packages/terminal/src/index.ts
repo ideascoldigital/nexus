@@ -9,3 +9,4 @@ export {
   type ShellKind,
   type ShellSpec,
 } from "./shells";
+export { isSessionId, parseSessionHello } from "./sessions";

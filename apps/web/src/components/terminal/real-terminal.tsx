@@ -11,6 +11,9 @@ import {
   NEXUS_TERMINAL_THEME,
 } from "./terminal-theme";
 import { openExternal } from "@/services/updates";
+import { parseSessionHello } from "@nexux/terminal/sessions";
+import { trackTerminalSession, untrackTerminalSession } from "./terminal-sessions";
+
 
 /**
  * A link in the terminal opens in the real browser on ⌘-click (Ctrl-click
@@ -46,6 +49,12 @@ interface RealTerminalProps {
    * project's dev command started from the chat, in view, like typing it.
    */
   initialCommand?: string;
+  /**
+   * Keeps the shell alive on the server when this view goes away, and takes
+   * it back (with what it printed meanwhile) when a terminal with the same id
+   * mounts again. Ended by endTerminalSession.
+   */
+  sessionId?: string;
 }
 
 export function RealTerminal({
@@ -54,6 +63,7 @@ export function RealTerminal({
   slot,
   slotsVersion,
   initialCommand,
+  sessionId,
 }: RealTerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fallbackRef = useRef<HTMLDivElement>(null);
@@ -157,6 +167,7 @@ export function RealTerminal({
       const wsUrl = new URL(`${wsProtocol}//${window.location.hostname}:${port}`);
       if (workingDirectory) wsUrl.searchParams.set("cwd", workingDirectory);
       if (shellId) wsUrl.searchParams.set("shell", shellId);
+      if (sessionId) wsUrl.searchParams.set("session", sessionId);
       const initialCols = Math.max(term.cols || 80, 80);
       const initialRows = Math.max(term.rows || 24, 24);
       wsUrl.searchParams.set("cols", String(initialCols));
@@ -165,13 +176,25 @@ export function RealTerminal({
       const ws = new WebSocket(wsUrl.toString());
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
+      if (sessionId) trackTerminalSession(sessionId, ws);
 
       let typed = !initialCommand;
+      let greeted = !sessionId;
       ws.onmessage = (event) => {
         const data =
           typeof event.data === "string"
             ? event.data
             : decoder.decode(new Uint8Array(event.data as ArrayBuffer));
+        // A session's first frame: a new shell, or the one it had (whose
+        // command already ran — never type it twice).
+        if (!greeted) {
+          greeted = true;
+          const hello = parseSessionHello(data);
+          if (hello) {
+            if (!hello.fresh) typed = true;
+            return;
+          }
+        }
         term.write(data);
         // The shell has printed something (its prompt): it is ready to type into.
         if (!typed) {
@@ -183,6 +206,8 @@ export function RealTerminal({
       };
 
       ws.onclose = () => {
+        if (sessionId) untrackTerminalSession(sessionId, ws);
+        if (cancelled) return; // this view went away; the shell did not
         term.writeln("\r\n\x1b[31m[Disconnected]\x1b[0m");
       };
 
