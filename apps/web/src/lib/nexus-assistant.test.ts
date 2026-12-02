@@ -136,5 +136,15 @@ test("the chat's commands inherit a shell's environment and the Claude token, no
     LANG: "es_CO.UTF-8",
     NVM_DIR: "/Users/me/.nvm",
     CLAUDE_CODE_OAUTH_TOKEN: "oauth-token",
+    // No background Bash: it kept `claude -p` (and the message) alive forever.
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
   });
+});
+
+test("the message ends at Claude's result line, not at a line that only mentions one", async () => {
+  const { isResultLine } = await import("./nexus-assistant");
+  assert.equal(isResultLine('{"type":"result","subtype":"success","result":"Listo"}'), true);
+  assert.equal(isResultLine('{"type":"assistant","message":{"content":[{"type":"text","text":"\\"result\\""}]}}'), false);
+  assert.equal(isResultLine('{"type":"result"'), false);
+  assert.equal(isResultLine(""), false);
 });

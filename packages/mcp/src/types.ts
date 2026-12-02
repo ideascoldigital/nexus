@@ -238,6 +238,10 @@ export type NexuxContext = {
   localProcesses(projectId: string, processId?: string, tailLines?: number): Promise<unknown>;
   /** The terminals open on the project's folders or sandboxes, each with what it printed. */
   terminals(projectId: string, terminalId?: string, tailLines?: number): Promise<unknown>;
+  /** Start a repository's long-running command on this Mac, in the Processes tab. Only the Nexus chat. */
+  runLocal(input: { projectId: string; repo: string; command: string; label?: string }): Promise<unknown>;
+  /** Stop one of those processes. Only the Nexus chat. */
+  stopLocal(projectId: string, processId: string): Promise<unknown>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;
   sandboxOptions(projectId: string): Promise<SandboxOptions>;

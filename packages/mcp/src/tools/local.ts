@@ -57,4 +57,53 @@ export const terminals: ToolDefinition<Args> = {
   run: (ctx, a) => ctx.terminals(a.projectId, a.id, a.tailLines ?? 200),
 };
 
-export const LOCAL_TOOLS = [localProcesses, terminals];
+type RunArgs = { projectId: string; repo: string; command: string; label?: string };
+
+export const runLocal: ToolDefinition<RunArgs> = {
+  name: "nexux_run_local",
+  description:
+    "Start a long-running command on this Mac in one of the project's repositories — a dev server, an API, a worker, a watcher — the way the Run card does. " +
+    "It runs detached in that repository's folder, keeps running after your reply, and shows in the project's Processes tab, where the user sees its output and can stop it. " +
+    "Use it for anything that does not end by itself (Bash would hang the reply). Returns the process id; check it started with nexux_local_processes (its output and URL).",
+  scope: "projects:write",
+  inputSchema: {
+    type: "object",
+    properties: {
+      projectId: { type: "string" },
+      repo: { type: "string", description: "The repository's name, exactly as the project has it" },
+      command: { type: "string", description: "One line, e.g. npm run dev (chain an install with && when needed)" },
+      label: { type: "string", description: "Short name shown in Processes, e.g. API or Web. Default: the repository's name" },
+    },
+    required: ["projectId", "repo", "command"],
+    additionalProperties: false,
+  },
+  parse: (raw) => {
+    const o = asObject(raw);
+    return {
+      projectId: requiredString(o, "projectId"),
+      repo: requiredString(o, "repo"),
+      command: requiredString(o, "command"),
+      label: optionalString(o, "label"),
+    };
+  },
+  run: (ctx, a) => ctx.runLocal(a),
+};
+
+export const stopLocal: ToolDefinition<{ projectId: string; processId: string }> = {
+  name: "nexux_stop_local",
+  description: "Stop a process started on this Mac (from nexux_run_local or the Run card) — the whole process, its children included. On one that already ended, takes it off the list.",
+  scope: "projects:write",
+  inputSchema: {
+    type: "object",
+    properties: { projectId: { type: "string" }, processId: { type: "string", description: "From nexux_local_processes or nexux_run_local" } },
+    required: ["projectId", "processId"],
+    additionalProperties: false,
+  },
+  parse: (raw) => {
+    const o = asObject(raw);
+    return { projectId: requiredString(o, "projectId"), processId: requiredString(o, "processId") };
+  },
+  run: (ctx, a) => ctx.stopLocal(a.projectId, a.processId),
+};
+
+export const LOCAL_TOOLS = [localProcesses, terminals, runLocal, stopLocal];
