@@ -43,7 +43,20 @@ import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 export const NEXUS_KIND = "nexus";
 /** The row every Nexus chat's runs hang off — it has no container. */
 const HOST_SESSION = "nexus-host";
-const RUN_TIMEOUT_MS = 15 * 60_000;
+/**
+ * A message ends after this long with no output from Claude at all — a long
+ * install that keeps reporting progress is working, not stuck…
+ */
+const RUN_IDLE_MS = 15 * 60_000;
+/** …and after this long whatever it is doing. */
+const RUN_MAX_MS = 60 * 60_000;
+
+/** What the chat shows when a message hit one of the limits above. */
+export function timeoutMessage(kind: "idle" | "max"): string {
+  return kind === "idle"
+    ? "Stopped: 15 minutes went by with no progress, so Nexus ended this message. Ask again to pick up from here — for a long job (an install, a build, a server), ask Nexus to run it as a process so it keeps going on its own."
+    : "Stopped: this message hit the 1-hour limit, so Nexus ended it. Ask again to pick up from here — for a long job (an install, a build, a server), ask Nexus to run it as a process so it keeps going on its own.";
+}
 /**
  * What the chat may do: create projects, read the rest, launch sandboxes —
  * a cloud one only after the user taps Confirm (nexus-confirmations).
@@ -523,23 +536,34 @@ async function runClaude(opts: {
     );
     let done = false;
     let lingerTimer: NodeJS.Timeout | null = null;
+    let timedOut: "idle" | "max" | null = null;
+    const timeOut = (kind: "idle" | "max") => {
+      timedOut ??= kind;
+      endChild(child);
+      // Whatever holds its output open, the message ends.
+      setTimeout(() => finish(null, null), KILL_GRACE_MS * 2).unref?.();
+    };
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(idleTimer);
       if (lingerTimer) clearTimeout(lingerTimer);
       children.delete(opts.runId);
       finishers.delete(opts.runId);
       parser.flush();
       if (logTimer) clearTimeout(logTimer);
       if (log) flushLog();
-      if (signal === "SIGTERM" || signal === "SIGKILL" || stopping.delete(opts.runId)) canceled = true;
-      resolve(parseClaudeOutput(out, err, code, canceled));
+      // Nexus's own SIGTERM on a time limit is not the user's stop.
+      if (stopping.delete(opts.runId) || (!timedOut && (signal === "SIGTERM" || signal === "SIGKILL"))) canceled = true;
+      const outcome = parseClaudeOutput(out, err, code, canceled);
+      resolve(timedOut && !outcome.ok && !outcome.canceled ? { ...outcome, error: timeoutMessage(timedOut) } : outcome);
     };
     finishers.set(opts.runId, () => finish(null, null));
     let pending = "";
     child.stdout?.on("data", (d) => {
       out += d;
+      idleTimer.refresh();
       parser.handleChunk(String(d));
       // Its result is the end of the message. Claude exits right after; if it
       // does not (something keeps it waiting), the reply still lands.
@@ -554,11 +578,13 @@ async function runClaude(opts: {
       }
     });
     child.stderr?.on("data", (d) => (err += d));
-    const timer = setTimeout(() => endChild(child), RUN_TIMEOUT_MS);
+    const timer = setTimeout(() => timeOut("max"), RUN_MAX_MS);
+    const idleTimer = setTimeout(() => timeOut("idle"), RUN_IDLE_MS);
     child.on("error", (e) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(idleTimer);
       children.delete(opts.runId);
       finishers.delete(opts.runId);
       resolve({ ok: false, error: `Could not start Claude Code: ${e.message}` });
@@ -613,7 +639,13 @@ export function parseClaudeOutput(stdout: string, stderr: string, code: number |
       costUsd: j.total_cost_usd,
     };
   } catch {
-    const tail = (stderr || stdout).trim().split("\n").slice(-3).join(" ").slice(0, 400);
-    return { ok: false, error: tail || `Claude Code exited with code ${code}` };
+    // Never the raw stream: stream-json lines are events, not an error to show.
+    const readable = (t: string) =>
+      t.trim().split("\n").filter((l) => l.trim() && !l.trim().startsWith("{"));
+    const tail = (readable(stderr).length ? readable(stderr) : readable(stdout)).slice(-3).join(" ").slice(0, 400);
+    return {
+      ok: false,
+      error: tail || (code === null ? "Claude Code stopped before finishing." : `Claude Code stopped before finishing (exit code ${code}).`),
+    };
   }
 }

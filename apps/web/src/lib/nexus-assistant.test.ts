@@ -9,6 +9,7 @@ import { POST as createBotRoute } from "../app/api/bots/route";
 import {
   nexusClaudeArgs,
   parseClaudeOutput,
+  timeoutMessage,
   renderNexusIntro,
   renderNexusSystemPrompt,
 } from "./nexus-assistant";
@@ -59,6 +60,16 @@ test("stream-json: the result event is read, not whatever line came last", () =>
   // Stopped before any result: never "status" as the error.
   const stopped = JSON.stringify({ type: "system", subtype: "status" });
   assert.notEqual(parseClaudeOutput(stopped, "", 143).error, "status");
+  // Ended without a result: the raw stream is never shown as the error.
+  const cut = JSON.stringify({ type: "tool_progress", tool_name: "Bash", heartbeat: true });
+  assert.equal(parseClaudeOutput(cut, "", 143).error, "Claude Code stopped before finishing (exit code 143).");
+  assert.equal(parseClaudeOutput(cut, "", null).error, "Claude Code stopped before finishing.");
+  assert.equal(parseClaudeOutput(cut, "fatal: out of memory\n", 137).error, "fatal: out of memory");
+});
+
+test("time limits read as such, never as the user's stop", () => {
+  assert.match(timeoutMessage("idle"), /15 minutes went by with no progress/);
+  assert.match(timeoutMessage("max"), /1-hour limit/);
 });
 
 test("the new-project chat asks where the code comes from; a project chat knows its project", () => {
