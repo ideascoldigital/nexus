@@ -267,7 +267,7 @@ export function CommandPalette({
                   <BotAvatar shape={b.shape} color={b.color} size={18} className="shrink-0" />
                   <span className="truncate">{b.name}</span>
                   {b.role && (
-                    <span className="ml-auto max-w-[45%] truncate text-[11px] text-muted-foreground">{b.role}</span>
+                    <span data-slot="command-shortcut" className="ml-auto max-w-[45%] truncate text-[11px] text-muted-foreground">{b.role}</span>
                   )}
                 </CommandItem>
               ))}
@@ -289,7 +289,7 @@ export function CommandPalette({
                     <FolderKanban className="h-3.5 w-3.5" />
                   )}
                   <span className="truncate">{p.name}</span>
-                  <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                  <span data-slot="command-shortcut" className="ml-auto font-mono text-[10px] text-muted-foreground">
                     {chat ? "chat" : "dashboard"}
                   </span>
                 </CommandItem>
@@ -320,7 +320,7 @@ export function CommandPalette({
                       </span>
                     )}
                     {w.name}
-                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                    <span data-slot="command-shortcut" className="ml-auto font-mono text-[10px] text-muted-foreground">
                       {active ? "current" : `${w.projectCount} project${w.projectCount === 1 ? "" : "s"}`}
                     </span>
                   </CommandItem>
@@ -343,7 +343,7 @@ export function CommandPalette({
               >
                 <s.icon className="h-3.5 w-3.5" />
                 <span className="truncate">{s.label}</span>
-                <span className="ml-auto text-[10px] text-muted-foreground">{s.group}</span>
+                <span data-slot="command-shortcut" className="ml-auto text-[10px] text-muted-foreground">{s.group}</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -362,7 +362,7 @@ export function CommandPalette({
                         {h.from === "you" ? `You → ${h.botName}` : h.botName}
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{when(h.at)}</span>
+                    <span data-slot="command-shortcut" className="shrink-0 font-mono text-[10px] text-muted-foreground">{when(h.at)}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -380,7 +380,7 @@ export function CommandPalette({
                       <div className="truncate text-xs">{item.title}</div>
                       <div className="truncate text-[10px] text-muted-foreground">{item.meta}</div>
                     </div>
-                    <span className="font-mono text-[10px] text-muted-foreground">{item.kind}</span>
+                    <span data-slot="command-shortcut" className="font-mono text-[10px] text-muted-foreground">{item.kind}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>
