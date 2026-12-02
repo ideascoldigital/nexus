@@ -32,8 +32,7 @@ import { watchSandbox } from "@/lib/nexus-sandbox-watch";
 import { NO_CLAUDE_TOKEN } from "@/lib/claude-setup";
 import { clearRunDraft, setRunDraft } from "@/lib/run-drafts";
 import { fnpmPath } from "@/lib/fnpm";
-import { withSkillCommand } from "@/lib/bot-skills";
-import { renderProjectSkills } from "@/lib/nexus-skills";
+import { nexusSkillCommand, renderProjectSkills } from "@/lib/nexus-skills";
 import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 import type { NexusApps } from "@/lib/nexus-apps";
@@ -461,7 +460,7 @@ async function runClaude(opts: {
 
   // The project's skills: in the instructions every time, and "/name" asks for one.
   const skills = opts.project ? await loadProjectSkills(opts.project.id) : [];
-  const prompt = withSkillCommand(opts.prompt, skills.map((x) => x.name));
+  const prompt = nexusSkillCommand(opts.prompt, skills.map((x) => x.name));
 
   // Attachments go inside the message: the chat has no file tools to open them.
   const message = nexusMessage(opts.botId, prompt);

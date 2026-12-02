@@ -66,7 +66,7 @@ test("a project's Nexus chat turns skills on in the project, and the chat reads 
   assert.equal(await prisma.botSkill.count({ where: { botId: chat.id } }), 0);
 
   const { loadProjectSkills } = await import("@/services/project-skill-store");
-  assert.deepEqual(await loadProjectSkills(project.id), [{ name: "bs-house-style", description: "How we write code", body: "Use tabs." }]);
+  assert.deepEqual(await loadProjectSkills(project.id), [{ name: "bs-house-style", description: "How we write code", body: "Use tabs.", file: null }]);
 
   await put(chat.id, []);
   assert.equal(await prisma.projectSkill.count({ where: { projectId: project.id } }), 0);
