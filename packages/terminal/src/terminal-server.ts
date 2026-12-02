@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import * as pty from "node-pty";
 import { getConfig } from "@nexux/config";
 import { defaultShellId, parseShellId, spawnPlan } from "./shells";
+import { DETACHED_TTL_MS, isSessionId, Scrollback, sessionHello } from "./sessions";
 
 export interface TerminalServerHandle {
   /** The port actually bound; meaningful once `ready` has resolved. */
@@ -166,12 +167,25 @@ export function startTerminalServer(
   });
 
   const wss = new WebSocketServer({ server });
+  /** Shells opened with a session id, alive while their tab is (sessions.ts). */
+  const sessions = new Map<string, Session>();
 
   wss.on("connection", async (ws: WebSocket, req) => {
   const url = new URL(req.url || "", "ws://localhost");
   const cwd = url.searchParams.get("cwd") || shellConfig.home;
   const cols = parseInt(url.searchParams.get("cols") || "80", 10) || 80;
   const rows = parseInt(url.searchParams.get("rows") || "24", 10) || 24;
+  const sessionParam = url.searchParams.get("session");
+  const sessionId = isSessionId(sessionParam) ? sessionParam : null;
+
+  // Its tab is back (another bot or view, then this one again): the same
+  // shell, with what it printed meanwhile.
+  const existing = sessionId ? sessions.get(sessionId) : undefined;
+  if (existing) {
+    console.log(`[terminal] Reattached session ${sessionId}`);
+    existing.attach(ws, cols, rows, false);
+    return;
+  }
   // Which shell to run is per-session, not per-machine: Windows has cmd,
   // PowerShell and one entry per WSL distro, and a project can live in any of
   // them. An unknown id (state restored from another machine, a distro since
@@ -325,126 +339,25 @@ export function startTerminalServer(
     return;
   }
 
-  // A remote session shows nothing until ssh has a shell, so an unreachable box
-  // is an empty pane for as long as the connect takes. Name the target up front
-  // — then the wait reads as a wait, and the error below attaches to something.
-  if (remote) {
-    ws.send(`\x1b[2m[connecting to ${remote}…]\x1b[0m\r\n`);
-  }
-
-  if (localCwdMissing) {
-    ws.send(
-      `\x1b[33m[cwd not found on this machine: ${cwd} — starting in ${shellConfig.home}]\x1b[0m\r\n`,
-    );
-  }
-
-  if (shellUnavailable) {
-    ws.send(
-      `\x1b[33m[shell "${requestedShell}" is not available on this machine — using ${shellSpec.label}]\x1b[0m\r\n`,
-    );
-  }
-
-  // Backpressure between the pty and the socket.
-  //
-  // A pty produces far faster than a WebSocket drains — a build, a `tail -f`,
-  // or simply a backgrounded browser tab is enough. `ws` queues whatever it
-  // cannot flush, in memory, with no ceiling: an unbounded producer wired to
-  // an unbounded queue. Measured at roughly 1 GB of retained heap per open
-  // session, which is what pushed the dev server past Next's memory threshold
-  // and made it restart — killing whatever agent task was running at the time.
-  //
-  // Pausing the pty pushes the backlog where it belongs: the kernel's pipe
-  // buffer, and then the producing program, which blocks. Output is delayed,
-  // never dropped.
-  let paused = false;
-
-  const resumeWhenDrained = () => {
-    if (!paused) return;
-    if (ws.readyState !== WebSocket.OPEN) return; // close handler kills the pty
-    if (backpressureAction(ws.bufferedAmount, paused) === "resume") {
-      paused = false;
-      term.resume();
-      return;
-    }
-    setTimeout(resumeWhenDrained, 25);
-  };
-
-  term.onData((data) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
-    ws.send(data);
-    if (backpressureAction(ws.bufferedAmount, paused) === "pause") {
-      paused = true;
-      term.pause();
-      setTimeout(resumeWhenDrained, 25);
-    }
+  const session = createSession(term, {
+    id: sessionId,
+    sshTarget,
+    onEnd: () => {
+      if (sessionId) sessions.delete(sessionId);
+    },
   });
-
-  term.onExit(({ exitCode, signal }) => {
-    console.log(`[terminal] Shell exited: code=${exitCode} signal=${signal}`);
-    if (ws.readyState === WebSocket.OPEN) {
-      // 255 is ssh's "never got a session". Its own message is already on
-      // screen, but on its own it reads as Nexus being broken — say which box
-      // did not answer, and that the box is the thing to go look at.
-      if (sshTarget && exitCode === 255) {
-        ws.send(
-          `\x1b[31m[${sshTarget} did not accept a session — it may be starting, stopped, or unreachable from this machine]\x1b[0m\r\n`,
-        );
-      }
-      ws.close();
+  if (sessionId) sessions.set(sessionId, session);
+  session.attach(ws, cols, rows, true, () => {
+    // A remote session shows nothing until ssh has a shell, so an unreachable box
+    // is an empty pane for as long as the connect takes. Name the target up front
+    // — then the wait reads as a wait, and the error below attaches to something.
+    if (remote) ws.send(`\x1b[2m[connecting to ${remote}…]\x1b[0m\r\n`);
+    if (localCwdMissing) {
+      ws.send(`\x1b[33m[cwd not found on this machine: ${cwd} — starting in ${shellConfig.home}]\x1b[0m\r\n`);
     }
-  });
-
-  ws.on("message", (msg: Buffer) => {
-    const str = msg.toString("utf8");
-    if (str.length > 0 && str.charCodeAt(0) === 0x7b) {
-      try {
-        const obj = JSON.parse(str);
-        if (obj?.type === "resize" && Number.isFinite(obj.cols) && Number.isFinite(obj.rows)) {
-          term.resize(Math.max(1, obj.cols | 0), Math.max(1, obj.rows | 0));
-          return;
-        }
-      } catch {
-        // not JSON — fall through to write
-      }
+    if (shellUnavailable) {
+      ws.send(`\x1b[33m[shell "${requestedShell}" is not available on this machine — using ${shellSpec.label}]\x1b[0m\r\n`);
     }
-    term.write(str);
-  });
-
-  const killTerm = () => {
-    try {
-      term.kill();
-    } catch {
-      // already dead
-    }
-  };
-
-  let alive = true;
-  ws.on("pong", () => {
-    alive = true;
-  });
-  const heartbeat = setInterval(() => {
-    if (!alive) {
-      ws.terminate();
-      return;
-    }
-    alive = false;
-    try {
-      ws.ping();
-    } catch {
-      // ignore
-    }
-  }, 30_000);
-
-  ws.on("close", () => {
-    console.log("[terminal] WebSocket closed");
-    clearInterval(heartbeat);
-    killTerm();
-  });
-
-  ws.on("error", (err: Error) => {
-    console.error("[terminal] WebSocket error:", err.message);
-    clearInterval(heartbeat);
-    killTerm();
   });
 });
 
@@ -476,6 +389,179 @@ export function startTerminalServer(
     },
     ready,
     close,
+  };
+}
+
+type Session = {
+  /** Shows this shell on `ws`, taking it over from the socket that had it. */
+  attach: (ws: WebSocket, cols: number, rows: number, fresh: boolean, greet?: () => void) => void;
+};
+
+/**
+ * One shell and the socket showing it, if any. Without a session id it lives
+ * and dies with its socket, as terminals always did. With one, a closed socket
+ * only detaches it: output goes to the scrollback, and DETACHED_TTL_MS later,
+ * if no socket came back for it, it is killed. A "kill" message (its tab was
+ * closed) or the shell exiting ends it at once.
+ */
+function createSession(
+  term: pty.IPty,
+  opts: { id: string | null; sshTarget?: string; onEnd: () => void },
+): Session {
+  const scrollback = new Scrollback();
+  let ws: WebSocket | null = null;
+  let ended = false;
+  let detachTimer: NodeJS.Timeout | null = null;
+
+  // Backpressure between the pty and the socket.
+  //
+  // A pty produces far faster than a WebSocket drains — a build, a `tail -f`,
+  // or simply a backgrounded browser tab is enough. `ws` queues whatever it
+  // cannot flush, in memory, with no ceiling: an unbounded producer wired to
+  // an unbounded queue. Measured at roughly 1 GB of retained heap per open
+  // session, which is what pushed the dev server past Next's memory threshold
+  // and made it restart — killing whatever agent task was running at the time.
+  //
+  // Pausing the pty pushes the backlog where it belongs: the kernel's pipe
+  // buffer, and then the producing program, which blocks. Output is delayed,
+  // never dropped. A detached session needs none: its scrollback is bounded.
+  let paused = false;
+  const resume = () => {
+    if (!paused) return;
+    paused = false;
+    term.resume();
+  };
+  const resumeWhenDrained = () => {
+    if (!paused) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return resume();
+    if (backpressureAction(ws.bufferedAmount, paused) === "resume") return resume();
+    setTimeout(resumeWhenDrained, 25);
+  };
+
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    if (detachTimer) clearTimeout(detachTimer);
+    try {
+      term.kill();
+    } catch {
+      // already dead
+    }
+    opts.onEnd();
+  };
+
+  term.onData((data) => {
+    if (opts.id) scrollback.push(data);
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(data);
+    if (backpressureAction(ws.bufferedAmount, paused) === "pause") {
+      paused = true;
+      term.pause();
+      setTimeout(resumeWhenDrained, 25);
+    }
+  });
+
+  term.onExit(({ exitCode, signal }) => {
+    console.log(`[terminal] Shell exited: code=${exitCode} signal=${signal}`);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      // 255 is ssh's "never got a session". Its own message is already on
+      // screen, but on its own it reads as Nexus being broken — say which box
+      // did not answer, and that the box is the thing to go look at.
+      if (opts.sshTarget && exitCode === 255) {
+        ws.send(
+          `\x1b[31m[${opts.sshTarget} did not accept a session — it may be starting, stopped, or unreachable from this machine]\x1b[0m\r\n`,
+        );
+      }
+      ws.close();
+    }
+    ended = true;
+    if (detachTimer) clearTimeout(detachTimer);
+    opts.onEnd();
+  });
+
+  const detach = (from: WebSocket) => {
+    if (ws !== from) return; // already taken over by a newer socket
+    ws = null;
+    resume();
+    if (!opts.id) return end();
+    console.log(`[terminal] Detached session ${opts.id}`);
+    detachTimer = setTimeout(end, DETACHED_TTL_MS);
+    detachTimer.unref?.();
+  };
+
+  return {
+    attach(next, cols, rows, fresh, greet) {
+      if (ended) {
+        next.close();
+        return;
+      }
+      if (detachTimer) clearTimeout(detachTimer);
+      detachTimer = null;
+      const prev = ws;
+      ws = next;
+      if (prev && prev.readyState === WebSocket.OPEN) prev.close();
+
+      if (opts.id) {
+        next.send(sessionHello(fresh));
+        const past = scrollback.text();
+        if (!fresh && past) next.send(past);
+      }
+      greet?.();
+      try {
+        term.resize(Math.max(1, cols | 0), Math.max(1, rows | 0));
+      } catch {
+        // exited meanwhile
+      }
+
+      next.on("message", (msg: Buffer) => {
+        if (ws !== next) return;
+        const str = msg.toString("utf8");
+        if (str.length > 0 && str.charCodeAt(0) === 0x7b) {
+          try {
+            const obj = JSON.parse(str);
+            if (obj?.type === "resize" && Number.isFinite(obj.cols) && Number.isFinite(obj.rows)) {
+              term.resize(Math.max(1, obj.cols | 0), Math.max(1, obj.rows | 0));
+              return;
+            }
+            if (obj?.type === "kill") {
+              end();
+              next.close();
+              return;
+            }
+          } catch {
+            // not JSON — fall through to write
+          }
+        }
+        term.write(str);
+      });
+
+      let alive = true;
+      next.on("pong", () => {
+        alive = true;
+      });
+      const heartbeat = setInterval(() => {
+        if (!alive) {
+          next.terminate();
+          return;
+        }
+        alive = false;
+        try {
+          next.ping();
+        } catch {
+          // ignore
+        }
+      }, 30_000);
+
+      next.on("close", () => {
+        clearInterval(heartbeat);
+        detach(next);
+      });
+      next.on("error", (err: Error) => {
+        console.error("[terminal] WebSocket error:", err.message);
+        clearInterval(heartbeat);
+        detach(next);
+      });
+    },
   };
 }
 

@@ -387,3 +387,41 @@ test("a terminal's shell gets none of the dev server's pnpm environment", async 
   assert.equal(env.npm_lifecycle_event, undefined);
   assert.equal(env.PATH, "/usr/bin");
 });
+
+const closed = (ws: WebSocket) => new Promise<void>((r) => (ws.readyState === WebSocket.CLOSED ? r() : ws.once("close", () => r())));
+
+test("a terminal with a session id keeps its shell when its view goes, and gets it back", async () => {
+  const session = "sess-keep-0001";
+  const first = await connect({ cwd, session });
+  await first.waitFor(/"fresh":true/);
+  first.ws.send("export NEXUX_MARK=kept-alive\r");
+  first.ws.close();
+  await closed(first.ws);
+
+  // While no one looks, it keeps running; its output is kept for the return.
+  const second = await connect({ cwd, session });
+  await second.waitFor(/"fresh":false/);
+  second.ws.send("echo mark=$NEXUX_MARK\r");
+  await second.waitFor(/mark=kept-alive/);
+
+  // Closing the tab kills it: the next socket with that id gets a new shell.
+  second.ws.send(JSON.stringify({ type: "kill" }));
+  await closed(second.ws);
+  const third = await connect({ cwd, session });
+  await third.waitFor(/"fresh":true/);
+  third.ws.send(JSON.stringify({ type: "kill" }));
+  await closed(third.ws);
+});
+
+test("a newer view takes the shell over from an older one", async () => {
+  const session = "sess-takeover-01";
+  const a = await connect({ cwd, session });
+  await a.waitFor(/"fresh":true/);
+  const b = await connect({ cwd, session });
+  await b.waitFor(/"fresh":false/);
+  await closed(a.ws);
+  b.ws.send("echo still-here\r");
+  await b.waitFor(/still-here/);
+  b.ws.send(JSON.stringify({ type: "kill" }));
+  await closed(b.ws);
+});

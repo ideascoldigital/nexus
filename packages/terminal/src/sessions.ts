@@ -1,0 +1,61 @@
+/**
+ * Terminals that outlive their view. The panel that shows a terminal comes and
+ * goes (another bot, another view, a reload), and a shell killed with it takes
+ * a running dev server or a long build along. A terminal opened with a session
+ * id keeps its shell when its socket closes, for a while, writing into a
+ * bounded scrollback; the next socket with that id takes it over and gets the
+ * scrollback first. Only closing the tab (a "kill" message) or the shell
+ * exiting ends it.
+ */
+
+/** How long a shell nobody is looking at stays alive. */
+export const DETACHED_TTL_MS = 6 * 60 * 60 * 1000;
+/** What a detached terminal keeps of its output, replayed on reattach. */
+export const SCROLLBACK_BYTES = 256 * 1024;
+
+/** A session id from the client: what it may be, since it keys a live shell. */
+export const isSessionId = (id: string | null | undefined): id is string => !!id && /^[A-Za-z0-9_-]{8,64}$/.test(id);
+
+/**
+ * The tail of a terminal's output, capped. When trimmed it starts after a
+ * line break when it can, so the replay does not open in the middle of an
+ * escape sequence.
+ */
+export class Scrollback {
+  private chunks: string[] = [];
+  private size = 0;
+  constructor(private readonly max = SCROLLBACK_BYTES) {}
+
+  push(data: string) {
+    this.chunks.push(data);
+    this.size += data.length;
+    if (this.size <= this.max) return;
+    let all = this.chunks.join("");
+    all = all.slice(all.length - this.max);
+    const nl = all.indexOf("\n");
+    if (nl !== -1 && nl < 4096) all = all.slice(nl + 1);
+    this.chunks = [all];
+    this.size = all.length;
+  }
+
+  text() {
+    return this.chunks.join("");
+  }
+}
+
+/**
+ * The first frame of a session's socket, so the client knows whether it got a
+ * new shell or an old one back (a Run tab types its command only into a new
+ * one). Output never starts with it: it is sent before any.
+ */
+export const sessionHello = (fresh: boolean) => JSON.stringify({ nexux: "session", fresh });
+
+export function parseSessionHello(frame: string): { fresh: boolean } | null {
+  if (!frame.startsWith('{"nexux":"session"')) return null;
+  try {
+    const o = JSON.parse(frame) as { nexux?: string; fresh?: boolean };
+    return o.nexux === "session" ? { fresh: o.fresh !== false } : null;
+  } catch {
+    return null;
+  }
+}

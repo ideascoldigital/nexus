@@ -43,6 +43,8 @@ import { useToast } from "@/hooks/use-toast";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { dockerTerminalTarget } from "@/lib/terminal-target";
+import { endTerminalSession } from "@/components/terminal/terminal-sessions";
+import { newSessionId, readPanelMemory, writePanelMemory } from "@/lib/panel-memory";
 import { cn } from "@/lib/utils";
 import { getSandboxes, type SandboxSummary } from "@/services/sandbox";
 
@@ -76,6 +78,8 @@ type Tab = {
   /** Typed into the terminal once it is up (a Run from the chat), and its tab's name. */
   command?: string;
   title?: string;
+  /** A terminal's shell, which outlives the panel until the tab is closed (lib/panel-memory). */
+  session?: string;
 };
 
 /** Commands the chat's Run card starts on this Mac, each in its repository's folder. */
@@ -125,6 +129,7 @@ const newTab = (kind: SurfaceKind, tabs: Tab[], extra: Partial<Tab> = {}): Tab =
   id: `${kind}-${Date.now().toString(36)}-${seq++}`,
   kind,
   n: Math.max(0, ...tabs.filter((t) => t.kind === kind).map((t) => t.n)) + 1,
+  ...(kind === "terminal" ? { session: newSessionId() } : {}),
   ...extra,
 });
 const tabLabel = (t: Tab) => {
@@ -170,8 +175,13 @@ export function ProjectSandboxPanel({
   // Files: the sandbox's when one runs, unless switched to this Mac.
   const [filesLocal, setFilesLocal] = useState(false);
 
-  const [tabs, setTabs] = useState<Tab[]>([]);
-  const [active, setActive] = useState<string | null>(null);
+  // As you left them: the panel unmounts on another bot or view, and comes
+  // back with its tabs, their terminals reattached to the shells that kept going.
+  const [tabs, setTabs] = useState<Tab[]>(() => (readPanelMemory(projectId)?.tabs ?? []) as Tab[]);
+  const [active, setActive] = useState<string | null>(() => readPanelMemory(projectId)?.active ?? null);
+  useEffect(() => {
+    writePanelMemory(projectId, { tabs, active });
+  }, [projectId, tabs, active]);
   /** A terminal opens in the sandbox when it runs, otherwise (or when asked) on this Mac. */
   const terminalPlace = (onMac?: boolean): Partial<Tab> =>
     !onMac && cwd ? { cwd, local: false } : { cwd: here ?? "", local: true };
@@ -184,6 +194,9 @@ export function ProjectSandboxPanel({
     setActive(tab.id);
   };
   const closeTab = (id: string) => {
+    // Closing the tab is what ends its shell; leaving the panel does not.
+    const closing = tabs.find((t) => t.id === id);
+    if (closing?.session) endTerminalSession(closing.session);
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
     if (active === id) setActive(rest.at(-1)?.id ?? null);
@@ -415,7 +428,12 @@ export function ProjectSandboxPanel({
             return (
               <div key={t.id} className={cn("absolute inset-0", t.id === active ? "block" : "hidden")}>
                 {where || t.local ? (
-                  <RealTerminal key={`${t.id}:${where}`} workingDirectory={where || undefined} initialCommand={t.command} />
+                  <RealTerminal
+                    key={`${t.id}:${where}`}
+                    workingDirectory={where || undefined}
+                    initialCommand={t.command}
+                    sessionId={t.session}
+                  />
                 ) : (
                   <Centered>The terminal opens when the sandbox is running.</Centered>
                 )}

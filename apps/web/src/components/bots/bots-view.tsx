@@ -39,6 +39,7 @@ import {
 } from "@/components/bots/local-processes-strip";
 import { BotChat } from "@/components/bots/bot-chat";
 import { ComputerDialog, ComputerDock, useComputerControl } from "@/components/bots/bot-computer";
+import { readPanelMemory, writePanelMemory } from "@/lib/panel-memory";
 import { BotPanel } from "@/components/bots/bot-panel";
 import {
   ProjectSandboxPanel,
@@ -620,7 +621,10 @@ function BotWorkspace({
   const statusSandbox =
     (projectSandboxes.data ?? []).find((s) => !s.archived && (s.status === "provisioning" || s.status === "pending" || s.status === "error")) ?? null;
   // The right column: the sandbox (by itself once there is one) or Details.
-  const [pane, setPane] = useState<"sandbox" | "none" | null>(null);
+  // Remembered per project, so coming back to this chat finds it as it was.
+  const [pane, setPane] = useState<"sandbox" | "none" | null>(() =>
+    bot.projectId && readPanelMemory(bot.projectId)?.open ? "sandbox" : null,
+  );
   const shownPane = bot.projectId ? (pane ?? (booting ? "sandbox" : "none")) : "none";
   // A surface something asked the panel to open (the floating card), and
   // whether the panel is expanded over the chat.
@@ -658,7 +662,12 @@ function BotWorkspace({
     chatObserver.current.observe(el);
   }, []);
   const pinCard = Boolean(bot.projectId) && chatWidth >= 980;
-  const [sandboxExpanded, setSandboxExpanded] = useState(false);
+  const [sandboxExpanded, setSandboxExpanded] = useState(() =>
+    bot.projectId ? (readPanelMemory(bot.projectId)?.expanded ?? false) : false,
+  );
+  useEffect(() => {
+    if (bot.projectId) writePanelMemory(bot.projectId, { open: shownPane === "sandbox", expanded: sandboxExpanded });
+  }, [bot.projectId, shownPane, sandboxExpanded]);
   // Frozen when the chat opens, so the NEW line stays put while you read.
   const [seenAtOpen] = useState(seenAt);
 

@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./terminal-server": "./src/terminal-server.ts",
     "./sidecar-server": "./src/sidecar-server.ts",
-    "./types": "./src/types.ts"
+    "./types": "./src/types.ts",
+    "./sessions": "./src/sessions.ts"
   },
   "scripts": {
     "dev:terminal": "tsx --watch src/terminal-server.ts",
