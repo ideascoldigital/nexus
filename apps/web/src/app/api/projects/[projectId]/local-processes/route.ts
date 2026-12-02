@@ -1,15 +1,9 @@
-import { prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { expandHome } from "@nexux/storage";
-
-import fs from "node:fs";
-import path from "node:path";
-
-import { fnpmPath, toFnpmCommand } from "@/lib/fnpm";
 import { localRequestRejection } from "@/lib/local-request";
-import { listLocalProcesses, startLocalProcess } from "@/lib/local-processes";
+import { listLocalProcesses } from "@/lib/local-processes";
+import { LocalRunError, startRepoCommand } from "@/services/local-run";
 
 export const dynamic = "force-dynamic";
 
@@ -38,22 +32,11 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { projectId } = await params;
   const parsed = startSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Bad request" }, { status: 400 });
-  const { repo, command, label } = parsed.data;
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { workspacePath: true, repositories: { select: { name: true, localPath: true } } },
-  });
-  if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-  const folder = project.repositories.find((r) => r.name === repo)?.localPath;
-  if (!folder) return NextResponse.json({ error: `"${repo}" has no folder on this machine` }, { status: 400 });
-  const cwd = expandHome(folder);
-  // fnpm is the default for JavaScript repositories when it is installed, even
-  // when the chat wrote the repo's own package manager.
-  const run = fnpmPath() && fs.existsSync(path.join(cwd, "package.json")) ? toFnpmCommand(command) : command;
   try {
-    const proc = startLocalProcess({ projectId, repo, label: label || repo, command: run, cwd });
+    const proc = await startRepoCommand({ projectId, ...parsed.data });
     return NextResponse.json(proc, { status: 201 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Could not start it" }, { status: 400 });
+    if (err instanceof LocalRunError) return NextResponse.json({ error: err.message }, { status: err.status });
+    throw err;
   }
 }

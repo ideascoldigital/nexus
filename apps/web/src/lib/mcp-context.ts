@@ -33,6 +33,7 @@ import { DEFAULT_WORKSPACE_ID } from "@/lib/workspace";
 import { createProject, BootstrapError, ProjectCreateError } from "@/lib/project-create";
 import { editProjectFile, listProjectDir, readProjectFileLines, writeProjectFile } from "@/lib/project-files";
 import { saveMailAttachment } from "@/lib/mail-attachments";
+import { startRepoCommand, stopRepoCommand } from "@/services/local-run";
 import { scanDirectory } from "@/lib/repo-scan";
 import { BOOTSTRAP_TEMPLATES } from "@/lib/bootstrap/templates";
 import { cloneRepository } from "@/lib/repo-clone";
@@ -269,6 +270,18 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
     async localProcesses(projectId: string, processId?: string, tailLines = 200) {
       await assertProject(projectId);
       return projectProcesses(projectId, { processId, tailLines });
+    },
+    // Commands on this Mac: only the Nexus chat, never an API token.
+    async runLocal(input) {
+      if (!opts.botId) throw new Error("Running commands on this Mac is only available in the Nexus chat.");
+      await assertProject(input.projectId);
+      const p = await startRepoCommand(input);
+      return { processId: p.id, pid: p.pid, label: p.label, command: p.command, message: "Started. It shows in the project's Processes tab." };
+    },
+    async stopLocal(projectId: string, processId: string) {
+      if (!opts.botId) throw new Error("Stopping processes on this Mac is only available in the Nexus chat.");
+      await assertProject(projectId);
+      return stopRepoCommand(projectId, processId);
     },
     async terminals(projectId: string, terminalId?: string, tailLines = 200) {
       const p = await prisma.project.findFirst({

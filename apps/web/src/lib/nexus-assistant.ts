@@ -106,8 +106,23 @@ export function cancelNexusRun(runId: string): boolean {
   const child = children.get(runId);
   if (!child) return false;
   stopping.add(runId);
-  child.kill("SIGTERM");
+  endChild(child);
+  // Whatever holds its output open (a process it left behind), the message ends.
+  setTimeout(() => finishers.get(runId)?.(), KILL_GRACE_MS * 2).unref?.();
   return true;
+}
+
+/** How long Claude gets to exit after SIGTERM, or after its result, before SIGKILL. */
+const KILL_GRACE_MS = 5_000;
+/** Ends a run's promise early: the message is over even if its process lingers. */
+const finishers = new Map<string, () => void>();
+
+function endChild(child: ChildProcess) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  child.kill("SIGTERM");
+  setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }, KILL_GRACE_MS).unref?.();
 }
 
 function kick(botId: string) {
@@ -271,13 +286,13 @@ export function renderNexusSystemPrompt(
     "In a chat that already has a project, use nexux_get_project / nexux_detect_stack to answer questions about it.",
     "Where it runs is the user's call, every time. When they ask to run it (\"levanta la app\", \"run it\", \"arráncala\") without naming a place, do NOT pick one — ask how, with the same choices block as step 5: \"Run it on this Mac (your own setup)\" first, then the sandboxes (Docker sandbox on this Mac, each endpoint, Civo, AWS). If they already chose in this chat, list that one first with \"(like last time)\". When they name the place in the message, go straight there. Launch a sandbox ONLY when they chose or asked for one now; having talked about a sandbox earlier in the chat is not a request to launch one. After a key or token is saved, carry on with what the user asked for — if it was not a sandbox, do not launch one.",
     "# Running it on this Mac, without a sandbox",
-    "When the project should run on this Mac (they chose it, or said so), never propose Docker or a sandbox instead. Their folders already have their setup (dependencies, .env files); use them as they are. A dev server never ends, so do not start it with Bash (it would hang the reply): get each repository's dev command from nexux_detect_stack (its package manager and scripts), say in one line what each needs that is not there yet (a database, Redis, env vars such as DATABASE_URL), then end your reply with this card — one entry per repository, its name exactly as the project has it, one single-line command each (chain an install with && when it is needed):",
+    "When the project should run on this Mac (they chose it, or said so), never propose Docker or a sandbox instead. Their folders already have their setup (dependencies, .env files); use them as they are. A dev server never ends, so never start it with Bash, not even in the background (Bash cannot keep anything running past your reply). When the user asked you to start it (\"arranca la API y la web\", \"levántala\"), start each repository's command yourself with nexux_run_local: it runs detached, shows in the project's Processes tab and keeps running after your reply; then check with nexux_local_processes that it came up (its URL, or the error to fix) and nexux_stop_local to restart one. Otherwise get each repository's dev command from nexux_detect_stack (its package manager and scripts), say in one line what each needs that is not there yet (a database, Redis, env vars such as DATABASE_URL), then end your reply with this card — one entry per repository, its name exactly as the project has it, one single-line command each (chain an install with && when it is needed):",
     "",
     "```" + RUN_FENCE,
     '{"commands": [{"repo": "my-api", "command": "npm install && npm run start:dev", "label": "API"}, {"repo": "my-ui", "command": "npm run dev", "label": "UI"}]}',
     "```",
     "",
-    "The user taps Run and each command starts on this Mac, in that repository's folder, its output in the panel. You can see everything that runs for the project — never ask the user to paste an error or describe what they see: nexux_local_processes lists what the Run card started (running, stopped, or ended on its own) with the end of each one's output; nexux_terminals shows the panel's open terminals and what they printed; nexux_activity and nexux_task_logs cover tasks and sandbox runs. When something did not start or broke, look there first, find the error, fix it (Bash, Edit) and offer to run it again.",
+    "The user taps Run and each command starts on this Mac, in that repository's folder, its output in the panel — the same as nexux_run_local. You can see everything that runs for the project — never ask the user to paste an error or describe what they see: nexux_local_processes lists what the Run card started (running, stopped, or ended on its own) with the end of each one's output; nexux_terminals shows the panel's open terminals and what they printed; nexux_activity and nexux_task_logs cover tasks and sandbox runs. When something did not start or broke, look there first, find the error, fix it (Bash, Edit) and offer to run it again.",
     ...(opts.fnpm
       ? [
           `fnpm is installed on this Mac, and it is the default for JavaScript repositories (those with a package.json): every install and script goes through it — it keeps the repository's own lockfile and audits packages before they install. Write each command as \`[ -d .fnpm ] || fnpm setup <pm>; fnpm install && fnpm run <script>\`, where <pm> is that repository's own package manager (npm, pnpm, yarn, bun — from its lockfile) and <script> its dev script; drop \`fnpm install &&\` when the dependencies are already there. Never plain npm/pnpm/yarn/bun for these. The first run adds a .fnpm folder to the repository (and to its .gitignore) — mention that once.`,
@@ -354,6 +369,10 @@ export function nexusChatEnv(from: Record<string, string | undefined>, claudeTok
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(from)) if (v !== undefined && SHELL_ENV.test(k)) env[k] = v;
   env.CLAUDE_CODE_OAUTH_TOKEN = claudeToken;
+  // A background Bash keeps `claude -p` alive after the reply (it waits for
+  // it), so the message never ends. Long-running commands go through
+  // nexux_run_local instead, into the Processes tab.
+  env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = "1";
   return env as NodeJS.ProcessEnv;
 }
 
@@ -502,27 +521,63 @@ async function runClaude(opts: {
       },
       (draft) => setRunDraft(opts.runId, draft),
     );
-    child.stdout?.on("data", (d) => {
-      out += d;
-      parser.handleChunk(String(d));
-    });
-    child.stderr?.on("data", (d) => (err += d));
-    const timer = setTimeout(() => child.kill("SIGTERM"), RUN_TIMEOUT_MS);
-    child.on("error", (e) => {
+    let done = false;
+    let lingerTimer: NodeJS.Timeout | null = null;
+    const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
+      if (lingerTimer) clearTimeout(lingerTimer);
       children.delete(opts.runId);
-      resolve({ ok: false, error: `Could not start Claude Code: ${e.message}` });
-    });
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      children.delete(opts.runId);
+      finishers.delete(opts.runId);
       parser.flush();
       if (logTimer) clearTimeout(logTimer);
       if (log) flushLog();
-      if (signal === "SIGTERM" || stopping.delete(opts.runId)) canceled = true;
+      if (signal === "SIGTERM" || signal === "SIGKILL" || stopping.delete(opts.runId)) canceled = true;
       resolve(parseClaudeOutput(out, err, code, canceled));
+    };
+    finishers.set(opts.runId, () => finish(null, null));
+    let pending = "";
+    child.stdout?.on("data", (d) => {
+      out += d;
+      parser.handleChunk(String(d));
+      // Its result is the end of the message. Claude exits right after; if it
+      // does not (something keeps it waiting), the reply still lands.
+      pending += d;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      if (!lingerTimer && lines.some(isResultLine)) {
+        lingerTimer = setTimeout(() => {
+          endChild(child);
+          finish(0, null);
+        }, RESULT_LINGER_MS);
+      }
     });
+    child.stderr?.on("data", (d) => (err += d));
+    const timer = setTimeout(() => endChild(child), RUN_TIMEOUT_MS);
+    child.on("error", (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      children.delete(opts.runId);
+      finishers.delete(opts.runId);
+      resolve({ ok: false, error: `Could not start Claude Code: ${e.message}` });
+    });
+    child.on("close", finish);
   });
+}
+
+/** How long Claude may stay up after its result before the message is ended for it. */
+const RESULT_LINGER_MS = 10_000;
+
+/** A stream-json line that is the run's result. Pure, for tests. */
+export function isResultLine(line: string): boolean {
+  if (!line.includes('"result"')) return false;
+  try {
+    return (JSON.parse(line) as { type?: string }).type === "result";
+  } catch {
+    return false;
+  }
 }
 
 /** `claude -p --output-format json` → the run's outcome. Pure, for tests. */
