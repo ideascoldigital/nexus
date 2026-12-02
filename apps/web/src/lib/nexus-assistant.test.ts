@@ -15,7 +15,7 @@ import {
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
-test("the Nexus chat runs with Nexus's tools and nothing else", () => {
+test("the Nexus chat runs with Claude Code's tools and Nexus's, not the user's config", () => {
   const args = nexusClaudeArgs({
     prompt: "hola",
     systemPrompt: "SYS",
@@ -23,13 +23,13 @@ test("the Nexus chat runs with Nexus's tools and nothing else", () => {
     allowedTools: ["mcp__nexus__nexux_create_project", "mcp__nexus__nexux_scan_directory"],
   });
   assert.equal(flag(args, "-p"), "hola");
-  assert.equal(flag(args, "--tools"), "Agent"); // subagents only: no Bash, Read, Edit, Write, web
+  assert.equal(flag(args, "--tools"), "default"); // Claude Code's own tools: shell, files, web, subagents (D-107)
+  assert.equal(flag(args, "--permission-mode"), "bypassPermissions"); // no one at a terminal to answer prompts
   assert.ok(args.includes("--strict-mcp-config")); // not the user's MCP servers
   assert.equal(flag(args, "--allowedTools"), "mcp__nexus__nexux_create_project,mcp__nexus__nexux_scan_directory");
   assert.equal(flag(args, "--setting-sources"), "local"); // not the user's settings or hooks
   assert.ok(args.includes("--disable-slash-commands"));
   assert.ok(!args.includes("--resume"));
-  assert.ok(!args.includes("--dangerously-skip-permissions"));
   const resumed = nexusClaudeArgs({ prompt: "x", systemPrompt: "", mcpConfig: "{}", allowedTools: [], resume: "s1", model: "opus" });
   assert.equal(flag(resumed, "--resume"), "s1");
   assert.equal(flag(resumed, "--model"), "opus");
@@ -112,4 +112,29 @@ test("the chat's instructions name its connected apps and offer the rest with a 
   assert.match(prompt, /nexux_gmail_send sends at once/);
   // Nothing left to connect: no card offered.
   assert.doesNotMatch(renderNexusSystemPrompt(null, { apps: { servers: {}, connected: [], connectable: [] } }), /```connect-app/);
+});
+
+test("the chat's commands inherit a shell's environment and the Claude token, none of Nexus's secrets", async () => {
+  const { nexusChatEnv } = await import("./nexus-assistant");
+  const env = nexusChatEnv(
+    {
+      PATH: "/opt/homebrew/bin:/usr/bin",
+      HOME: "/Users/me",
+      LANG: "es_CO.UTF-8",
+      NVM_DIR: "/Users/me/.nvm",
+      NEXUX_VAULT_KEY: "vault",
+      DATABASE_URL: "file:./nexux.db",
+      ANTHROPIC_API_KEY: "sk-ant",
+      CLAUDE_CONFIG_DIR: "/x",
+      OPENAI_API_KEY: "sk-openai",
+    },
+    "oauth-token",
+  );
+  assert.deepEqual(env, {
+    PATH: "/opt/homebrew/bin:/usr/bin",
+    HOME: "/Users/me",
+    LANG: "es_CO.UTF-8",
+    NVM_DIR: "/Users/me/.nvm",
+    CLAUDE_CODE_OAUTH_TOKEN: "oauth-token",
+  });
 });

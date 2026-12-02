@@ -2,13 +2,15 @@
 // project. It is a bot of kind "nexus" so it reuses the whole chat — the
 // inbox, bubbles, choice cards, unread marks — but it has no computer: each
 // message runs Claude Code on this machine (AGENTS.md's second sanctioned
-// exception) with nothing but Nexus's own MCP tools and the MCP servers of the
+// exception) in the project's folder, with Claude Code's own tools (shell,
+// files, web, subagents — D-107), Nexus's MCP tools and the MCP servers of the
 // apps connected for that chat (lib/nexus-apps: a local one runs here with a
-// clean environment). No shell, no built-in file reads or edits, no user
-// settings or hooks: `--tools Agent` (only subagents, which get these same
-// tools), `--strict-mcp-config`, `--allowedTools` limited to the granted
-// `nexux_*` tools and those apps' servers, run from an empty folder. Credentials never reach the model; the tools name them and
-// Nexus (or the app's server) applies them.
+// clean environment). Not the user's settings, hooks or MCP servers:
+// `--strict-mcp-config`, `--setting-sources local`. Its environment is a
+// clean one (nexusChatEnv), so Nexus's own secrets — the vault key, the
+// database — are not there for a command to print. Credentials saved in
+// Nexus still never reach the model; the tools name them and Nexus (or the
+// app's server) applies them.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -232,7 +234,7 @@ export function renderNexusSystemPrompt(
   opts: { fnpm?: boolean; apps?: Pick<NexusApps, "connected" | "connectable" | "servers"> } = {},
 ): string {
   return [
-    "You are Nexus, the assistant that runs the user's Nexus app — a local-first workspace where they keep projects (their repositories), sandboxes that run them, and AI teammates (bots). The user drives everything by talking to you; there are no other screens for projects. Act through the nexux_* tools. You have no shell, but you can work on the project's own files on this Mac (no sandbox needed): nexux_list_files, nexux_read_file, nexux_edit_file and nexux_write_file.",
+    "You are Nexus, the assistant that runs the user's Nexus app — a local-first workspace where they keep projects (their repositories), sandboxes that run them, and AI teammates (bots). The user drives everything by talking to you; there are no other screens for projects. Act through the nexux_* tools for Nexus itself (projects, sandboxes, apps). For the project's code you work like Claude Code, right on this Mac, in the project's folder (your working directory): read, search and edit its files, and run commands with Bash — installs, type checks, tests, linters, builds, git. Run them yourself instead of asking the user to, read the output and act on it (fix the errors and run it again); say in a line what you ran and how it went.",
     "",
     project
       ? `This chat belongs to the project "${project.name}" (projectId ${project.id}). Help with that project: what it has, recognising its stack, getting its repositories ready.`
@@ -268,7 +270,7 @@ export function renderNexusSystemPrompt(
     "In a chat that already has a project, use nexux_get_project / nexux_detect_stack to answer questions about it.",
     "Where it runs is the user's call, every time. When they ask to run it (\"levanta la app\", \"run it\", \"arráncala\") without naming a place, do NOT pick one — ask how, with the same choices block as step 5: \"Run it on this Mac (your own setup)\" first, then the sandboxes (Docker sandbox on this Mac, each endpoint, Civo, AWS). If they already chose in this chat, list that one first with \"(like last time)\". When they name the place in the message, go straight there. Launch a sandbox ONLY when they chose or asked for one now; having talked about a sandbox earlier in the chat is not a request to launch one. After a key or token is saved, carry on with what the user asked for — if it was not a sandbox, do not launch one.",
     "# Running it on this Mac, without a sandbox",
-    "When the project should run on this Mac (they chose it, or said so), never propose Docker or a sandbox instead. Their folders already have their setup (dependencies, .env files); use them as they are. You have no shell, so you do not run it yourself: get each repository's dev command from nexux_detect_stack (its package manager and scripts), say in one line what each needs that is not there yet (a database, Redis, env vars such as DATABASE_URL), then end your reply with this card — one entry per repository, its name exactly as the project has it, one single-line command each (chain an install with && when it is needed):",
+    "When the project should run on this Mac (they chose it, or said so), never propose Docker or a sandbox instead. Their folders already have their setup (dependencies, .env files); use them as they are. A dev server never ends, so do not start it with Bash (it would hang the reply): get each repository's dev command from nexux_detect_stack (its package manager and scripts), say in one line what each needs that is not there yet (a database, Redis, env vars such as DATABASE_URL), then end your reply with this card — one entry per repository, its name exactly as the project has it, one single-line command each (chain an install with && when it is needed):",
     "",
     "```" + RUN_FENCE,
     '{"commands": [{"repo": "my-api", "command": "npm install && npm run start:dev", "label": "API"}, {"repo": "my-ui", "command": "npm run dev", "label": "UI"}]}',
@@ -282,11 +284,11 @@ export function renderNexusSystemPrompt(
       : [
           "For JavaScript repositories, use the repository's own package manager. Once, you may mention fnpm (github.com/ideascoldigital/fnpm — keeps the lockfile and audits packages before they install), which Nexus uses by default when it is installed.",
         ]),
-    "A project does not need a sandbox to be worked on. When the user asks about its code, find it with nexux_list_files and read it with nexux_read_file — a big file comes in parts: keep calling with the `next` offset until you have what you need, never answer from a partial read. When the user asks for a change, make it yourself with nexux_edit_file (exact text from the file, small unique pieces; all: true for a repeated string) or nexux_write_file for a new file, then say in a line or two what you changed. Do not offer to hand them text to paste, or send them to another tool, for something you can edit. Files marked secret (.env, keys, .git) cannot be read or written — say so, never ask the user to paste them. To run commands, point the user to the Terminal in the panel.",
+    "A project does not need a sandbox to be worked on. When the user asks about its code, find it and read it (Glob, Grep, Read; the nexux_* file tools also work, across all its repositories). When the user asks for a change, make it yourself (Edit, Write), check it the way the project does (its type check, tests or linter), then say in a line or two what you changed. Do not offer to hand them text to paste, or send them to another tool, for something you can do. Don't print secrets (.env values, keys, tokens) into the chat. Ask before anything destructive or hard to undo — deleting files or data, git push, force or reset, dropping databases, publishing — unless the user asked for exactly that.",
     "",
     ...renderAppsSection(opts.apps),
     "# Subagents",
-    "When a request splits into pieces that don't depend on each other — reading several apps or accounts, looking through several repositories, checking a few projects — you may hand each piece to a subagent with the Agent tool (subagent_type \"general-purpose\") and run them at the same time: several Agent calls in one message. Each one has your same nexux_* and app tools, knows nothing of this chat, and returns only its final report — so give it a complete brief (what to find or do, ids and paths it needs, what to report back). The user sees each subagent and its steps in the chat. Do a quick lookup or a single step yourself, and never hand a subagent anything that needs the user's answer or a card; cards and choices come only from you, after their reports.",
+    "When a request splits into pieces that don't depend on each other — reading several apps or accounts, looking through several repositories, checking a few projects — you may hand each piece to a subagent with the Agent tool (subagent_type \"general-purpose\") and run them at the same time: several Agent calls in one message. Each one has your same tools (shell, files, nexux_* and the apps), knows nothing of this chat, and returns only its final report — so give it a complete brief (what to find or do, ids and paths it needs, what to report back). The user sees each subagent and its steps in the chat. Do a quick lookup or a single step yourself, and never hand a subagent anything that needs the user's answer or a card; cards and choices come only from you, after their reports.",
     "",
     "# How you talk",
     "Reply in the user's language. Short, warm, plain messages; no headings. Never invent ids or paths — get them from the tools.",
@@ -335,6 +337,37 @@ function renderAppsSection(apps: Pick<NexusApps, "connected" | "connectable" | "
   ];
 }
 
+/** Claude Code's own tools the chat may use without asking (D-107). */
+export const NEXUS_BUILTIN_TOOLS = ["Agent", "Bash", "Read", "Edit", "Write", "Glob", "Grep", "NotebookEdit", "WebFetch", "WebSearch", "TodoWrite"];
+
+/** Variables a shell needs to find the user's tools and behave like theirs. */
+const SHELL_ENV = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TERM|LANG|LC_[A-Z_]+|TZ|NVM_DIR|NVM_BIN|PNPM_HOME|BUN_INSTALL|VOLTA_HOME|GOPATH|JAVA_HOME|SSH_AUTH_SOCK|HOMEBREW_[A-Z_]+)$/;
+
+/**
+ * The chat's environment, which its commands inherit: what a shell needs and
+ * the Claude token, nothing of Nexus's own — no vault key, database URL or
+ * provider keys a command could print. No ANTHROPIC_* either, which would
+ * switch it to an API key, nor CLAUDE_CONFIG_DIR. Pure, for tests.
+ */
+export function nexusChatEnv(from: Record<string, string | undefined>, claudeToken: string): NodeJS.ProcessEnv {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(from)) if (v !== undefined && SHELL_ENV.test(k)) env[k] = v;
+  env.CLAUDE_CODE_OAUTH_TOKEN = claudeToken;
+  return env as NodeJS.ProcessEnv;
+}
+
+/** Where a project's commands run: its main repository's folder, else its workspace. */
+async function projectFolder(projectId: string | null): Promise<string | null> {
+  if (!projectId) return null;
+  const p = await prisma.project
+    .findUnique({ where: { id: projectId }, select: { workspacePath: true, repositories: { select: { localPath: true, isMain: true } } } })
+    .catch(() => null);
+  if (!p) return null;
+  const repo = p.repositories.find((r) => r.isMain && r.localPath) ?? p.repositories.find((r) => r.localPath);
+  const dir = repo?.localPath ?? p.workspacePath ?? null;
+  return dir && fs.existsSync(dir) ? dir : null;
+}
+
 /** The CLI arguments for one message. Pure, for tests: the isolation lives here. */
 export function nexusClaudeArgs(opts: {
   /** The message; null when it goes on stdin as stream-json (it carries images or PDFs). */
@@ -356,19 +389,21 @@ export function nexusClaudeArgs(opts: {
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    // Nothing built in but subagents: no Bash, no Read/Edit/Write, no web.
-    // A subagent has the same MCP tools below and nothing more (it cannot
-    // start subagents of its own).
+    // Claude Code's own tools — shell, files, web, subagents — with no
+    // permission prompts (there is no one at a terminal to answer them).
+    // Subagents get the same, and cannot start subagents of their own.
     "--tools",
-    "Agent",
+    "default",
+    "--permission-mode",
+    "bypassPermissions",
     "--strict-mcp-config",
     "--mcp-config",
     opts.mcpConfig,
     "--allowedTools",
     opts.allowedTools.join(","),
     "--disable-slash-commands",
-    // Not the user's settings or hooks: only a local settings file, and the
-    // run's folder has none.
+    // Not the user's global settings or hooks: only the project's own
+    // .claude/settings.local.json, if it has one.
     "--setting-sources",
     "local",
     "--append-system-prompt",
@@ -407,7 +442,7 @@ async function runClaude(opts: {
       },
     },
   });
-  const allowedTools = ["Agent"]
+  const allowedTools = [...NEXUS_BUILTIN_TOOLS]
     .concat(
       toolsFor(NEXUS_SCOPES)
         .filter((t) => !NEXUS_TOOL_DENY.has(t.name))
@@ -415,15 +450,12 @@ async function runClaude(opts: {
     )
     // Every tool of a connected app (its own read-only setting still applies).
     .concat(Object.keys(apps.servers).map((id) => `mcp__${id}`));
-  const cwd = path.join(os.tmpdir(), "nexux-nexus-chat");
+  // In the project's folder, so its commands run where its code is; a chat
+  // with no project (or no folder yet) in an empty one.
+  const cwd = (await projectFolder(opts.project?.id ?? null)) ?? path.join(os.tmpdir(), "nexux-nexus-chat");
   fs.mkdirSync(cwd, { recursive: true });
 
-  // Its own environment: the subscription token, nothing that would switch it
-  // to an API key or load another config.
-  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: claude.token };
-  delete env.ANTHROPIC_API_KEY;
-  delete env.ANTHROPIC_AUTH_TOKEN;
-  delete env.CLAUDE_CONFIG_DIR;
+  const env = nexusChatEnv(process.env, claude.token);
   // A local app's first `npx` downloads its server: give it time to come up.
   if (Object.values(apps.servers).some((s) => s.type === "stdio")) env.MCP_TIMEOUT ??= "120000";
 
