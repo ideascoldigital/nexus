@@ -5,7 +5,7 @@
  * talks to Gmail with the account's own token.
  */
 
-import { BOT_HOME, BOT_USER, dockerRun } from "./bot";
+import { BOT_DOWNLOADS, BOT_HOME, BOT_USER, dockerRun } from "./bot";
 import { type DockerTarget } from "./docker-endpoint";
 
 export const BOT_GMAIL_MCP_SCRIPT = `${BOT_HOME}/.nexux-gmail-mcp.js`;
@@ -21,6 +21,9 @@ export function botGmailMcpServer(opts: { nexusUrl: string; botId: string; token
 
 export function renderGmailMcpScript(): string {
   return `// Nexus Gmail MCP server (spec 34). Holds no Google token.
+const fs = require("fs");
+const path = require("path");
+const DOWNLOADS = ${JSON.stringify(BOT_DOWNLOADS)};
 const base = (process.env.NEXUS_URL || "").replace(/\\/$/, "") + "/api/bots/" + process.env.NEXUX_BOT_ID + "/gmail";
 const headers = { "content-type": "application/json", "x-nexux-vault-token": process.env.NEXUX_VAULT_TOKEN || "" };
 const account = { type: "string", description: "Which connected address to use. Leave it out when you have only one." };
@@ -50,6 +53,11 @@ const tools = [
     inputSchema: { type: "object", properties: { account, threadId: { type: "string" }, messageId: { type: "string" } }, additionalProperties: false },
   },
   {
+    name: "gmail_attachment",
+    description: "Save an email's attachment (a PDF invoice, an image, a spreadsheet…) onto this computer, up to 25 MB, and return where — then open it. messageId is the email's id from gmail_search or gmail_read (each message in a thread has its own); filename is one of the attachments gmail_read lists, and can be left out when there is only one.",
+    inputSchema: { type: "object", properties: { account, messageId: { type: "string" }, filename: { type: "string" }, path: { type: "string", description: "Where to save it: a folder or a full file path. Default " + DOWNLOADS } }, required: ["messageId"], additionalProperties: false },
+  },
+  {
     name: "gmail_draft",
     description: "Save an email as a draft in the user's Gmail. With threadId it is a reply in that conversation.",
     inputSchema: { type: "object", properties: mail, required: ["to"], additionalProperties: false },
@@ -60,7 +68,22 @@ const tools = [
     inputSchema: { type: "object", properties: mail, required: ["to"], additionalProperties: false },
   },
 ];
+function saveAttachment(f, where) {
+  const name = String(f.name || "attachment").replace(/[\\\\/\\u0000-\\u001f]+/g, "-").replace(/^\\.+/, "") || "attachment";
+  let target = where ? path.resolve(where) : DOWNLOADS;
+  if (!where || (fs.existsSync(target) && fs.statSync(target).isDirectory()) || /[\\/]$/.test(where)) target = path.join(target, name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, Buffer.from(f.base64, "base64"));
+  return { saved: target, size: f.size, mimeType: f.mimeType };
+}
 async function call(name, args) {
+  if (name === "gmail_attachment") {
+    const { path: where, ...rest } = args || {};
+    const res = await fetch(base, { method: "POST", headers, body: JSON.stringify({ ...rest, tool: "attachment" }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { isError: true, content: [{ type: "text", text: body.error || ("gmail: HTTP " + res.status) }] };
+    return { content: [{ type: "text", text: JSON.stringify(saveAttachment(body, where), null, 2) }] };
+  }
   const res = name === "gmail_accounts"
     ? await fetch(base, { headers })
     : await fetch(base, { method: "POST", headers, body: JSON.stringify({ ...(args || {}), tool: name.replace(/^gmail_/, "") }) });

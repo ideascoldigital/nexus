@@ -8,6 +8,7 @@ import {
   botMayUseAccount,
   buildRawMessage,
   encodeHeader,
+  findAttachment,
   GOOGLE_SCOPES,
   googleAuthUrl,
   grantedApps,
@@ -145,6 +146,23 @@ test("reading: text/plain first, HTML as text otherwise, attachments listed", ()
   const htmlOnly: GmailMessage = { id: "m2", threadId: "t2", payload: { mimeType: "text/html", body: { data: b64("<style>x{}</style><p>Hola&nbsp;Ana</p><br>Chao") } } };
   assert.equal(messageText(htmlOnly), "Hola Ana\n\nChao");
   assert.equal(htmlToText("<b>a</b> &amp; b"), "a & b");
+});
+
+test("an attachment is found by its file name, or alone", () => {
+  const part = (filename: string, extra: Record<string, unknown> = {}) => ({ mimeType: "application/pdf", filename, body: { size: 10, attachmentId: `id-${filename}`, ...extra } });
+  const msg = (...parts: ReturnType<typeof part>[]): GmailMessage => ({
+    id: "m",
+    threadId: "t",
+    payload: { mimeType: "multipart/mixed", parts: [{ mimeType: "text/plain", body: { data: b64("hola") } }, ...parts] },
+  });
+  assert.equal(findAttachment(msg(), "x.pdf"), "This email has no attachments.");
+  const one = findAttachment(msg(part("Factura.pdf")));
+  assert.equal(typeof one !== "string" && one.attachmentId, "id-Factura.pdf");
+  const two = msg(part("Factura.pdf"), part("logo.png", { data: "aGk" }));
+  assert.match(findAttachment(two) as string, /Say which.*Factura\.pdf, logo\.png/);
+  assert.equal((findAttachment(two, "factura.PDF") as { filename: string }).filename, "Factura.pdf");
+  assert.equal((findAttachment(two, "logo.png") as { data?: string }).data, "aGk");
+  assert.match(findAttachment(two, "otro.pdf") as string, /No attachment named "otro\.pdf"/);
 });
 
 test("bot access: none listed means every bot", () => {

@@ -22,6 +22,10 @@ test("the Gmail MCP server relays each tool to Nexus with the run's token, holdi
         res.statusCode = 403;
         return res.end(JSON.stringify({ error: "You can't use that account." }));
       }
+      if (body.tool === "attachment") {
+        if (body.path !== undefined) throw new Error("the save path must stay on the bot's computer");
+        return res.end(JSON.stringify({ name: "../factura 1.pdf", mimeType: "application/pdf", base64: Buffer.from("%PDF-1.4").toString("base64"), size: 8 }));
+      }
       if (body.tool === "send") return res.end(JSON.stringify({ messageId: "m9", threadId: "t9", message: "Sent from me@x.com." }));
       res.end(JSON.stringify({ estimate: 1, messages: [{ id: "m1", subject: "Hola" }] }));
     });
@@ -60,7 +64,7 @@ test("the Gmail MCP server relays each tool to Nexus with the run's token, holdi
   send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
   assert.deepEqual(
     (await waitFor(2)).result.tools.map((t: { name: string }) => t.name),
-    ["gmail_accounts", "gmail_search", "gmail_read", "gmail_draft", "gmail_send"],
+    ["gmail_accounts", "gmail_search", "gmail_read", "gmail_attachment", "gmail_draft", "gmail_send"],
   );
   send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "gmail_accounts", arguments: {} } });
   assert.match((await waitFor(3)).result.content[0].text, /me@x\.com/);
@@ -73,11 +77,17 @@ test("the Gmail MCP server relays each tool to Nexus with the run's token, holdi
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /can't use/);
 
+  const out = path.join(dir, "out") + "/";
+  send({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "gmail_attachment", arguments: { messageId: "m1", filename: "factura 1.pdf", path: out } } });
+  const saved = JSON.parse((await waitFor(7)).result.content[0].text);
+  assert.equal(saved.saved, path.join(dir, "out", "-factura 1.pdf"));
+  assert.equal(fs.readFileSync(saved.saved, "utf8"), "%PDF-1.4");
+
   child.kill();
   server.close();
   fs.rmSync(dir, { recursive: true, force: true });
   assert.ok(seen.every((s) => s.token === "tok" && s.url === "/api/bots/bot1/gmail"));
-  assert.deepEqual(seen.map((s) => s.body?.tool ?? s.method), ["GET", "search", "send", "send"]);
+  assert.deepEqual(seen.map((s) => s.body?.tool ?? s.method), ["GET", "search", "send", "send", "attachment"]);
 });
 
 test("the MCP entry carries no Google token, only where to ask and the run's token", () => {
