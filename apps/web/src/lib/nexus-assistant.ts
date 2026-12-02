@@ -5,10 +5,11 @@
 // exception) in the project's folder, with Claude Code's own tools (shell,
 // files, web, subagents — D-107), Nexus's MCP tools and the MCP servers of the
 // apps connected for that chat (lib/nexus-apps: a local one runs here with a
-// clean environment). Not the user's settings, hooks or MCP servers:
-// `--strict-mcp-config`, `--setting-sources local`. Its environment is a
-// clean one (nexusChatEnv), so Nexus's own secrets — the vault key, the
-// database — are not there for a command to print. Credentials saved in
+// clean environment). It loads the Claude Code configuration chosen in
+// Settings (lib/claude-profiles: settings, hooks, MCP servers, skills, agents,
+// plugins — D-108) and the project's own, like a `claude` session there. Its
+// environment is a clean one (nexusChatEnv), so Nexus's own secrets — the
+// vault key, the database — are not there for a command to print. Credentials saved in
 // Nexus still never reach the model; the tools name them and Nexus (or the
 // app's server) applies them.
 
@@ -38,6 +39,7 @@ import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
+import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 
 export const NEXUS_KIND = "nexus";
 /** The row every Nexus chat's runs hang off — it has no container. */
@@ -396,16 +398,16 @@ export function nexusClaudeArgs(opts: {
     "default",
     "--permission-mode",
     "bypassPermissions",
-    "--strict-mcp-config",
     "--mcp-config",
     opts.mcpConfig,
     "--allowedTools",
     opts.allowedTools.join(","),
-    "--disable-slash-commands",
-    // Not the user's global settings or hooks: only the project's own
-    // .claude/settings.local.json, if it has one.
+    // Like a `claude` session in the project's folder: the chosen Claude Code
+    // configuration (settings, hooks, MCP servers, skills, agents, plugins —
+    // CLAUDE_CONFIG_DIR, lib/claude-profiles), then the project's own. Nexus's
+    // MCP server and the chat's apps join its MCP servers.
     "--setting-sources",
-    "local",
+    "user,project,local",
     "--append-system-prompt",
     opts.systemPrompt,
     ...(opts.model ? ["--model", opts.model] : []),
@@ -456,6 +458,7 @@ async function runClaude(opts: {
   fs.mkdirSync(cwd, { recursive: true });
 
   const env = nexusChatEnv(process.env, claude.token);
+  env.CLAUDE_CONFIG_DIR = await nexusClaudeConfigDir();
   // A local app's first `npx` downloads its server: give it time to come up.
   if (Object.values(apps.servers).some((s) => s.type === "stdio")) env.MCP_TIMEOUT ??= "120000";
 

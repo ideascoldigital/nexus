@@ -37,6 +37,7 @@ import { DockerEndpointsSection } from "@/components/settings/docker-endpoints";
 import { NexusHostsSection } from "@/components/settings/nexus-hosts";
 import { SandboxNamingSection } from "@/components/settings/sandbox-naming";
 import { TerminalShellSection } from "@/components/settings/terminal-shell";
+import { ClaudeProfileSection } from "@/components/settings/claude-profile";
 import { ConnectApps } from "@/components/connectors/connect-apps";
 import { ChannelsAndAccounts } from "@/components/settings/channels-accounts";
 import { ProviderCatalog } from "@/components/settings/provider-catalog";
@@ -607,6 +608,7 @@ export function SettingsPanel({
               {activeTab === "terminal" && (
                 <div className="nexux-flat space-y-6">
                   <TerminalShellSection />
+                  <ClaudeProfileSection />
                 </div>
               )}
 

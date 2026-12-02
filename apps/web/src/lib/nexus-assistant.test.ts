@@ -15,7 +15,7 @@ import {
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
-test("the Nexus chat runs with Claude Code's tools and Nexus's, not the user's config", () => {
+test("the Nexus chat runs like a claude session: its tools, the user's config, plus Nexus's", () => {
   const args = nexusClaudeArgs({
     prompt: "hola",
     systemPrompt: "SYS",
@@ -25,10 +25,10 @@ test("the Nexus chat runs with Claude Code's tools and Nexus's, not the user's c
   assert.equal(flag(args, "-p"), "hola");
   assert.equal(flag(args, "--tools"), "default"); // Claude Code's own tools: shell, files, web, subagents (D-107)
   assert.equal(flag(args, "--permission-mode"), "bypassPermissions"); // no one at a terminal to answer prompts
-  assert.ok(args.includes("--strict-mcp-config")); // not the user's MCP servers
+  assert.ok(!args.includes("--strict-mcp-config")); // the user's MCP servers too, like a claude session
   assert.equal(flag(args, "--allowedTools"), "mcp__nexus__nexux_create_project,mcp__nexus__nexux_scan_directory");
-  assert.equal(flag(args, "--setting-sources"), "local"); // not the user's settings or hooks
-  assert.ok(args.includes("--disable-slash-commands"));
+  assert.equal(flag(args, "--setting-sources"), "user,project,local"); // the chosen config, then the project's (D-108)
+  assert.ok(!args.includes("--disable-slash-commands")); // skills and commands work
   assert.ok(!args.includes("--resume"));
   const resumed = nexusClaudeArgs({ prompt: "x", systemPrompt: "", mcpConfig: "{}", allowedTools: [], resume: "s1", model: "opus" });
   assert.equal(flag(resumed, "--resume"), "s1");
