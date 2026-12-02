@@ -391,3 +391,12 @@ test("sidecar start.js takes its version from the bundle, not from an inherited 
   assert.ok(sidecarScript.includes("process.env.NEXUX_VERSION = info.version"), "build-info no longer overrides NEXUX_VERSION");
   assert.ok(!sidecarScript.includes("NEXUX_VERSION ||="), "an inherited NEXUX_VERSION would win again");
 });
+
+test("node-pty's spawn-helper keeps its exec bit, or every terminal dies with posix_spawnp failed", () => {
+  const sidecarScript = read("apps/native/scripts/build-sidecar.ts");
+  assert.ok(/^\s*restoreExecBits\(nm\);$/m.test(sidecarScript), "pruneNodeModules must restore the exec bits");
+  assert.ok(sidecarScript.includes("node-pty/prebuilds/darwin-arm64/spawn-helper"));
+  // start.js heals an install that shipped without it.
+  assert.ok(/"prebuilds", arch, "spawn-helper"/.test(sidecarScript));
+});
+

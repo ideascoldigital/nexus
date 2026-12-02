@@ -151,6 +151,23 @@ function pruneNodeModules() {
 
   pruneMuslVariants(nm);
   prunePrismaCompilers(nm);
+  restoreExecBits(nm);
+}
+
+// `pnpm deploy --legacy` copies files without their mode, so node-pty's
+// spawn-helper lands as rw-r--r--. node-pty execs it for every terminal, and
+// without +x each one dies with "posix_spawnp failed" — the Terminal opens and
+// takes no input. Put the bit back; start.js does it again at runtime for
+// installs that shipped without it.
+const EXEC_HELPERS = ["node-pty/prebuilds/darwin-arm64/spawn-helper", "node-pty/prebuilds/darwin-x64/spawn-helper", "node-pty/build/Release/spawn-helper"];
+
+function restoreExecBits(nm: string) {
+  for (const rel of EXEC_HELPERS) {
+    const f = join(nm, rel);
+    if (!existsSync(f)) continue;
+    chmodSync(f, statSync(f).mode | 0o755);
+    log(`chmod +x node_modules/${rel}`);
+  }
 }
 
 // No Nexus target runs musl (glibc CI runners, a Debian-based image, macOS,
@@ -286,6 +303,17 @@ try {
   // Only CI's tag builds update themselves — see lib/auto-update.ts.
   if (info.release) process.env.NEXUX_RELEASE_BUILD = "1";
 } catch {}
+
+// node-pty execs spawn-helper for every terminal; an install that shipped it
+// without +x (pnpm deploy drops modes) gets "posix_spawnp failed" on each one.
+for (const arch of ["darwin-arm64", "darwin-x64"]) {
+  try {
+    const f = path.join(__dirname, "node_modules", "node-pty", "prebuilds", arch, "spawn-helper");
+    const fs = require("fs");
+    const mode = fs.statSync(f).mode;
+    if ((mode & 0o111) !== 0o111) fs.chmodSync(f, mode | 0o755);
+  } catch {}
+}
 
 // Both set before requiring next: NODE_ENV picks the production app-page
 // runtime, __NEXT_PRIVATE_STANDALONE_CONFIG short-circuits config loading.

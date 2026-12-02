@@ -305,14 +305,25 @@ export function startTerminalServer(
     shellSpec.kind === "wsl" ? cwd : spawnCwd,
   );
 
-  const term = sshTarget
-    ? pty.spawn("ssh", sshArgs, spawnOpts)
-    : dockerContainer
-      ? pty.spawn("docker", dockerArgs, spawnOpts)
-      : pty.spawn(plan.file, plan.args, {
-          ...spawnOpts,
-          cwd: plan.cwd ?? shellConfig.home,
-        });
+  // A failed spawn throws (node-pty's "posix_spawnp failed"): say so in the
+  // pane and close it, instead of an unhandled rejection and a dead prompt.
+  let term: pty.IPty;
+  try {
+    term = sshTarget
+      ? pty.spawn("ssh", sshArgs, spawnOpts)
+      : dockerContainer
+        ? pty.spawn("docker", dockerArgs, spawnOpts)
+        : pty.spawn(plan.file, plan.args, {
+            ...spawnOpts,
+            cwd: plan.cwd ?? shellConfig.home,
+          });
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    console.error(`[terminal] could not start ${sshTarget ? "ssh" : dockerContainer ? "docker" : plan.file}: ${why}`);
+    ws.send(`\x1b[31m[could not start the terminal: ${why}. Restart Nexus; if it keeps happening, reinstall the latest version.]\x1b[0m\r\n`);
+    ws.close();
+    return;
+  }
 
   // A remote session shows nothing until ssh has a shell, so an unreachable box
   // is an empty pane for as long as the connect takes. Name the target up front
