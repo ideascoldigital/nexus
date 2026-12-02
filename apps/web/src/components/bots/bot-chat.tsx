@@ -886,7 +886,9 @@ function Bubble({
     <div
       ref={body}
       className={cn(
-        "w-fit max-w-[560px] rounded-2xl bg-card px-3.5 py-2.5 text-[13.5px] leading-relaxed",
+        // A long unbroken string (an id, a URL, a raw error) wraps inside the
+        // bubble instead of running out of it.
+        "w-fit min-w-0 max-w-[min(560px,100%)] rounded-2xl bg-card px-3.5 py-2.5 text-[13.5px] leading-relaxed [overflow-wrap:anywhere]",
         copyable && "group/bubble relative",
         className,
       )}
