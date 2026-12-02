@@ -16,11 +16,10 @@ export async function loadProjectSkills(projectId: string): Promise<ProjectSkill
   const out: ProjectSkillText[] = [];
   for (const { skill } of rows) {
     let body = skill.body?.trim() ?? "";
-    if (!body && skill.path) {
-      const file = skill.path.endsWith(".md") ? skill.path : `${skill.path}/SKILL.md`;
-      body = stripFrontmatter(await fs.readFile(file, "utf8").catch(() => ""));
-    }
-    out.push({ name: skill.name, description: skill.description, body });
+    const file = skill.path ? (skill.path.endsWith(".md") ? skill.path : `${skill.path}/SKILL.md`) : null;
+    const onDisk = file ? await fs.access(file).then(() => true, () => false) : false;
+    if (!body && file && onDisk) body = stripFrontmatter(await fs.readFile(file, "utf8").catch(() => ""));
+    out.push({ name: skill.name, description: skill.description, body, file: onDisk ? file : null });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
