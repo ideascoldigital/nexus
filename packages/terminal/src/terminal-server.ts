@@ -5,7 +5,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import * as pty from "node-pty";
 import { getConfig } from "@nexux/config";
 import { defaultShellId, parseShellId, spawnPlan } from "./shells";
-import { DETACHED_TTL_MS, isSessionId, Scrollback, sessionHello } from "./sessions";
+import { DETACHED_TTL_MS, isSessionId, Scrollback, sessionHello, terminalRegistry } from "./sessions";
 
 export interface TerminalServerHandle {
   /** The port actually bound; meaningful once `ready` has resolved. */
@@ -339,12 +339,24 @@ export function startTerminalServer(
     return;
   }
 
+  const infoId = sessionId ?? `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const session = createSession(term, {
     id: sessionId,
     sshTarget,
     onEnd: () => {
       if (sessionId) sessions.delete(sessionId);
+      terminalRegistry().delete(infoId);
     },
+  });
+  const startedAt = new Date().toISOString();
+  terminalRegistry().set(infoId, {
+    id: infoId,
+    cwd,
+    startedAt,
+    get attached() {
+      return session.info.attached;
+    },
+    output: session.info.output,
   });
   if (sessionId) sessions.set(sessionId, session);
   session.attach(ws, cols, rows, true, () => {
@@ -395,6 +407,8 @@ export function startTerminalServer(
 type Session = {
   /** Shows this shell on `ws`, taking it over from the socket that had it. */
   attach: (ws: WebSocket, cols: number, rows: number, fresh: boolean, greet?: () => void) => void;
+  /** For the registry the chat reads: whether it is on screen, and its recent output. */
+  info: { readonly attached: boolean; output: () => string };
 };
 
 /**
@@ -451,7 +465,7 @@ function createSession(
   };
 
   term.onData((data) => {
-    if (opts.id) scrollback.push(data);
+    scrollback.push(data);
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(data);
     if (backpressureAction(ws.bufferedAmount, paused) === "pause") {
@@ -490,6 +504,12 @@ function createSession(
   };
 
   return {
+    info: {
+      get attached() {
+        return ws !== null && ws.readyState === WebSocket.OPEN;
+      },
+      output: () => scrollback.text(),
+    },
     attach(next, cols, rows, fresh, greet) {
       if (ended) {
         next.close();

@@ -25,3 +25,10 @@ test("the hello frame says whether the shell is new", () => {
   assert.deepEqual(parseSessionHello(sessionHello(false)), { fresh: false });
   assert.equal(parseSessionHello("$ ls\r\n"), null);
 });
+
+test("terminal output reads as text: no colors, no redraws", async () => {
+  const { plainOutput, lastLines } = await import("./sessions");
+  const raw = "\x1b]0;title\x07\x1b[32m✓ compiled\x1b[0m\r\nDownloading 10%\rDownloading 100%\r\nerror TS2304: x\r\n";
+  assert.equal(plainOutput(raw), "✓ compiled\nDownloading 100%\nerror TS2304: x\n");
+  assert.equal(lastLines("a\nb\nc\n\n", 2), "b\nc");
+});

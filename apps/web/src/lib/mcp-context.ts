@@ -38,6 +38,7 @@ import { cloneRepository } from "@/lib/repo-clone";
 import { detectAndCache } from "@/lib/stack/detect-cache";
 import { getConfig } from "@nexux/config";
 import { expandHome } from "@nexux/storage";
+import { projectProcesses, projectTerminals } from "@/lib/project-activity";
 import path from "node:path";
 
 const GIT_PROVIDERS = ["github", "gitlab", "bitbucket"];
@@ -264,6 +265,24 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
 
   return {
     getProject: projectDetail,
+    async localProcesses(projectId: string, processId?: string, tailLines = 200) {
+      await assertProject(projectId);
+      return projectProcesses(projectId, { processId, tailLines });
+    },
+    async terminals(projectId: string, terminalId?: string, tailLines = 200) {
+      const p = await prisma.project.findFirst({
+        where: { id: projectId, workspaceId },
+        select: {
+          workspacePath: true,
+          repositories: { select: { localPath: true } },
+          sandboxes: { select: { instanceId: true, publicIp: true } },
+        },
+      });
+      if (!p) throw new Error("Project not found");
+      const folders = [p.workspacePath, ...p.repositories.map((r) => r.localPath)].filter((f): f is string => !!f).map(expandHome);
+      const targets = p.sandboxes.flatMap((s) => [s.instanceId, s.publicIp]).filter((t): t is string => !!t);
+      return projectTerminals(folders, targets, { terminalId, tailLines });
+    },
 
     async listProjectFiles(projectId: string, repository: string, dir: string) {
       return listProjectDir(await repoRoot(projectId, repository), dir);

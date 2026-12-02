@@ -234,6 +234,10 @@ export type NexuxContext = {
   /** Google Sheets, as the caller (the Nexus chat) may use it (spec 42). Validated on Nexus's side. */
   sheets(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
   getActivity(): Promise<ActivitySummary>;
+  /** The processes the project's Run card started on this Mac, each with its output (the tail of its log). */
+  localProcesses(projectId: string, processId?: string, tailLines?: number): Promise<unknown>;
+  /** The terminals open on the project's folders or sandboxes, each with what it printed. */
+  terminals(projectId: string, terminalId?: string, tailLines?: number): Promise<unknown>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;
   sandboxOptions(projectId: string): Promise<SandboxOptions>;

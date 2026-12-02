@@ -425,3 +425,24 @@ test("a newer view takes the shell over from an older one", async () => {
   b.ws.send(JSON.stringify({ type: "kill" }));
   await closed(b.ws);
 });
+
+test("open terminals are listed for Nexus with their output, and leave the list when they end", async () => {
+  const { terminalRegistry, plainOutput } = await import("./sessions");
+  const t = await connect({ cwd, session: "sess-registry-01" });
+  t.ws.send("echo visible-to-nexus\r");
+  await t.waitFor(/visible-to-nexus[\s\S]*visible-to-nexus/);
+  const info = terminalRegistry().get("sess-registry-01");
+  assert.ok(info);
+  assert.equal(info.cwd, cwd);
+  assert.equal(info.attached, true);
+  assert.match(plainOutput(info.output()), /visible-to-nexus/);
+  t.ws.close();
+  await closed(t.ws);
+  assert.equal(terminalRegistry().get("sess-registry-01")?.attached, false);
+  const again = await connect({ cwd, session: "sess-registry-01" });
+  await again.waitFor(/"fresh":false/);
+  again.ws.send(JSON.stringify({ type: "kill" }));
+  await closed(again.ws);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(terminalRegistry().has("sess-registry-01"), false);
+});

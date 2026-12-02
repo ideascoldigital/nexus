@@ -276,7 +276,7 @@ export function renderNexusSystemPrompt(
     '{"commands": [{"repo": "my-api", "command": "npm install && npm run start:dev", "label": "API"}, {"repo": "my-ui", "command": "npm run dev", "label": "UI"}]}',
     "```",
     "",
-    "The user taps Run and each command starts in the panel's Terminal, in that repository's folder. If they say it failed, ask them to paste the error from the Terminal.",
+    "The user taps Run and each command starts on this Mac, in that repository's folder, its output in the panel. You can see everything that runs for the project — never ask the user to paste an error or describe what they see: nexux_local_processes lists what the Run card started (running, stopped, or ended on its own) with the end of each one's output; nexux_terminals shows the panel's open terminals and what they printed; nexux_activity and nexux_task_logs cover tasks and sandbox runs. When something did not start or broke, look there first, find the error, fix it (Bash, Edit) and offer to run it again.",
     ...(opts.fnpm
       ? [
           `fnpm is installed on this Mac, and it is the default for JavaScript repositories (those with a package.json): every install and script goes through it — it keeps the repository's own lockfile and audits packages before they install. Write each command as \`[ -d .fnpm ] || fnpm setup <pm>; fnpm install && fnpm run <script>\`, where <pm> is that repository's own package manager (npm, pnpm, yarn, bun — from its lockfile) and <script> its dev script; drop \`fnpm install &&\` when the dependencies are already there. Never plain npm/pnpm/yarn/bun for these. The first run adds a .fnpm folder to the repository (and to its .gitignore) — mention that once.`,
