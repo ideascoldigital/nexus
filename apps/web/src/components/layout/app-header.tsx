@@ -3,12 +3,12 @@
 // Global topbar ("Nexus Prototype" design): compact mark + Nexus → dashboard,
 // `/ context` breadcrumb, health pills, ⌕ search ⌘K and + New Project.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { BotMessageSquare } from "lucide-react";
 
 import { ActivityIndicator } from "@/components/layout/activity-indicator";
-import { CommandPalette } from "@/components/layout/command-palette";
+import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-palette";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { NexusLogoTile } from "@/components/brand/nexus-mark";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -16,17 +16,7 @@ import { MobileNav } from "@/components/layout/mobile-nav";
 export function AppHeader({ title }: { title?: string }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // Global ⌘K / Ctrl+K.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        setPaletteOpen((v) => !v);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  usePaletteShortcut(setPaletteOpen);
 
   const breadcrumb = title && title !== "Dashboard" ? title : null;
 

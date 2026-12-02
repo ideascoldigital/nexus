@@ -332,6 +332,10 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   },
 ];
 
+/** Every section, flat — what ⌘K offers under "Settings". */
+export const SETTINGS_SECTIONS = NAV_GROUPS.flatMap((g) =>
+  g.items.map(({ id, label, icon, description }) => ({ id, label, icon, description, group: g.label })),
+);
 
 type SubPage = { id: string; name: string; tagline: string; icon: typeof Bot; render: () => React.ReactNode };
 
