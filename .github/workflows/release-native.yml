@@ -170,9 +170,10 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Nexus {0}', github.ref_name) || '' }}
           releaseDraft: true
-          # Verbose on Linux only: the AppImage step is the one that fails
-          # opaquely ("failed to run linuxdeploy" with no stderr otherwise).
-          args: ${{ matrix.key == 'linux' && '--verbose' || '' }}
+          # Verbose where a bundler fails opaquely: Linux's AppImage step
+          # ("failed to run linuxdeploy") and the Intel Mac's dmg step
+          # ("failed to run bundle_dmg.sh") print no stderr otherwise.
+          args: ${{ (matrix.key == 'linux' || matrix.label == 'macos-x64') && '--verbose' || '' }}
 
       - name: Upload bundles as artifacts (manual runs)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
