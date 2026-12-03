@@ -50,6 +50,7 @@ import { LiveReply, RunIndicator } from "@/components/bots/run-indicator";
 import { ClaudeSetupCard } from "@/components/bots/claude-setup-card";
 import { isMissingClaudeToken } from "@/lib/claude-setup";
 import { BotSkillsDialog, SlashMenu, useBotSkills } from "@/components/bots/bot-skills";
+import { MentionMenu } from "@/components/bots/bot-mention-menu";
 import { ModelPicker } from "@/components/bots/model-picker";
 import { MailCard } from "@/components/bots/bot-mail-card";
 import { SubagentsCard } from "@/components/bots/subagents-card";
@@ -99,6 +100,7 @@ import { type DockMode } from "@/lib/bot-layout";
 import { isHandback, isIntro } from "@/lib/bot-prompts";
 import { restartedRun } from "@/lib/bot-restart";
 import { composeSkillMessage, slashOptions, slashQuery, splitSkillCommand, type SlashOption } from "@/lib/bot-skills";
+import { insertMention, mentionOptions, mentionQuery } from "@/lib/bot-mentions";
 import { textOn } from "@/lib/bot-shapes";
 import { routineRun, splitReply } from "@/lib/bot-routines";
 
@@ -360,6 +362,30 @@ export function BotChat({
     }
   };
 
+  // "@" lists the teammates (bots and project chats); picking one writes "@Name ".
+  const [caret, setCaret] = useState(0);
+  const [mentionSel, setMentionSel] = useState<{ q: string | null; i: number }>({ q: null, i: 0 });
+  const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
+  const mention = mentionQuery(prompt, caret);
+  const mentionMenu =
+    mention && mentionDismissed !== prompt ? mentionOptions(mention.query, team.filter((b) => b.id !== bot.id)) : [];
+  const mentionKey = mention ? `${mention.start}:${mention.query}` : null;
+  const mentionActive = mentionSel.q === mentionKey ? mentionSel.i : 0;
+  const setMentionActive = (next: number | ((i: number) => number)) =>
+    setMentionSel({ q: mentionKey, i: typeof next === "function" ? next(mentionActive) : next });
+  const pickMention = (b: BotListItem) => {
+    if (!mention) return;
+    const r = insertMention(prompt, mention.start, caret, b.name);
+    setPrompt(r.text);
+    setCaret(r.caret);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(r.caret, r.caret);
+    });
+  };
+
   const addFiles = (list: Iterable<File>) => {
     const err = files.add(list);
     if (err) toast({ title: err, variant: "destructive" });
@@ -605,6 +631,12 @@ export function BotChat({
       <div className="shrink-0 px-6 pb-5" style={insetRight ? { paddingRight: insetRight + 24 } : undefined}>
         {aboveComposer && <div className="mx-auto w-full max-w-[960px]">{aboveComposer}</div>}
         <div className="relative mx-auto w-full max-w-[960px] rounded-2xl border border-border bg-card/70 px-3 pt-3 pb-2 shadow-sm focus-within:border-foreground/25">
+          <MentionMenu
+            options={mentionMenu}
+            active={Math.min(mentionActive, Math.max(mentionMenu.length - 1, 0))}
+            onHover={setMentionActive}
+            onPick={pickMention}
+          />
           <SlashMenu
             options={slashMenu}
             active={Math.min(slashActive, Math.max(slashMenu.length - 1, 0))}
@@ -650,6 +682,7 @@ export function BotChat({
             value={prompt}
             onChange={(e) => {
               setPrompt(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
               // Editing a recalled message makes it the draft.
               setHistoryAt(null);
             }}
@@ -661,7 +694,26 @@ export function BotChat({
               if (!e.clipboardData.getData("text/plain")) e.preventDefault();
               addFiles(pasted);
             }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={(e) => {
+              if (mentionMenu.length > 0) {
+                const n = mentionMenu.length;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionActive((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                  return;
+                }
+                if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                  e.preventDefault();
+                  pickMention(mentionMenu[Math.min(mentionActive, n - 1)]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setMentionDismissed(prompt);
+                  return;
+                }
+              }
               if (slashMenu.length > 0) {
                 const n = slashMenu.length;
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -707,7 +759,7 @@ export function BotChat({
                   ? `${bot.name} is busy. This will run next…`
                   : nexus
                     ? ""
-                    : `Message ${bot.name} — / for skills`
+                    : `Message ${bot.name} — / for skills, @ for teammates`
             }
             className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-1 text-[13.5px] leading-5 outline-none placeholder:text-muted-foreground"
           />
