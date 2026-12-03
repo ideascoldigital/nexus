@@ -100,7 +100,8 @@ jobs:
       matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
     name: "Release native app: ${{ matrix.display }}"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Intel Mac runner is slower: ~45 min to reach the dmg step.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
@@ -126,6 +127,15 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev \
             librsvg2-dev patchelf libssl-dev build-essential curl wget file \
             libxdo-dev libayatana-appindicator3-dev
+
+      # Spotlight indexes the dmg's temporary volume while bundle_dmg.sh is
+      # trying to detach it; on the Intel runner `hdiutil detach` then times
+      # out ("timeout for DiskArbitration expired") and the dmg is lost. Same
+      # failure as local builds (DECISIONS: build-app.ts). Indexing serves
+      # nothing on a throwaway runner.
+      - name: Disable Spotlight indexing (macOS)
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
 
       # Tag is the single source of truth for the version: sync every manifest
       # (package.jsons, tauri.conf.json, Cargo.toml) from it before building,
@@ -170,6 +180,9 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Nexus {0}', github.ref_name) || '' }}
           releaseDraft: true
+          # macOS builds go through scripts/build-app.ts, which finishes the
+          # dmg itself when bundle_dmg.sh gives up unmounting it.
+          tauriScript: ${{ runner.os == 'macOS' && 'pnpm tauri:build' || '' }}
           # Verbose where a bundler fails opaquely: Linux's AppImage step
           # ("failed to run linuxdeploy") and the Intel Mac's dmg step
           # ("failed to run bundle_dmg.sh") print no stderr otherwise.
