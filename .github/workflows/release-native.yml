@@ -4,9 +4,10 @@ name: Release native app
 # release tag (v*) is pushed. Tag builds attach the bundles to a draft GitHub
 # release; manual builds upload them as workflow artifacts.
 #
-# One job per target OS (macOS arm64, Linux x86_64, Windows x86_64): the
-# sidecar bundles the build host's own `node` binary (build-sidecar.ts
-# copyNodeBinary), so cross-compilation is not possible.
+# One job per target (macOS arm64, macOS x86_64, Linux x86_64, Windows x86_64):
+# the sidecar bundles the build host's own `node` binary (build-sidecar.ts
+# copyNodeBinary), so cross-compilation is not possible — Intel Macs get their
+# own job on an Intel runner (macos-15-intel).
 
 on:
   workflow_dispatch:
@@ -24,7 +25,7 @@ on:
 # of the same target supersedes.
 #
 # Tags are never cancelled, matching release-image.yml: a release build takes
-# ~30 minutes across three operating systems, and a half-published release —
+# ~30 minutes across four targets, and a half-published release —
 # some bundles attached, others cancelled mid-upload — is worse than a wasted
 # runner. Re-running a tag deliberately queues behind the in-flight one.
 concurrency:
@@ -48,6 +49,9 @@ jobs:
         run: |
           all='[
             {"os":"macos-latest","label":"macos-arm64","display":"macOS arm64",
+             "key":"macos",
+             "artifacts":"apps/native/src-tauri/target/release/bundle/dmg/*.dmg\napps/native/src-tauri/target/release/bundle/macos/*.app.tar.gz"},
+            {"os":"macos-15-intel","label":"macos-x64","display":"macOS x86_64",
              "key":"macos",
              "artifacts":"apps/native/src-tauri/target/release/bundle/dmg/*.dmg\napps/native/src-tauri/target/release/bundle/macos/*.app.tar.gz"},
             {"os":"ubuntu-22.04","label":"linux-x64","display":"Linux x86_64",

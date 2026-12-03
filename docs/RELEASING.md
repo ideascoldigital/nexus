@@ -25,13 +25,14 @@ There are **two moments that matter**, and only the second one ships:
  ─────────────────────                     ────────────────────
  verify: parity tests                      build linux/amd64
  set-version.sh "$TAG"                     push ghcr.io/ideascoldigital/nexus
- build: macOS arm64 │ Linux │ Windows         :0.3.6  :0.3  :latest
- (~30 min, one job per OS)                           │
+ build: macOS arm64 │ macOS x64 │ Linux │ Win :0.3.6  :0.3  :latest
+ (~30 min, one job per target)                       │
          │                                           ▼
          ▼                                  a Nexus host pulls :latest
  ┌ DRAFT release ──────────────┐            → docs/DEPLOYMENT.md
  │ Nexus_0.3.6_aarch64.dmg     │            (ships at tag push, no
- │ Nexus_aarch64.app.tar.gz    │             publish step involved)
+ │ Nexus_0.3.6_x64.dmg (Intel) │             publish step involved)
+ │ Nexus_aarch64.app.tar.gz    │
  │ _amd64.AppImage .deb .rpm   │
  │ _x64-setup.exe  _x64.msi    │
  └─────────────────────────────┘

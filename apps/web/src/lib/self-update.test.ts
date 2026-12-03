@@ -22,6 +22,18 @@ test("pickAsset matches every platform this release ships", () => {
   assert.equal(pickAsset(V013, "linux", "x64"), "Nexux_0.1.3_amd64.AppImage");
 });
 
+test("pickAsset tells the two macOS builds apart", () => {
+  const names = [
+    "Nexus_0.5.12_aarch64.dmg",
+    "Nexus_0.5.12_x64.dmg",
+    "Nexus_aarch64.app.tar.gz",
+    "Nexus_x64.app.tar.gz",
+    "Nexus_0.5.12_x64-setup.exe",
+  ];
+  assert.equal(pickAsset(names, "darwin", "arm64"), "Nexus_0.5.12_aarch64.dmg");
+  assert.equal(pickAsset(names, "darwin", "x64"), "Nexus_0.5.12_x64.dmg");
+});
+
 test("pickAsset returns null rather than guessing", () => {
   assert.equal(pickAsset(V013, "darwin", "x64"), null, "no x64 dmg shipped");
   assert.equal(pickAsset(V013, "linux", "arm64"), null, "no arm64 AppImage");
