@@ -12,6 +12,7 @@ import {
   timeoutMessage,
   renderNexusIntro,
   renderNexusSystemPrompt,
+  renderNexusTeam,
 } from "./nexus-assistant";
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
@@ -158,4 +159,17 @@ test("the message ends at Claude's result line, not at a line that only mentions
   assert.equal(isResultLine('{"type":"assistant","message":{"content":[{"type":"text","text":"\\"result\\""}]}}'), false);
   assert.equal(isResultLine('{"type":"result"'), false);
   assert.equal(isResultLine(""), false);
+});
+
+test("renderNexusTeam lists teammates and how to message them", () => {
+  assert.equal(renderNexusTeam([]), "");
+  const t = renderNexusTeam([
+    { name: "GitOps", role: "Project", kind: "nexus", project: { name: "gitops" } },
+    { name: "Ads", role: "Runs the ad campaigns", kind: "bot", project: null },
+  ]);
+  assert.match(t, /```handoff/);
+  assert.match(t, /- GitOps — chat for the project "gitops"/);
+  assert.match(t, /- Ads — Runs the ad campaigns/);
+  assert.match(t, /@Name/);
+  assert.match(t, /Never say you cannot reach another bot/);
 });

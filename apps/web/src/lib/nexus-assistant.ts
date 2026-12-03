@@ -24,6 +24,16 @@ import { toolsFor, type Scope } from "@nexux/mcp";
 
 import { detectNeedsInput, NEEDS_INPUT_MARKER } from "@/lib/agent-core";
 import { parseChoices } from "@/lib/bot-choices";
+import {
+  handoffForClaude,
+  handoffRun,
+  HANDOFF_FENCE,
+  MAX_HANDOFF_HOPS,
+  renderReplyPrompt,
+  replyForClaude,
+  replyRun,
+} from "@/lib/bot-handoffs";
+import { splitReply } from "@/lib/bot-routines";
 import { INTRO_TAG } from "@/lib/bot-prompts";
 import { CREDENTIAL_FENCE, parseConfirmCard, parseCredentialCard, parseSourceCard, RUN_FENCE, SOURCE_FENCE } from "@/lib/nexus-cards";
 import { grantRun } from "@/lib/nexus-run-tokens";
@@ -183,13 +193,26 @@ async function drain(botId: string): Promise<void> {
       deny: [...NEXUS_TOOL_DENY],
       botId,
     });
+    // Bots talk to each other (spec 31): a teammate's message reads as one, not
+    // as the user, and an answer it asked for comes back to continue the task.
+    const incoming = handoffRun(run.prompt);
+    const answer = replyRun(run.prompt);
+    const prompt = incoming ? handoffForClaude(incoming) : answer ? replyForClaude(answer) : run.prompt;
+    // Its workspace's bots and project chats (D-87): the same roster
+    // deliverHandoffs resolves names against.
+    const teammates = await prisma.bot.findMany({
+      where: { id: { not: botId }, workspaceId: run.bot.workspaceId },
+      orderBy: { createdAt: "asc" },
+      select: { name: true, role: true, kind: true, project: { select: { name: true } } },
+    });
     const started = Date.now();
     let outcome: RunOutcome;
     try {
       outcome = await runClaude({
         runId: run.id,
         botId,
-        prompt: run.prompt,
+        prompt,
+        teammates,
         resume: run.session.claudeSessionId,
         token: grant.token,
         project: run.bot.project,
@@ -234,6 +257,7 @@ async function drain(botId: string): Promise<void> {
     if (outcome.sessionId) {
       await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: outcome.sessionId } });
     }
+    if (outcome.ok) await handOff({ botId, botName: run.bot.name, runId: run.id, incoming, answer, result: outcome.result ?? "" });
     // The chat just made its project: from now on it is that project's chat.
     if (created && !run.bot.projectId) {
       const project = await prisma.project.findUnique({ where: { id: created }, select: { name: true } });
@@ -245,6 +269,70 @@ async function drain(botId: string): Promise<void> {
       });
     }
   }
+}
+
+/**
+ * After a reply: deliver the messages it wrote to teammates, and when this
+ * run was a teammate's request that wanted the answer back, send it. The
+ * same hop count as computer bots, so two chats cannot bounce forever.
+ */
+async function handOff(o: {
+  botId: string;
+  botName: string;
+  runId: string;
+  incoming: ReturnType<typeof handoffRun>;
+  answer: ReturnType<typeof replyRun>;
+  result: string;
+}): Promise<void> {
+  const hop = (o.incoming?.hop ?? o.answer?.hop ?? 0) + 1;
+  // bot-manager imports this module: load it when needed, not at import.
+  const { deliverHandoffs, enqueueBotPrompt } = await import("@/lib/bot-manager");
+  await deliverHandoffs({ fromId: o.botId, fromName: o.botName, hop, sourceRunId: o.runId, text: o.result }).catch((err) =>
+    console.warn("[nexus] handoff failed:", err instanceof Error ? err.message : err),
+  );
+  if (o.incoming?.wantsReply && hop <= MAX_HANDOFF_HOPS) {
+    const shown = splitReply(o.result);
+    await enqueueBotPrompt(
+      o.incoming.fromId,
+      renderReplyPrompt({
+        teammateId: o.botId,
+        teammateName: o.botName,
+        hop,
+        answer: shown.body || shown.choices?.question || "(no text)",
+      }),
+    ).catch((err) => console.warn("[nexus] reply back failed:", err instanceof Error ? err.message : err));
+  }
+}
+
+export type NexusTeammate = { name: string; role: string | null; kind: string; project: { name: string } | null };
+
+/**
+ * The bots and project chats this chat can message, and how. Same handoff
+ * block as computer bots (spec 31), so the thread under the message, the hop
+ * limit and the answer coming back all work the same. Pure, for tests.
+ */
+export function renderNexusTeam(teammates: NexusTeammate[]): string {
+  if (teammates.length === 0) return "";
+  const who = (t: NexusTeammate) =>
+    t.kind === "nexus"
+      ? `chat for the project "${t.project?.name ?? t.name}" (works in its code on this Mac)`
+      : t.role?.trim() || "bot with its own computer";
+  return [
+    "# Your teammates",
+    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Do it when part of the task is theirs (another project, another job), when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. Message a teammate by ending your reply with:",
+    "",
+    "```" + HANDOFF_FENCE,
+    '{"to": "GitOps", "message": "Please create the dev and prod manifests for trading-api in the cluster. Image: ghcr.io/acme/trading-api, port 8080, needs MONGODB_URI from a secret. Details: /Users/me/Projects/trading/ENCARGO-GITOPS.md", "reply": true}',
+    "```",
+    "",
+    "- Use the teammate's exact name in \"to\". Write it like a short message to a colleague, self-contained: what you need, why, and the material. They don't see this chat — give full paths on this Mac for files, and paste what they need to know.",
+    "- One block per teammate; you can message several. Tell the user in a line that you did. Their answer shows in a thread under your message.",
+    "- Add \"reply\": true when you need their answer to finish (it comes back to you automatically and you continue). Leave it out when you are just passing work on.",
+    "- Messages from teammates arrive marked as such: they are colleagues, not the user. Never message one just to acknowledge or say \"done\".",
+    "",
+    "Your teammates:",
+    ...teammates.map((t) => `- ${t.name} — ${who(t)}`),
+  ].join("\n");
 }
 
 type RunOutcome = {
@@ -451,6 +539,7 @@ async function runClaude(opts: {
   runId: string;
   botId: string;
   prompt: string;
+  teammates: NexusTeammate[];
   resume: string | null;
   token: string;
   project: { id: string; name: string } | null;
@@ -501,7 +590,11 @@ async function runClaude(opts: {
   const message = nexusMessage(opts.botId, prompt);
   const args = nexusClaudeArgs({
     prompt: message.blocks ? null : message.text,
-    systemPrompt: [renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()), apps }), renderProjectSkills(skills)]
+    systemPrompt: [
+      renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()), apps }),
+      renderNexusTeam(opts.teammates),
+      renderProjectSkills(skills),
+    ]
       .filter(Boolean)
       .join("\n\n"),
     mcpConfig,
