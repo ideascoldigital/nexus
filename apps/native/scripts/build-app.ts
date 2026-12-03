@@ -165,7 +165,10 @@ function finishDmg(): boolean {
 }
 
 function main() {
-  const passthrough = process.argv.slice(2);
+  // tauri-action calls `<tauriScript> build <args>`; `pnpm tauri:build` on its
+  // own passes just the args. Accept both.
+  const argv = process.argv.slice(2);
+  const passthrough = argv[0] === "build" ? argv.slice(1) : argv;
   // Recover a bundle an earlier run abandoned, without paying for a rebuild.
   if (passthrough.includes("--finish-dmg")) {
     process.exit(finishDmg() ? 0 : 1);
