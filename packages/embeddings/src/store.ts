@@ -1,4 +1,25 @@
-import * as lancedb from "@lancedb/lancedb";
+import type * as lancedb from "@lancedb/lancedb";
+
+/**
+ * LanceDB is loaded on first use, not at import: it ships no binary for Intel
+ * Macs (none after 0.22.x), and a top-level import would fail every module
+ * that reaches this file — taking down `next build` on the Intel runner and
+ * any route that merely imports the embeddings package. Loaded lazily, only
+ * the semantic index is missing there, and it says why.
+ */
+let lanceModule: Promise<typeof lancedb> | null = null;
+export function loadLance(): Promise<typeof lancedb> {
+  lanceModule ??= import("@lancedb/lancedb").catch((err: unknown) => {
+    lanceModule = null;
+    if (process.platform === "darwin" && process.arch === "x64") {
+      throw new Error(
+        "The semantic index isn't available on Intel Macs: LanceDB ships no Intel macOS build.",
+      );
+    }
+    throw err;
+  });
+  return lanceModule;
+}
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
@@ -147,7 +168,7 @@ async function openInternal(
   dimensions: number,
   dir: string,
 ): Promise<VectorStore> {
-  const db = await lancedb.connect(dir);
+  const db = await (await loadLance()).connect(dir);
   const names = await db.tableNames();
 
   let table: lancedb.Table;
