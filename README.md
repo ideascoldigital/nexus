@@ -27,10 +27,11 @@ brew install --cask ideascoldigital/tap/nexus
 Keep `--cask` and the full name: `brew install nexus` installs an unrelated
 formula from homebrew/core.
 
-**Windows and Linux** (and macOS without Homebrew) — download the latest build
+**Windows, Linux and Intel Macs** (and macOS without Homebrew) — download the latest build
 from [Releases](https://github.com/ideascoldigital/nexus/releases/latest):
 `Nexus_<version>_x64-setup.exe` or `.msi` for Windows, `.AppImage`, `.deb` or
-`.rpm` for Linux, `Nexus_<version>_aarch64.dmg` for macOS. The macOS bundle is
+`.rpm` for Linux, `Nexus_<version>_aarch64.dmg` (Apple Silicon) or
+`Nexus_<version>_x64.dmg` (Intel) for macOS. The macOS bundle is
 ad-hoc signed and not notarized; the cask clears the quarantine flag for you,
 and after a manual install `xattr -dr com.apple.quarantine /Applications/Nexus.app`
 does the same.
