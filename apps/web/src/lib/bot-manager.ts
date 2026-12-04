@@ -87,7 +87,7 @@ import {
 import { NO_CLAUDE_TOKEN } from "@/lib/claude-setup";
 import { clearRunDraft, setRunDraft } from "@/lib/run-drafts";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
-import { cancelNexusRun, enqueueNexusPrompt, isNexusBot, recoverNexusChats } from "@/lib/nexus-assistant";
+import { cancelNexusRun, describeTeammate, enqueueNexusPrompt, isNexusBot, recoverNexusChats } from "@/lib/nexus-assistant";
 
 export const ACTIVE_SESSION_STATUSES = ["starting", "ready"] as const;
 /** A stopped computer that is kept, to wake as itself. Not active: it runs nothing. */
@@ -614,7 +614,7 @@ async function drain(sessionId: string): Promise<void> {
     const team = await prisma.bot.findMany({
       where: { id: { not: session.botId }, workspaceId: session.bot.workspaceId },
       orderBy: { createdAt: "asc" },
-      select: { name: true, role: true },
+      select: { name: true, role: true, kind: true, project: { select: { name: true } } },
     });
     // Its own MCP servers, as saved (validated on save; re-checked in case of hand edits).
     const own = validateBotMcpServers(session.bot.mcpServers);
@@ -671,7 +671,8 @@ async function drain(sessionId: string): Promise<void> {
       needsInputMarker: NEEDS_INPUT_MARKER,
       timezone: hostTimezone(),
       hostAppUrl: nexusUrl,
-      teammates: team,
+      // Project chats too, described by their project, so it knows who does what.
+      teammates: team.map((t) => ({ name: t.name, role: describeTeammate(t) })),
       workspaceFolder: workspaceFolderFor(session.bot.name),
       mcpServers: mcpServers ? Object.keys(mcpServers) : [],
       skippedMcp: resolved?.missing.map((m) => `${m.server} (needs the vault secret "${m.secret}")`) ?? [],

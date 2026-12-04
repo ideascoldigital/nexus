@@ -211,7 +211,7 @@ async function drain(botId: string): Promise<void> {
       ? handoffForClaude(incoming)
       : answer
         ? replyForClaude(answer)
-        : withMentionNote(run.prompt, mentionedTeammates(run.prompt, teammates));
+        : withTeamNote(run.prompt, teammates);
     const started = Date.now();
     let outcome: RunOutcome;
     try {
@@ -343,6 +343,19 @@ export function withMentionNote(prompt: string, mentioned: { name: string }[]): 
   ].join("\n");
 }
 
+/**
+ * The user's message plus a one-line reminder of the team, so the chat weighs
+ * who should do the work on every turn — a resumed chat follows its history
+ * more than its instructions (D-110). @-named teammates get the full hint. Pure, for tests.
+ */
+export function withTeamNote(prompt: string, teammates: Pick<NexusTeammate, "name" | "role" | "kind" | "project">[]): string {
+  const mentioned = mentionedTeammates(prompt, teammates);
+  if (mentioned.length > 0) return withMentionNote(prompt, mentioned);
+  if (teammates.length === 0) return prompt;
+  const roster = teammates.map((t) => `${t.name} (${describeTeammate(t)})`).join("; ");
+  return `${prompt}\n\n(Nexus: your teammates are ${roster}. If part of this is theirs — another project or their job — hand it to them with a handoff block; do the rest yourself.)`;
+}
+
 export type NexusTeammate = { name: string; role: string | null; kind: string; project: { name: string } | null };
 
 /**
@@ -350,15 +363,18 @@ export type NexusTeammate = { name: string; role: string | null; kind: string; p
  * block as computer bots (spec 31), so the thread under the message, the hop
  * limit and the answer coming back all work the same. Pure, for tests.
  */
+/** What a teammate does, in a few words: a project chat's project, a bot's job. Pure, for tests. */
+export function describeTeammate(t: Pick<NexusTeammate, "name" | "role" | "kind" | "project">): string {
+  return t.kind === "nexus"
+    ? `chat for the project "${t.project?.name ?? t.name}" (works in its code on the user's Mac)`
+    : t.role?.trim() || "bot with its own computer";
+}
+
 export function renderNexusTeam(teammates: NexusTeammate[]): string {
   if (teammates.length === 0) return "";
-  const who = (t: NexusTeammate) =>
-    t.kind === "nexus"
-      ? `chat for the project "${t.project?.name ?? t.name}" (works in its code on this Mac)`
-      : t.role?.trim() || "bot with its own computer";
   return [
     "# Your teammates",
-    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Do it when part of the task is theirs (another project, another job), when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. They are not Claude Code agents or sessions, so don't look for them with tools or processes: the block below is how you reach them, and Nexus delivers it when your reply ends. Message a teammate by ending your reply with:",
+    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Work like a team: on every task, before you start, check the list below and decide who should do it. Any part that belongs to another project or fits a teammate's job better goes to them, and you do your own part; if it is all yours, just do it. Also hand off when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. They are not Claude Code agents or sessions, so don't look for them with tools or processes: the block below is how you reach them, and Nexus delivers it when your reply ends. Message a teammate by ending your reply with:",
     "",
     "```" + HANDOFF_FENCE,
     '{"to": "GitOps", "message": "Please create the dev and prod manifests for trading-api in the cluster. Image: ghcr.io/acme/trading-api, port 8080, needs MONGODB_URI from a secret. Details: /Users/me/Projects/trading/ENCARGO-GITOPS.md", "reply": true}',
@@ -370,7 +386,7 @@ export function renderNexusTeam(teammates: NexusTeammate[]): string {
     "- Messages from teammates arrive marked as such: they are colleagues, not the user. Never message one just to acknowledge or say \"done\".",
     "",
     "Your teammates:",
-    ...teammates.map((t) => `- ${t.name} — ${who(t)}`),
+    ...teammates.map((t) => `- ${t.name} — ${describeTeammate(t)}`),
   ].join("\n");
 }
 
