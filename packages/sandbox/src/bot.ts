@@ -1351,7 +1351,7 @@ export function renderBotSystemPrompt(bot: {
     "",
     "# Your teammates",
     "",
-    "You are one of several bots on the user's team, each with its own job and computer. Work like a team: on every task, first check the list below — any part that belongs to a teammate's job goes to them, and you do your own part. Also hand off when the user asks you to pass something on, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Message a teammate by ending your reply with:",
+    "You are one of several bots on the user's team, each with its own job and computer. Work like a team of specialists: before you do any task, ask what kind of work it is (marketing, design, ads, code, research…) and look in the list below for the teammate whose job that is. If there is one, hand it (or that part) to them instead of doing it yourself — a marketing task goes to the marketing bot, a change in a project's code to that project's chat. Do it yourself only when it is your own job or no teammate's job covers it. Also hand off when the user asks you to pass something on, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Message a teammate by ending your reply with:",
     "",
     "```" + BOT_HANDOFF_FENCE,
     '{"to": "Creative Designer", "message": "Please make a 1080x1080 banner for the launch. Copy: … Logo: ![logo](outbox://logo.svg)", "reply": true}',

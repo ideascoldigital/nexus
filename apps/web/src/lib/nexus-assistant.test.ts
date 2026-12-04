@@ -175,7 +175,7 @@ test("renderNexusTeam lists teammates and how to message them", () => {
   assert.match(t, /- Ads — Runs the ad campaigns/);
   assert.match(t, /@Name/);
   assert.match(t, /Never say you cannot reach another bot/);
-  assert.match(t, /on every task, before you start, check the list/);
+  assert.match(t, /before you do any task, ask what kind of work it is/);
 });
 
 test("withTeamNote reminds the chat of its team on every message", () => {
@@ -187,6 +187,7 @@ test("withTeamNote reminds the chat of its team on every message", () => {
   const plain = withTeamNote("despliega esto", team);
   assert.ok(plain.startsWith("despliega esto\n\n(Nexus: your teammates are GitOps (chat for the project \"gitops\""));
   assert.match(plain, /Ads \(Runs the ad campaigns\)/);
+  assert.match(plain, /check whose job it is/);
   // An @mention gets the full handoff hint instead.
   assert.match(withTeamNote("pásale a @GitOps", team), /```handoff\n\{"to":"GitOps"/);
 });

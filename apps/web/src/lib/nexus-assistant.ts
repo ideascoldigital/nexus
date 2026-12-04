@@ -353,7 +353,7 @@ export function withTeamNote(prompt: string, teammates: Pick<NexusTeammate, "nam
   if (mentioned.length > 0) return withMentionNote(prompt, mentioned);
   if (teammates.length === 0) return prompt;
   const roster = teammates.map((t) => `${t.name} (${describeTeammate(t)})`).join("; ");
-  return `${prompt}\n\n(Nexus: your teammates are ${roster}. If part of this is theirs — another project or their job — hand it to them with a handoff block; do the rest yourself.)`;
+  return `${prompt}\n\n(Nexus: your teammates are ${roster}. Before doing this yourself, check whose job it is: any part that matches a teammate's job or project goes to them with a handoff block; do yourself only what is yours or no one's.)`;
 }
 
 export type NexusTeammate = { name: string; role: string | null; kind: string; project: { name: string } | null };
@@ -374,7 +374,7 @@ export function renderNexusTeam(teammates: NexusTeammate[]): string {
   if (teammates.length === 0) return "";
   return [
     "# Your teammates",
-    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Work like a team: on every task, before you start, check the list below and decide who should do it. Any part that belongs to another project or fits a teammate's job better goes to them, and you do your own part; if it is all yours, just do it. Also hand off when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. They are not Claude Code agents or sessions, so don't look for them with tools or processes: the block below is how you reach them, and Nexus delivers it when your reply ends. Message a teammate by ending your reply with:",
+    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Work like a team of specialists: before you do any task, ask what kind of work it is (marketing, design, ads, another project's code…) and look in the list below for the teammate whose job that is. If there is one — a marketing task and a marketing bot, a change in another project and that project's chat — hand it (or that part) to them instead of doing it yourself. Do it yourself only when it is your own job (this project's code) or no teammate's job covers it. Also hand off when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. They are not Claude Code agents or sessions, so don't look for them with tools or processes: the block below is how you reach them, and Nexus delivers it when your reply ends. Message a teammate by ending your reply with:",
     "",
     "```" + HANDOFF_FENCE,
     '{"to": "GitOps", "message": "Please create the dev and prod manifests for trading-api in the cluster. Image: ghcr.io/acme/trading-api, port 8080, needs MONGODB_URI from a secret. Details: /Users/me/Projects/trading/ENCARGO-GITOPS.md", "reply": true}',
