@@ -15,6 +15,7 @@ import {
   renderNexusTeam,
   mentionedTeammates,
   withMentionNote,
+  withTeamNote,
 } from "./nexus-assistant";
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
@@ -174,6 +175,21 @@ test("renderNexusTeam lists teammates and how to message them", () => {
   assert.match(t, /- Ads — Runs the ad campaigns/);
   assert.match(t, /@Name/);
   assert.match(t, /Never say you cannot reach another bot/);
+  assert.match(t, /before you do any task, ask what kind of work it is/);
+});
+
+test("withTeamNote reminds the chat of its team on every message", () => {
+  const team = [
+    { name: "GitOps", role: "Project", kind: "nexus", project: { name: "gitops" } },
+    { name: "Ads", role: "Runs the ad campaigns", kind: "bot", project: null },
+  ];
+  assert.equal(withTeamNote("hola", []), "hola");
+  const plain = withTeamNote("despliega esto", team);
+  assert.ok(plain.startsWith("despliega esto\n\n(Nexus: your teammates are GitOps (chat for the project \"gitops\""));
+  assert.match(plain, /Ads \(Runs the ad campaigns\)/);
+  assert.match(plain, /check whose job it is/);
+  // An @mention gets the full handoff hint instead.
+  assert.match(withTeamNote("pásale a @GitOps", team), /```handoff\n\{"to":"GitOps"/);
 });
 
 test("mentionedTeammates finds @Name, longest name first, not inside a longer word", () => {
