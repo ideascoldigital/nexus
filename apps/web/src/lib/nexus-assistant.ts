@@ -197,7 +197,6 @@ async function drain(botId: string): Promise<void> {
     // as the user, and an answer it asked for comes back to continue the task.
     const incoming = handoffRun(run.prompt);
     const answer = replyRun(run.prompt);
-    const prompt = incoming ? handoffForClaude(incoming) : answer ? replyForClaude(answer) : run.prompt;
     // Its workspace's bots and project chats (D-87): the same roster
     // deliverHandoffs resolves names against.
     const teammates = await prisma.bot.findMany({
@@ -205,6 +204,14 @@ async function drain(botId: string): Promise<void> {
       orderBy: { createdAt: "asc" },
       select: { name: true, role: true, kind: true, project: { select: { name: true } } },
     });
+    // "@Name" in the user's message: say right there who that is and how to
+    // reach them. The instructions alone did not do it on a resumed chat that
+    // had already decided it could not (D-110).
+    const prompt = incoming
+      ? handoffForClaude(incoming)
+      : answer
+        ? replyForClaude(answer)
+        : withMentionNote(run.prompt, mentionedTeammates(run.prompt, teammates));
     const started = Date.now();
     let outcome: RunOutcome;
     try {
@@ -304,6 +311,38 @@ async function handOff(o: {
   }
 }
 
+/** Teammates named as "@Name" in a message, longest names first so "@Trading Journal" beats "@Trading". Pure, for tests. */
+export function mentionedTeammates<T extends { name: string }>(text: string, teammates: T[]): T[] {
+  const lower = text.toLowerCase();
+  const found: T[] = [];
+  let rest = lower;
+  for (const t of [...teammates].sort((a, z) => z.name.length - a.name.length)) {
+    const tag = `@${t.name.toLowerCase()}`;
+    const at = rest.indexOf(tag);
+    if (at < 0) continue;
+    const next = rest[at + tag.length];
+    if (next && /[\p{L}\p{N}_-]/u.test(next)) continue;
+    found.push(t);
+    rest = rest.slice(0, at) + " ".repeat(tag.length) + rest.slice(at + tag.length);
+  }
+  return found;
+}
+
+/** The user's message plus who the @-named teammates are and how to message them. Pure, for tests. */
+export function withMentionNote(prompt: string, mentioned: { name: string }[]): string {
+  if (mentioned.length === 0) return prompt;
+  const names = mentioned.map((t) => `"${t.name}"`).join(", ");
+  return [
+    prompt,
+    "",
+    `(Nexus: ${names} ${mentioned.length === 1 ? "is a teammate" : "are teammates"} in this workspace — another bot or project chat of the user's, reachable from here. To pass them work, end your reply with this block, one per teammate (add "reply": true when you need their answer back to continue):`,
+    "```" + HANDOFF_FENCE,
+    JSON.stringify({ to: mentioned[0]!.name, message: "<what they must do, self-contained: context, full paths on this Mac, what done looks like>" }),
+    "```",
+    "Nexus delivers it when your reply ends and their answer shows in a thread under your message. Don't look for them with tools or processes, and don't write it to a file for the user to paste.)",
+  ].join("\n");
+}
+
 export type NexusTeammate = { name: string; role: string | null; kind: string; project: { name: string } | null };
 
 /**
@@ -319,7 +358,7 @@ export function renderNexusTeam(teammates: NexusTeammate[]): string {
       : t.role?.trim() || "bot with its own computer";
   return [
     "# Your teammates",
-    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Do it when part of the task is theirs (another project, another job), when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. Message a teammate by ending your reply with:",
+    "You are not alone: the user's other bots and project chats are your teammates, and you can message any of them. Do it when part of the task is theirs (another project, another job), when the user asks you to pass something on or to ask one of them, and whenever the user writes @Name — that names a teammate: hand them the part meant for them. Never say you cannot reach another bot. They are not Claude Code agents or sessions, so don't look for them with tools or processes: the block below is how you reach them, and Nexus delivers it when your reply ends. Message a teammate by ending your reply with:",
     "",
     "```" + HANDOFF_FENCE,
     '{"to": "GitOps", "message": "Please create the dev and prod manifests for trading-api in the cluster. Image: ghcr.io/acme/trading-api, port 8080, needs MONGODB_URI from a secret. Details: /Users/me/Projects/trading/ENCARGO-GITOPS.md", "reply": true}',
@@ -454,6 +493,9 @@ function renderAppsSection(apps: Pick<NexusApps, "connected" | "connectable" | "
   ];
 }
 
+/** Claude Code tools the chat never gets: they look for Claude sessions, not Nexus teammates. */
+export const NEXUS_DISALLOWED_TOOLS = ["ListAgents", "SendMessage"];
+
 /** Claude Code's own tools the chat may use without asking (D-107). */
 export const NEXUS_BUILTIN_TOOLS = ["Agent", "Bash", "Read", "Edit", "Write", "Glob", "Grep", "NotebookEdit", "WebFetch", "WebSearch", "TodoWrite"];
 
@@ -521,6 +563,12 @@ export function nexusClaudeArgs(opts: {
     opts.mcpConfig,
     "--allowedTools",
     opts.allowedTools.join(","),
+    // Claude Code's own agent-session tools find Claude sessions, not Nexus's
+    // bots: asked to pass work to a teammate, the chat looked there, found
+    // nothing and said it could not reach them (D-110). Teammates are reached
+    // with the handoff block only.
+    "--disallowedTools",
+    NEXUS_DISALLOWED_TOOLS.join(","),
     // Like a `claude` session in the project's folder: the chosen Claude Code
     // configuration (settings, hooks, MCP servers, skills, agents, plugins —
     // CLAUDE_CONFIG_DIR, lib/claude-profiles), then the project's own. Nexus's

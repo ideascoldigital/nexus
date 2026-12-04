@@ -13,6 +13,8 @@ import {
   renderNexusIntro,
   renderNexusSystemPrompt,
   renderNexusTeam,
+  mentionedTeammates,
+  withMentionNote,
 } from "./nexus-assistant";
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
@@ -172,4 +174,28 @@ test("renderNexusTeam lists teammates and how to message them", () => {
   assert.match(t, /- Ads — Runs the ad campaigns/);
   assert.match(t, /@Name/);
   assert.match(t, /Never say you cannot reach another bot/);
+});
+
+test("mentionedTeammates finds @Name, longest name first, not inside a longer word", () => {
+  const team = [{ name: "GitOps" }, { name: "Trading" }, { name: "Trading Journal" }];
+  assert.deepEqual(mentionedTeammates("no, pásale a @GitOps que lo haga", team).map((t) => t.name), ["GitOps"]);
+  assert.deepEqual(mentionedTeammates("@trading journal y @gitops", team).map((t) => t.name), ["Trading Journal", "GitOps"]);
+  assert.deepEqual(mentionedTeammates("@GitOpsX", team), []);
+  assert.deepEqual(mentionedTeammates("sin menciones", team), []);
+});
+
+test("withMentionNote adds a self-contained handoff hint only when someone is mentioned", () => {
+  assert.equal(withMentionNote("hola", []), "hola");
+  const out = withMentionNote("pásale a @GitOps", [{ name: "GitOps" }]);
+  assert.ok(out.startsWith("pásale a @GitOps\n"));
+  assert.match(out, /```handoff\n\{"to":"GitOps"/);
+  assert.match(out, /don't write it to a file/);
+});
+
+test("the chat never gets Claude Code's agent-session tools", () => {
+  const args = nexusClaudeArgs({ prompt: "x", systemPrompt: "s", mcpConfig: "{}", allowedTools: ["Bash"] });
+  const i = args.indexOf("--disallowedTools");
+  assert.ok(i > 0);
+  assert.match(args[i + 1]!, /ListAgents/);
+  assert.match(args[i + 1]!, /SendMessage/);
 });
