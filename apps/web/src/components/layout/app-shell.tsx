@@ -6,6 +6,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AssistantPanel, OPEN_ASSISTANT_EVENT } from "@/components/assistant/assistant-panel";
+import { BotNotifier } from "@/components/bots/bot-notifications";
 import { OPEN_ACTIVITY_EVENT } from "@/components/layout/activity-indicator";
 import { ActivitySwitcher } from "@/components/layout/activity-switcher";
 import { StatusBar } from "@/components/layout/status-bar";
@@ -77,6 +78,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       {assistantOpen && <AssistantPanel onClose={() => setAssistantOpen(false)} />}
       <ActivitySwitcher open={activityOpen} onOpenChange={setActivityOpen} />
       <TaskToasts />
+      {/* Bots keep announcing themselves while the dashboard is open. */}
+      <BotNotifier />
     </div>
   );
 }

@@ -1069,3 +1069,17 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 **Follow-up (v0.5.15):** in v0.5.14, a resumed project chat that had already said it couldn't reach GitOps was asked again with `@GitOps`. It called Claude Code's own `ListAgents`, found no session, and refused again. The chat now runs with `--disallowedTools ListAgents,SendMessage`. When the user's message names a teammate as `@Name`, Nexus appends a self-contained note to what Claude receives (not to the stored message), with the exact handoff block for that name.
 
 **Follow-up (v0.5.16):** delegating is part of every task, not only of @mentions. Bots and project chats now treat the team as specialists: before doing any task they ask what kind of work it is and look for the teammate whose job covers it (a marketing task goes to the marketing bot, another project's code to that project's chat). They do a task themselves only when it is their own job or nobody else's. Every user message without an @mention also gets a one-line roster note (who each teammate is) in what Claude receives. Computer bots now see project chats described by their project instead of an empty role.
+
+## D-111 — Bots announce themselves: a notification panel and system notifications (2026-12-05)
+
+**Context:** a bot or project chat that finished, failed or stopped to ask the user only showed an unread dot in the chat list. Someone working in another app found out only when they came back. The dashboard's bell covered sandbox tasks, not bots.
+
+**Decision:**
+- **Feed:** `GET /api/bots/notifications` lists the active workspace's last 30 finished bot runs. It also includes any run whose reply asked the user and is still its chat's latest run ("waiting"), however old.
+- **Bell:** the bots view has a bell in the inbox header with "Needs your help" (waiting questions, counted until answered) and "Finished" (counted until the panel is opened). The seen mark is in localStorage, like the dashboard's bell.
+- **System notifications:** `BotNotifier` posts one for each run that appears after the page loaded. It runs in the bots view and in the dashboard shell, and it skips the chat the user is reading in a focused window.
+  - **Desktop app:** uses `tauri-plugin-notification` (Notification Center on macOS, the Action Center on Windows). Its capability allows only notify and the permission checks, and only for the app's own localhost server.
+  - **Browser:** uses the web Notification API. The panel's "System notifications" switch asks for permission from that click and turns them off.
+- **Plugin version:** pinned to `~2.4`. 2.5 and later pull tauri itself from 2.11 to 2.13 and re-resolve ~120 crates; that upgrade is a separate change.
+
+**Not done:** clicking a system notification doesn't open that chat. The plugin has no click callback on desktop. Notifications come from the open app, so a quit app announces nothing.
