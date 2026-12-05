@@ -533,6 +533,10 @@ export function nexusChatEnv(from: Record<string, string | undefined>, claudeTok
   // it), so the message never ends. Long-running commands go through
   // nexux_run_local instead, into the Processes tab.
   env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = "1";
+  // Claude Code leaves its Artifact tool (read and publish claude.ai
+  // artifacts, Claude Design) out of `claude -p` unless asked: the chat should
+  // open a design link like a `claude` session in the terminal does.
+  env.CLAUDE_CODE_ARTIFACT = "1";
   return env as NodeJS.ProcessEnv;
 }
 

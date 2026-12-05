@@ -155,6 +155,8 @@ test("the chat's commands inherit a shell's environment and the Claude token, no
     CLAUDE_CODE_OAUTH_TOKEN: "oauth-token",
     // No background Bash: it kept `claude -p` (and the message) alive forever.
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+    // The Artifact tool, which `claude -p` leaves out otherwise.
+    CLAUDE_CODE_ARTIFACT: "1",
   });
 });
 
