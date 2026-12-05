@@ -45,7 +45,8 @@ export function ClaudeProfileSection() {
         </CardTitle>
         <CardDescription>
           The project chats run Claude Code with this folder&apos;s settings, hooks, MCP servers, skills, agents and plugins
-          — like a <code>claude</code> session in the project&apos;s folder. Applies from the next message.
+          — like a <code>claude</code> session in the project&apos;s folder. Applies from the next message. It doesn&apos;t change the
+          account: that is the token above.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

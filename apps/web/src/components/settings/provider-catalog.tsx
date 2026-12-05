@@ -11,6 +11,7 @@ import { ChevronLeft } from "lucide-react";
 
 import { AppIcon } from "@/components/connectors/connect-apps";
 import { KeysForm, type App } from "@/components/settings/channels-accounts";
+import { ClaudeProfileSection } from "@/components/settings/claude-profile";
 import { ProviderCredentials } from "@/components/settings/cloud-credentials";
 import { HostModelSection } from "@/components/settings/host-model";
 import type { CredentialProvider } from "@/services/sandbox";
@@ -27,6 +28,8 @@ type Entry = {
   settings?: App;
   /** Or a page of its own. */
   page?: "host-model";
+  /** More settings shown under its keys. */
+  extra?: "claude-profile";
 };
 
 const legacy = (key: string, providerName: string, label: string, placeholder: string): App => ({
@@ -44,7 +47,11 @@ const CATALOG: Record<"ai" | "cloud" | "git", Entry[]> = {
       name: "Claude Code",
       tagline: "Your Claude subscription — bots, sandboxes and the project chat run on it",
       credential: "claude",
-      steps: ["In a terminal on this Mac, run `claude setup-token` and sign in.", "Copy the token it prints (sk-ant-oat…) and add it below."],
+      steps: [
+        "In a terminal on this Mac, run `claude setup-token` and sign in. For another account's folder, run it with that folder: `CLAUDE_CONFIG_DIR=~/.claude-personal claude setup-token`.",
+        "Copy the token it prints (sk-ant-oat…) and add it below. The token decides the account: with several, each project picks one and everything else uses the oldest.",
+      ],
+      extra: "claude-profile",
     },
     {
       id: "host-model",
@@ -195,6 +202,7 @@ export function ProviderCatalog({ kind }: { kind: "ai" | "cloud" | "git" }) {
         )}
         {open.page === "host-model" && <HostModelSection />}
         {open.credential && <ProviderCredentials provider={open.credential} />}
+        {open.extra === "claude-profile" && <ClaudeProfileSection />}
         {open.settings && (
           <div className="space-y-2">
             {open.credential && <h4 className="px-1 text-[12px] text-muted-foreground">Workspace key (older setup)</h4>}
