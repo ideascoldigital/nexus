@@ -49,6 +49,7 @@ import {
 import { ProjectCard } from "@/components/bots/project-card";
 import { NewBotDialog } from "@/components/bots/new-bot-dialog";
 import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-palette";
+import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -264,7 +265,8 @@ export function BotsView() {
             >
               <Search className="h-3.5 w-3.5" />
             </Button>
-          ) : (
+          ) : null}
+          {!inboxOpen ? <BotNotificationBell onOpenBot={setSelectedId} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
                 <span className="titlebar-hide">Bots</span>
@@ -278,6 +280,7 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
+              <BotNotificationBell onOpenBot={setSelectedId} />
               <Button size="icon-sm" variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreating(true)} aria-label="New bot" title="New bot">
                 <Plus className="h-4 w-4" />
               </Button>
@@ -376,6 +379,7 @@ export function BotsView() {
         onOpenSettings={(tab) => setPanel({ kind: "settings", tab: tab || null })}
         onNewBot={() => setCreating(true)}
       />
+      <BotNotifier activeBotId={selected?.id ?? null} />
       <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={(id) => setSelectedId(id)} />
       <Dialog open={panel !== null} onOpenChange={closePanel}>
         <DialogContent className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-5 sm:max-w-[min(1120px,94vw)]">
