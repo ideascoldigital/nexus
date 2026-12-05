@@ -50,6 +50,8 @@ test("a reply, its session and cost are read from the CLI's JSON", () => {
   assert.deepEqual(parseClaudeOutput(out, "", 0), { ok: true, result: "¡Hola!", error: undefined, sessionId: "abc", costUsd: 0.02 });
   const failed = JSON.stringify({ is_error: true, result: "Credit balance is too low", session_id: "abc" });
   assert.equal(parseClaudeOutput(failed, "", 1).error, "Credit balance is too low");
+  const noSession = JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["No conversation found with session ID: abc"] });
+  assert.equal(parseClaudeOutput(noSession, "", 1).error, "No conversation found with session ID: abc");
   assert.deepEqual(parseClaudeOutput("", "Error: not logged in\n", 1), { ok: false, error: "Error: not logged in" });
   assert.deepEqual(parseClaudeOutput("", "", null, true), { ok: false, canceled: true });
 });

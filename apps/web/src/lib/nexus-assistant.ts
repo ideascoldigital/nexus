@@ -48,6 +48,7 @@ import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
+import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 
 export const NEXUS_KIND = "nexus";
@@ -643,6 +644,8 @@ async function runClaude(opts: {
 
   const env = nexusChatEnv(process.env, claude.token);
   env.CLAUDE_CONFIG_DIR = await nexusClaudeConfigDir();
+  // The session may have started under another config folder (Settings).
+  const resume = carrySession(opts.resume, env.CLAUDE_CONFIG_DIR);
   // A local app's first `npx` downloads its server: give it time to come up.
   if (Object.values(apps.servers).some((s) => s.type === "stdio")) env.MCP_TIMEOUT ??= "120000";
 
@@ -663,7 +666,7 @@ async function runClaude(opts: {
       .join("\n\n"),
     mcpConfig,
     allowedTools,
-    resume: opts.resume,
+    resume,
     model: opts.model,
     effort: opts.effort,
   });
@@ -786,12 +789,15 @@ export function parseClaudeOutput(stdout: string, stderr: string, code: number |
       session_id?: string;
       total_cost_usd?: number;
       subtype?: string;
+      errors?: unknown[];
     };
     const ok = !j.is_error && j.subtype !== "error_during_execution" && typeof j.result === "string";
+    // error_during_execution says nothing by itself; the reason is in `errors`.
+    const reasons = (j.errors ?? []).filter((e): e is string => typeof e === "string" && e.trim() !== "").join(" ");
     return {
       ok,
       result: j.result,
-      error: ok ? undefined : (j.result || j.subtype || "Claude Code failed"),
+      error: ok ? undefined : (j.result || reasons.slice(0, 400) || j.subtype || "Claude Code failed"),
       sessionId: j.session_id,
       costUsd: j.total_cost_usd,
     };
