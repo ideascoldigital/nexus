@@ -1,6 +1,6 @@
 {
   "name": "@nexux/native",
-  "version": "0.5.19",
+  "version": "0.5.20",
   "private": true,
   "scripts": {
     "dev": "tauri dev",
