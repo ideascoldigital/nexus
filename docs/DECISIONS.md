@@ -1083,3 +1083,42 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Plugin version:** pinned to `~2.4`. 2.5 and later pull tauri itself from 2.11 to 2.13 and re-resolve ~120 crates; that upgrade is a separate change.
 
 **Not done:** clicking a system notification doesn't open that chat. The plugin has no click callback on desktop. Notifications come from the open app, so a quit app announces nothing.
+
+## D-112 — A bot waiting on the user wakes when its browser moves on (2026-12-10)
+
+**Context:** a bot asked the user to approve a Google 2-step verification on their phone, then ended its turn. The user approved but forgot to say so in the chat, and the bot slept until they did. Nexus only woke it for a chat message or for a hand-back from the screen, and an approval made on another device is neither.
+
+**Decision:** Nexus watches the browser from the host (`bot-page-watch.ts`), instead of having the bot wait inside its own turn.
+- **When:** a run's reply carries the input-marker line. A choices card or a trailing "?" doesn't count.
+- **What is compared:** the set of open tabs, by origin and path, read from DevTools `/json/list` with `docker exec … curl`. That costs no model tokens and attaches to no tab.
+  - Query and hash are ignored. They churn on their own and can hold one-time codes, so they never reach a prompt either.
+  - A change counts only once two polls (5 s apart) agree, so a redirect chain wakes the bot once.
+- **Wake:** a `[nexux:page-moved]` system prompt, shown in the chat as a line rather than a bubble. It tells the bot to look at the screen and carry on, and that it is not the user's answer to a decision.
+- **Ends when:**
+  - the chat gets a newer run (the user wrote, handed back the screen, a routine fired);
+  - the computer stops;
+  - the user takes control (the screen's heartbeat says `driving`);
+  - 15 minutes pass.
+- **Limit:** after two wakes in a row without a word from the user, it stops watching.
+- **Prompt:** the system prompt tells the bot to leave the browser on the page and not ask the user to come back and confirm.
+
+**Why not wait inside the turn:**
+- the run stays busy and burns tokens;
+- the "needs your help" notification only fires when the turn ends;
+- a late approval still ends in "tell me when you're done".
+
+**Not done:** the watch lives in memory, so a Nexus restart drops it. Changes outside the browser (a terminal, a desktop app) aren't watched.
+
+## D-113 — A bot's computer takes the host's timezone, and the timezone is part of its fingerprint (2026-12-10)
+
+**Context:** the bot image sets `TZ=UTC` and nothing overrode it. A bot made in Bogotá showed 10:34 PM on its desktop clock at 5:34 PM local time, and its browser and commands disagreed with the user about "today" in the evening.
+
+**Decision:**
+- **Timezone:** `docker run` gets `TZ` from `hostTimezone()`, the Nexus host's timezone, which routines already use. tzdata is in the image, so the desktop clock, `date` and Chromium all follow it. A computer on a remote Docker endpoint gets the user's timezone too, not that machine's.
+- **Fingerprint:** `botComputerFingerprint` includes the timezone. `TZ` is fixed when a container is created, so a sleeping computer from before a timezone change (the user travelled, or any computer made before this change) is replaced on wake instead of waking on the wrong clock. The browser profile, workspace and Claude folder are mounts, so nothing the user cares about is lost.
+- **New tab:** `/etc/chromium/policies/managed/nexux.json` sets `NewTabPageLocation` and `HomepageLocation` to a local `file://` page, and Chromium starts on `chrome://newtab/`, so the address bar stays empty.
+  - The page shows the Nexus mark, the time, the date and the timezone. Inline, no network.
+  - It is not an http(s) URL, so the page watch (D-112) never counts it as a move.
+  - The same policy sets `BrowserSignin: 0` to drop the "Sign in to Chromium?" bubble. That is the browser's own Google account (sync); signing in on websites, Google included, is unaffected.
+
+**Not done:** the page's date follows the container's locale (`C.UTF-8`, so English), not the user's language.

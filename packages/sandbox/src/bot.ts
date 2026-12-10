@@ -169,7 +169,7 @@ websockify --web /usr/share/novnc ${BOT_NOVNC_PORT} localhost:5900 \\
       --disable-dev-shm-usage --disable-features=Translate \\
       --remote-debugging-address=127.0.0.1 --remote-debugging-port=${BOT_CDP_PORT} \\
       --user-data-dir="$HOME/.chrome" --window-position=0,0 \\
-      --window-size=${width},${height} --start-maximized about:blank \\
+      --window-size=${width},${height} --start-maximized chrome://newtab/ \\
       >/tmp/chromium.log 2>&1
     sleep 1
   done
@@ -488,6 +488,89 @@ connect();
 
 export const BOT_SCREEN_PAGE = "nexux-screen.html";
 
+/** What a new tab (and the first one) shows instead of Chromium's Google page. */
+export const BOT_NEW_TAB_PAGE = "/usr/share/nexux-bot/new-tab.html";
+/** Managed policy Debian's Chromium reads at start. */
+export const BOT_CHROME_POLICY = "/etc/chromium/policies/managed/nexux.json";
+
+/** "Nexus Point" (apps/web brand/nexus-mark.tsx): agents converging on a core, in the logo's sRGB colours. */
+const NEXUS_MARK_NODES = [
+  [14, 24],
+  [86, 24],
+  [12, 62],
+  [88, 62],
+  [50, 90],
+];
+const NEW_TAB_MARK = [
+  '<svg id="mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">',
+  ...NEXUS_MARK_NODES.map(([x, y]) => `  <line x1="50" y1="50" x2="${x}" y2="${y}" stroke="#ba93fb" stroke-width="3" opacity="0.55"/>`),
+  ...NEXUS_MARK_NODES.map(([x, y]) => `  <circle cx="${x}" cy="${y}" r="6" fill="#ba93fb"/>`),
+  '  <circle cx="50" cy="50" r="13" fill="#c9a8fc"/>',
+  "</svg>",
+].join("\n");
+
+/**
+ * A quiet new tab: the Nexus mark, the time, the date and the computer's
+ * timezone, nothing to click. Local file, no network, follows light/dark.
+ */
+export function renderBotNewTabPage(): string {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>New tab</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #2b2b2b; --muted: #8a8a86; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1f1f1f; --fg: #e8e8e6; --muted: #8d8d89; } }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: var(--bg); color: var(--fg);
+    font-family: "DejaVu Sans", "Liberation Sans", system-ui, sans-serif; user-select: none;
+  }
+  #mark { width: 64px; height: 64px; margin-bottom: 14px; opacity: .9; }
+  #time { font-size: 88px; font-weight: 300; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+  #date { font-size: 17px; color: var(--muted); }
+  #zone { font-size: 12px; color: var(--muted); opacity: .7; margin-top: 6px; }
+</style>
+</head>
+<body>
+${NEW_TAB_MARK}
+<div id="time"></div>
+<div id="date"></div>
+<div id="zone"></div>
+<script>
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const date = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  document.getElementById("zone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  const tick = () => {
+    const now = new Date();
+    document.getElementById("time").textContent = time.format(now);
+    document.getElementById("date").textContent = date.format(now);
+  };
+  tick();
+  setInterval(tick, 1000);
+</script>
+</body>
+</html>
+`;
+}
+
+/**
+ * Chromium policy: new tabs and the home page open the quiet page above, and
+ * no "Sign in to Chromium?" bubble — that is the browser's own Google account
+ * (sync), not signing in on a website, which still works as usual.
+ */
+export function renderBotChromePolicy(): string {
+  const page = `file://${BOT_NEW_TAB_PAGE}`;
+  return JSON.stringify({
+    NewTabPageLocation: page,
+    HomepageLocation: page,
+    BrowserSignin: 0,
+    PromotionalTabsEnabled: false,
+  });
+}
+
 function b64(text: string): string {
   return Buffer.from(text, "utf8").toString("base64");
 }
@@ -534,6 +617,11 @@ RUN echo ${b64(renderBotEntrypoint())} | base64 -d > /usr/local/bin/nexux-bot-en
     && chmod 644 ${BOT_MCP_CONFIG} \\
     && echo ${b64(renderBotScreenPage())} | base64 -d > /usr/share/novnc/${BOT_SCREEN_PAGE} \\
     && chmod 644 /usr/share/novnc/${BOT_SCREEN_PAGE} \\
+    && mkdir -p $(dirname ${BOT_NEW_TAB_PAGE}) $(dirname ${BOT_CHROME_POLICY}) \\
+    && echo ${b64(renderBotNewTabPage())} | base64 -d > ${BOT_NEW_TAB_PAGE} \\
+    && chmod 644 ${BOT_NEW_TAB_PAGE} \\
+    && echo ${b64(renderBotChromePolicy())} | base64 -d > ${BOT_CHROME_POLICY} \\
+    && chmod 644 ${BOT_CHROME_POLICY} \\
     && echo ${b64(claudeJson)} | base64 -d > ${BOT_HOME}/.claude.json \\
     && chown ${BOT_USER}:${BOT_USER} ${BOT_HOME}/.claude.json
 USER ${BOT_USER}
@@ -696,18 +784,20 @@ export function botRunArgs(opts: {
 }
 
 /**
- * What a computer was made from: its image, the Claude token in its env and
- * its mounts. A sleeping computer only wakes as itself when this still
- * matches — a new app version, a new token or a moved folder means a new
- * computer. Hashed, so the token never sits in a label.
+ * What a computer was made from: its image, the Claude token in its env, its
+ * mounts and its timezone. A sleeping computer only wakes as itself when this
+ * still matches — a new app version, a new token, a moved folder or a host
+ * now in another timezone means a new computer. Hashed, so the token never
+ * sits in a label.
  */
 export function botComputerFingerprint(opts: {
   image: string;
   token: string;
   mounts?: { host: string; container: string }[];
+  timezone?: string;
 }): string {
   return createHash("sha256")
-    .update(JSON.stringify([opts.image, opts.token, opts.mounts ?? []]))
+    .update(JSON.stringify([opts.image, opts.token, opts.mounts ?? [], opts.timezone ?? "UTC"]))
     .digest("hex")
     .slice(0, 16);
 }
@@ -962,6 +1052,26 @@ export async function getBotCookies(
   const res = await docker(target, ["exec", "-u", BOT_USER, name, "node", BOT_COOKIE_SCRIPT, "get"], { timeoutMs: 20_000 });
   if (res.code !== 0) throw new Error(`could not read cookies: ${tail(res.stderr, 200)}`);
   return JSON.parse(res.stdout) as BotCookie[];
+}
+
+/** A tab of the bot's browser, as DevTools lists it. */
+export type BotPage = { url: string; title: string };
+
+/**
+ * The tabs open in the bot's browser (DevTools /json/list, page targets only),
+ * most recently active first. Read-only and cheap: no tab is attached to.
+ */
+export async function getBotPages(name: string, target?: DockerTarget | null): Promise<BotPage[]> {
+  const res = await docker(
+    target,
+    ["exec", "-u", BOT_USER, name, "curl", "-sf", "--max-time", "5", `http://127.0.0.1:${BOT_CDP_PORT}/json/list`],
+    { timeoutMs: 15_000 },
+  );
+  if (res.code !== 0) throw new Error(`could not list the browser's tabs: ${tail(res.stderr, 200)}`);
+  const targets = JSON.parse(res.stdout) as { type?: string; url?: string; title?: string }[];
+  return targets
+    .filter((t) => t.type === "page" && typeof t.url === "string")
+    .map((t) => ({ url: t.url!, title: t.title ?? "" }));
 }
 
 /**
@@ -1228,6 +1338,7 @@ export function renderBotSystemPrompt(bot: {
     "- Sign-ins are shared with your teammates: when any bot (or the user, on any bot's screen) signs into a site, every bot's browser gets that session — except Google (Gmail, Drive, Ads, YouTube…), which refuses shared sessions, so each bot signs into Google on its own and keeps it. Always check whether you are already signed in first. If you are not and you need it, ask the user to sign in on your screen: end your reply with the input marker line saying which site and account.",
     `- Your computer is reset whenever it goes to sleep, but two things persist: ${BOT_WORKSPACE} and your browser sign-ins. ${BOT_WORKSPACE} is shared with your teammates' computers, and the user sees it on their Mac. Keep your work in your own folder${bot.workspaceFolder ? ` (${BOT_WORKSPACE}/${bot.workspaceFolder}/, where you start)` : ""}, one subfolder per task with a clear name. Read teammates' folders freely; don't change or delete their files unless they or the user ask. Anything outside ${BOT_WORKSPACE} is lost when the computer sleeps.`,
     `- If you need a login, a password, a decision, or anything only the user has, stop and ask: end your reply with a final line starting exactly with "${bot.needsInputMarker}" followed by the question. The user can also take over the screen to type credentials themselves.`,
+    "- When what you ask for happens outside the chat — approving a sign-in on their phone (2-step verification), clicking a link in an email, entering a code on another device — leave the browser on that page. Nexus watches it while you wait and wakes you as soon as it moves on, so tell the user you will carry on by yourself once it is done; don't ask them to come back and tell you.",
     "- Your computer is not the user's computer. Inside it, `localhost` and `127.0.0.1` are your own machine, where nothing of theirs runs. The user's machine is reachable as `host.docker.internal`" +
       (bot.hostAppUrl ? `, and Nexus, the app you belong to, runs there at ${bot.hostAppUrl}` : "") +
       ". So whenever a URL points at localhost or 127.0.0.1 — in this message or anywhere earlier in the conversation — open it with host.docker.internal instead, same port and path (http://localhost:3100/icon.svg → http://host.docker.internal:3100/icon.svg). Try that before saying something is unreachable. You cannot see files on their disk: for those, ask for a link or the content.",

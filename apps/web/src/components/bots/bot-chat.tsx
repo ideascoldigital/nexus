@@ -97,7 +97,7 @@ import { ProjectSourceCard } from "@/components/bots/project-source-card";
 import { findTeammate, handoffRun, replyRun } from "@/lib/bot-handoffs";
 import { mailRun, parseMailState } from "@/lib/bot-mail";
 import { type DockMode } from "@/lib/bot-layout";
-import { isHandback, isIntro } from "@/lib/bot-prompts";
+import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
 import { restartedRun } from "@/lib/bot-restart";
 import { composeSkillMessage, slashOptions, slashQuery, splitSkillCommand, type SlashOption } from "@/lib/bot-skills";
 import { insertMention, mentionOptions, mentionQuery } from "@/lib/bot-mentions";
@@ -283,6 +283,7 @@ export function BotChat({
               !isIntro(p) &&
               !isNexusNotice(p) &&
               !isHandback(p) &&
+              !isPageMoved(p) &&
               routineRun(p) === null &&
               restartedRun(p) === null &&
               replyRun(p) === null &&
@@ -1370,6 +1371,11 @@ const RunMessages = memo(function RunMessages({
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
           <Hand className="h-3 w-3" />
           You gave {bot.name} its computer back
+        </p>
+      ) : isPageMoved(run.prompt) ? (
+        <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
+          <Globe className="h-3 w-3" />
+          {bot.name}&apos;s browser moved on while it waited, so it is checking
         </p>
       ) : sending ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">

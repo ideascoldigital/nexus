@@ -312,14 +312,16 @@ function ComputerSurface({
 
   // Your time on the screen is activity: without this the idle reaper only
   // counts chat messages, and puts the computer to sleep while you are using it.
+  // Taking control beats at once: while you drive, the bot stops watching its
+  // browser for a sign-in done elsewhere (bot-page-watch.ts).
   const live = Boolean(url);
   useEffect(() => {
     if (!live) return;
-    const beat = () => void touchBotComputer(bot.id).catch(() => {});
+    const beat = () => void touchBotComputer(bot.id, inControl).catch(() => {});
     beat();
     const timer = setInterval(beat, HEARTBEAT_MS);
     return () => clearInterval(timer);
-  }, [live, bot.id]);
+  }, [live, bot.id, inControl]);
   // A stray click on a watched screen: say why nothing happened, briefly.
   const [hinting, setHinting] = useState(false);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -12,6 +12,28 @@ export function isHandback(prompt: string): boolean {
   return prompt === HANDBACK_PROMPT;
 }
 
+/**
+ * Sent by Nexus, not the user: the bot asked for something and its browser
+ * moved on while it waited (bot-page-watch.ts) — typically a sign-in approved
+ * on the user's phone, which they never came back to say.
+ */
+export const PAGE_MOVED_TAG = "[nexux:page-moved]";
+
+export function isPageMoved(prompt: string): boolean {
+  return prompt.startsWith(PAGE_MOVED_TAG);
+}
+
+export function renderPageMovedPrompt(page: { from: string; to: string; title?: string }): string {
+  return [
+    PAGE_MOVED_TAG,
+    "This message is from Nexus, not the user. Your browser moved on while you were waiting for them to answer your last message:",
+    `- before: ${page.from}`,
+    `- now: ${page.to}${page.title ? ` (${page.title})` : ""}`,
+    "They may have done what you asked outside the chat, for example approving the sign-in on their phone. Look at the screen. If you can go on now, carry on with what you were doing, without asking them to confirm it first. If you are still blocked, reply in one short sentence saying what is still missing.",
+    "This is not an answer from them: if you were waiting for a decision or for something only they can type, do not decide or guess it — just say in one short sentence that you are still waiting for it.",
+  ].join("\n");
+}
+
 /** Marks the first, automatic message a new bot gets — the chat hides it. */
 export const INTRO_TAG = "[nexux:intro]";
 
@@ -21,7 +43,7 @@ export function isIntro(prompt: string): boolean {
 
 /** Prompts the user did not type: the chat shows no bubble for them. */
 export function isSystemPrompt(prompt: string): boolean {
-  // Intro, routine firings ([nexux:routine:…]) and the hand-back.
+  // Intro, routine firings ([nexux:routine:…]), a page that moved on, and the hand-back.
   return prompt.startsWith("[nexux:") || isHandback(prompt);
 }
 

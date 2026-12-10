@@ -16,7 +16,7 @@ import { handoffRun, parseHandoffBlocks, replyRun, type HandoffSpec } from "@/li
 import { mailRun, parseMailBlocks, type MailDraft } from "@/lib/bot-mail";
 import { parseRestartBlocks, restartedRun, type RestartSpec } from "@/lib/bot-restart";
 import { parseConnectBlocks, type ConnectSpec } from "@/lib/bot-connect";
-import { isHandback, isIntro } from "@/lib/bot-prompts";
+import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
 
 export const ROUTINE_FENCE = "routine";
 
@@ -214,6 +214,7 @@ export function scheduleFromCron(cron: string): RoutineSchedule {
 export function promptLabel(prompt: string): string {
   if (isIntro(prompt)) return "Introducing itself";
   if (isHandback(prompt)) return "Checking what you did on the computer";
+  if (isPageMoved(prompt)) return "Checking its screen after the page moved on";
   const routine = routineRun(prompt);
   if (routine) return `Routine · ${routine.name}`;
   if (restartedRun(prompt)) return "Back on a new computer";

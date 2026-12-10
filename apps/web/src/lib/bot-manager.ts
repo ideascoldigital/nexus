@@ -56,6 +56,7 @@ import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
 import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot-workspace";
 import { seedComputer, shareFromComputer } from "@/lib/team-cookies";
+import { startPageWatch, stopPageWatch } from "@/lib/bot-page-watch";
 import {
   findTeammate,
   handoffForClaude,
@@ -200,6 +201,7 @@ export async function startBotSession(botId: string): Promise<BotSession> {
     image: botImageTag(),
     token: claude.token,
     mounts: mountsFor(bot, target.host),
+    timezone: hostTimezone(),
   });
 
   // Its own computer, asleep: wake it, when it is still what this bot would
@@ -264,6 +266,9 @@ async function bootSession(
           env: {
             CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
             VNC_PASSWORD: session.vncPassword ?? "",
+            // The user's clock, not the image's UTC: the desktop, the browser
+            // and every command in it (also part of the fingerprint above).
+            TZ: hostTimezone(),
           },
           // The shared workspace and its browser profile outlive the computer.
           mounts: mountsFor(session.bot, session.dockerHost),
@@ -334,7 +339,10 @@ async function bootSession(
  * You are on the computer (its screen is open in the dashboard): that is
  * activity, so the idle reaper leaves it alone. Called as a heartbeat.
  */
-export async function touchBotSession(botId: string): Promise<boolean> {
+export async function touchBotSession(botId: string, opts: { driving?: boolean } = {}): Promise<boolean> {
+  // The user is on the screen themselves: what the browser does now is theirs,
+  // and handing it back wakes the bot anyway.
+  if (opts.driving) stopPageWatch(botId);
   const touched = await prisma.botSession.updateMany({
     where: { botId, status: { in: [...ACTIVE_SESSION_STATUSES] } },
     data: { lastActivityAt: new Date() },
@@ -776,6 +784,8 @@ async function drain(sessionId: string): Promise<void> {
     aborts.set(run.id, abort);
     // Filled from the reply below, acted on once this iteration is done.
     let restart: { reason: string | null } | null = null;
+    // The reply stopped to ask the user (the marker line, not a choices card).
+    let asked = false;
     const log = createRunLog(run.id);
     // Valid only while this prompt runs.
     const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length ? grantVault({
@@ -901,6 +911,7 @@ async function drain(sessionId: string): Promise<void> {
         // A computer it asked to restart — but not one it asked for in answer
         // to a restart it already got.
         if (!restartedRun(run.prompt)) restart = splitReply(result.result).restart;
+        asked = (result.result ?? "").split("\n").some((l) => l.trim().startsWith(NEEDS_INPUT_MARKER));
         const specs = parseRoutineBlocks(result.result).routines;
         if (specs.length) {
           const changes = await applyRoutineSpecs(session.botId, specs);
@@ -933,6 +944,20 @@ async function drain(sessionId: string): Promise<void> {
     }
     // Anything it signed into (or out of) during the task reaches the team.
     await shareSignIns(session.botId, session.containerName, session.dockerHost);
+
+    // It asked the user and sleeps until they answer: if what it asked for
+    // happens outside the chat (a sign-in approved on their phone), its
+    // browser moves on, and that wakes it.
+    if (asked && !restart) {
+      await startPageWatch({
+        botId: session.botId,
+        sessionId,
+        runId: run.id,
+        container: session.containerName,
+        dockerHost: session.dockerHost,
+        wake: (p) => enqueueBotPrompt(session.botId, p),
+      }).catch((err) => console.warn("[bots] page watch not armed:", err instanceof Error ? err.message : err));
+    }
 
     // The reply asked for a fresh computer (spec 37). Last, once the reply and
     // its files are safely out of the container this deletes. Never in answer

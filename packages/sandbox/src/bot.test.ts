@@ -24,6 +24,10 @@ import {
   runBotPrompt,
   renderBotDockerfile,
   renderBotEntrypoint,
+  renderBotNewTabPage,
+  renderBotChromePolicy,
+  BOT_NEW_TAB_PAGE,
+  BOT_CHROME_POLICY,
   renderBotMcpConfig,
   renderBotMcpLoginScript,
   renderBotMcpRegisterScript,
@@ -58,6 +62,23 @@ test("the Dockerfile embeds its files and runs as the non-root bot user", () => 
   );
   assert.equal(byPath["/usr/local/bin/nexux-bot-entrypoint"], renderBotEntrypoint());
   assert.equal(byPath[BOT_MCP_CONFIG], renderBotMcpConfig());
+  assert.equal(byPath[BOT_NEW_TAB_PAGE], renderBotNewTabPage());
+  assert.equal(byPath[BOT_CHROME_POLICY], renderBotChromePolicy());
+});
+
+test("new tabs open the quiet local page, and so does the first one", () => {
+  assert.deepEqual(JSON.parse(renderBotChromePolicy()), {
+    NewTabPageLocation: `file://${BOT_NEW_TAB_PAGE}`,
+    HomepageLocation: `file://${BOT_NEW_TAB_PAGE}`,
+    BrowserSignin: 0,
+    PromotionalTabsEnabled: false,
+  });
+  assert.match(renderBotEntrypoint(), /--start-maximized chrome:\/\/newtab\/ /);
+  const page = renderBotNewTabPage();
+  assert.doesNotMatch(page, /https?:\/\//);
+  assert.match(page, /prefers-color-scheme: dark/);
+  // The Nexus mark: five agents around the core.
+  assert.equal(page.match(/<circle /g)?.length, 6);
 });
 
 test("the entrypoint is valid bash", () => {
@@ -456,6 +477,8 @@ test("a computer carries its fingerprint, and the fingerprint follows image, tok
   assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:2", token: "t", mounts }));
   assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "u", mounts }));
   assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "t", mounts: [] }));
+  assert.equal(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "t", mounts, timezone: "UTC" }));
+  assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "t", mounts, timezone: "America/Bogota" }));
 });
 
 test("a woken computer starts clean: old markers and X lock go, and a closed browser stays closed", () => {
