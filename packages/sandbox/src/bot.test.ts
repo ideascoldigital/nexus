@@ -25,6 +25,8 @@ import {
   renderBotDockerfile,
   renderBotEntrypoint,
   renderBotNewTabPage,
+  renderBotThemePolicy,
+  BOT_THEME_POLICY,
   renderBotChromePolicy,
   BOT_NEW_TAB_PAGE,
   BOT_CHROME_POLICY,
@@ -64,6 +66,16 @@ test("the Dockerfile embeds its files and runs as the non-root bot user", () => 
   assert.equal(byPath[BOT_MCP_CONFIG], renderBotMcpConfig());
   assert.equal(byPath[BOT_NEW_TAB_PAGE], renderBotNewTabPage());
   assert.equal(byPath[BOT_CHROME_POLICY], renderBotChromePolicy());
+});
+
+test("the browser wears the bot's colour, in a policy file of its own", () => {
+  assert.deepEqual(JSON.parse(renderBotThemePolicy("#EC4899")!), { BrowserThemeColor: "#ec4899" });
+  for (const bad of [null, undefined, "", "pink", "#fff", "#ec4899; rm -rf /", "oklch(0.7 0.1 300)"]) {
+    assert.equal(renderBotThemePolicy(bad), null);
+  }
+  // Same folder as the image's policy, but not the same file: the image's stays put.
+  assert.equal(BOT_THEME_POLICY.slice(0, BOT_THEME_POLICY.lastIndexOf("/")), BOT_CHROME_POLICY.slice(0, BOT_CHROME_POLICY.lastIndexOf("/")));
+  assert.notEqual(BOT_THEME_POLICY, BOT_CHROME_POLICY);
 });
 
 test("new tabs open the quiet local page, and so does the first one", () => {

@@ -36,6 +36,7 @@ import {
   syncBotSkills,
   stopBotClaudeRuns,
   stopBotContainer,
+  setBotBrowserColor,
   sleepBotContainer,
   wakeBotContainer,
   botContainerConfig,
@@ -304,6 +305,10 @@ async function bootSession(
       await sleep(READY_POLL_MS);
     }
 
+    // Its colour on the browser's frame, so each bot's screen is told apart.
+    await setBotBrowserColor(session.containerName, session.bot.color, target).catch((err) =>
+      console.warn("[bots] could not colour the browser:", err instanceof Error ? err.message : err),
+    );
     // The team's sign-ins, before the first task runs.
     bootProgress.set(sessionId, "Signing in like the rest of the team…");
     await seedComputer(session.botId, session.containerName, session.dockerHost).catch((err) =>
@@ -339,6 +344,18 @@ async function bootSession(
  * You are on the computer (its screen is open in the dashboard): that is
  * activity, so the idle reaper leaves it alone. Called as a heartbeat.
  */
+/** A new colour for the bot reaches its browser now, when its computer is up. */
+export async function applyBotBrowserColor(botId: string): Promise<void> {
+  const session = await prisma.botSession.findFirst({
+    where: { botId, status: "ready" },
+    include: { bot: { select: { color: true } } },
+  });
+  if (!session) return;
+  await setBotBrowserColor(session.containerName, session.bot.color, { host: session.dockerHost }).catch((err) =>
+    console.warn("[bots] could not colour the browser:", err instanceof Error ? err.message : err),
+  );
+}
+
 export async function touchBotSession(botId: string, opts: { driving?: boolean } = {}): Promise<boolean> {
   // The user is on the screen themselves: what the browser does now is theirs,
   // and handing it back wakes the bot anyway.

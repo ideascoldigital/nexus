@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { removeBotFiles } from "@/lib/bot-files";
 import { removeBotProfile } from "@/lib/bot-workspace";
 import { removeCookieSnapshot } from "@/lib/team-cookies";
-import { stopBotSession } from "@/lib/bot-manager";
+import { applyBotBrowserColor, stopBotSession } from "@/lib/bot-manager";
 import { botDataFor, botInputSchema } from "@/lib/bot-view";
 import { missingEndpoint } from "@/lib/docker-endpoints";
 import { projectGoesWithChat, tearDownProject } from "@/lib/project-teardown";
@@ -31,6 +31,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "That Docker endpoint no longer exists." }, { status: 400 });
   }
   const bot = await prisma.bot.update({ where: { id: botId }, data: botDataFor(parsed.data, Prisma.DbNull) as Prisma.BotUpdateInput });
+  if (parsed.data.color !== undefined) void applyBotBrowserColor(botId);
   return NextResponse.json(bot);
 }
 

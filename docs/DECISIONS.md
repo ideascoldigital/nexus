@@ -1122,3 +1122,15 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
   - The same policy sets `BrowserSignin: 0` to drop the "Sign in to Chromium?" bubble. That is the browser's own Google account (sync); signing in on websites, Google included, is unaffected.
 
 **Not done:** the page's date follows the container's locale (`C.UTF-8`, so English), not the user's language.
+
+## D-114 — The bot's colour reaches its browser as a policy Nexus writes per computer (2026-12-10)
+
+**Context:** every bot's screen looked the same, so moving between bots gave no cue whose computer was open. Bots already have a colour (their avatar, the user's bubbles).
+
+**Decision:** Nexus writes `{"BrowserThemeColor": "<bot colour>"}` to `/etc/chromium/policies/managed/nexux-theme.json` with `docker exec -u 0`.
+- **When:** when a computer becomes ready (new or woken), and on `PATCH /api/bots/:id` with a colour while it is up.
+- **Live:** Chromium watches its policy folder and repaints within seconds. A colour change needs no browser restart and no new computer, and no tabs are lost. Checked on Chromium 156.
+- **Per computer, not in the image:** the image is shared by every bot. The image's own policy (`nexux.json`, D-113) is a separate file and stays put.
+- **Only root writes it:** the folder is root's, so the bot user (and Claude inside it) can't change browser policies.
+- **Validation:** only `#rrggbb` reaches the file, which is the same rule the bot form enforces. Anything else removes the theme.
+- **Palette:** Chromium builds its own palette from the colour, a dark frame for dark colours and a light one for light colours, so the tabs stay readable.

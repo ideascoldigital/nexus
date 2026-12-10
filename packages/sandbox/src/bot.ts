@@ -1054,6 +1054,33 @@ export async function getBotCookies(
   return JSON.parse(res.stdout) as BotCookie[];
 }
 
+/** The bot's colour on its browser's frame: a policy file of its own, written per computer. */
+export const BOT_THEME_POLICY = "/etc/chromium/policies/managed/nexux-theme.json";
+
+/** BrowserThemeColor for a `#rrggbb` colour; null for anything else (no theme). */
+export function renderBotThemePolicy(color: string | null | undefined): string | null {
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? JSON.stringify({ BrowserThemeColor: color.toLowerCase() }) : null;
+}
+
+/**
+ * Paint the browser with the bot's colour. Chromium watches its policy folder
+ * and repaints within seconds, so this works on a running browser: no restart,
+ * no lost tabs. The folder is root's (the bot user can't change policies).
+ */
+export async function setBotBrowserColor(
+  name: string,
+  color: string | null | undefined,
+  target?: DockerTarget | null,
+): Promise<void> {
+  const policy = renderBotThemePolicy(color);
+  const script = policy ? `umask 022 && cat > ${BOT_THEME_POLICY}` : `rm -f ${BOT_THEME_POLICY}`;
+  const res = await docker(target, ["exec", "-i", "-u", "0", name, "sh", "-c", script], {
+    stdin: policy ?? "",
+    timeoutMs: 15_000,
+  });
+  if (res.code !== 0) throw new Error(`could not set the browser's colour: ${tail(res.stderr, 200)}`);
+}
+
 /** A tab of the bot's browser, as DevTools lists it. */
 export type BotPage = { url: string; title: string };
 
