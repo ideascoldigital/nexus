@@ -88,6 +88,45 @@ test("the port the sidecar reports is the one lib.rs listens for", () => {
   );
 });
 
+test("no capability pins the sidecar to a port", () => {
+  // The sidecar's port is ephemeral, so a capability scoped to one number
+  // matches nothing and Tauri refuses the call. The page swallows that, and
+  // the feature just stops — which is how zoom died for weeks (D-117).
+  const dir = "apps/native/src-tauri/capabilities";
+  for (const file of fs.readdirSync(path.join(ROOT, dir))) {
+    const urls: string[] = readJson(`${dir}/${file}`).remote?.urls ?? [];
+    for (const url of urls) {
+      assert.ok(
+        !/:\d+(\/|$)/.test(url),
+        `${file} grants ${url}: a fixed port, which the sidecar no longer has`,
+      );
+    }
+  }
+});
+
+test("the app's own page may set the zoom, on whatever port it got", () => {
+  const cap = readJson("apps/native/src-tauri/capabilities/sidecar.json");
+  assert.ok(cap.permissions.includes("allow-set-zoom"));
+  assert.ok(
+    cap.remote.urls.includes("http://127.0.0.1:*/*"),
+    "sidecar.json no longer covers the sidecar's origin on any port",
+  );
+});
+
+test("the page's zoom steps and the shell's clamp share their ends", () => {
+  const libRs = read("apps/native/src-tauri/src/lib.rs");
+  const appearance = read("apps/web/src/lib/appearance.ts");
+  const steps = appearance
+    .match(/export const ZOOM_STEPS = \[([^\]]+)\]/)?.[1]
+    .split(",")
+    .map(Number);
+  assert.ok(steps?.length, "appearance.ts no longer declares ZOOM_STEPS");
+  const min = Number(libRs.match(/const ZOOM_MIN: f64 = ([\d.]+);/)?.[1]);
+  const max = Number(libRs.match(/const ZOOM_MAX: f64 = ([\d.]+);/)?.[1]);
+  assert.equal(steps[0], min, "the lowest step and lib.rs's ZOOM_MIN differ");
+  assert.equal(steps.at(-1), max, "the highest step and lib.rs's ZOOM_MAX differ");
+});
+
 test("the window opens on the bundled placeholder, not on the sidecar", () => {
   const conf = readJson("apps/native/src-tauri/tauri.conf.json");
   const libRs = read("apps/native/src-tauri/src/lib.rs");

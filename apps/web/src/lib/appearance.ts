@@ -29,8 +29,11 @@ export const LAYOUT_WIDTH_KEY = "nexux:layout-width";
 export const ZOOM_KEY = "nexux:zoom";
 export const THEME_KEY = "nexux:theme";
 
-/** The steps ⌘+ / ⌘− walk through, as a browser's own zoom does. */
-export const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+/**
+ * The steps ⌘+ / ⌘− walk through, as a browser's own zoom does. 50%–200%:
+ * the shell clamps to the same ends (`ZOOM_MIN` / `ZOOM_MAX` in lib.rs).
+ */
+export const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 /** A stored zoom, or 1 when it is missing or nonsense. */
 export function parseZoom(raw: string | null): number {
@@ -79,7 +82,11 @@ export function canZoom(): boolean {
 }
 
 function applyZoom(level: number) {
-  void shell()?.invoke("set_zoom", { level }).catch(() => undefined);
+  // A refusal here leaves Settings showing a zoom the window never got, so say
+  // why: the shell's capability no longer matches this page's origin (D-117).
+  void shell()
+    ?.invoke("set_zoom", { level })
+    .catch((e) => console.warn("[nexux] the desktop shell refused set_zoom:", e));
 }
 
 // --- stores -------------------------------------------------------------------
