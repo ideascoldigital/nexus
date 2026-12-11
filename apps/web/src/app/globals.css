@@ -195,6 +195,14 @@ html[data-titlebar="overlay"] .titlebar-only {
   background: transparent;
 }
 
+/* A textarea that wraps never scrolls sideways — but at a zoom like 110% its
+   width rounds a fraction of a pixel short of its content, and with the
+   always-on scrollbars above that showed a horizontal bar under the
+   composer's text. */
+textarea:not([wrap="off"]) {
+  overflow-x: hidden;
+}
+
 /* Bot faces (spec 31): at rest a bot leans and glances up-left; pointed at,
    it turns to face you with a little spring. Plain HTML boxes (see
    bot-avatar.tsx): WebKit does not animate transforms on SVG <g>. */
