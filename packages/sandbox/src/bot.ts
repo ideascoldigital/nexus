@@ -510,28 +510,68 @@ const NEW_TAB_MARK = [
 ].join("\n");
 
 /**
+ * Shortcuts under the clock. DuckDuckGo first: it is Debian Chromium's own
+ * search engine (and stays the address bar's), so the new tab keeps a way to it.
+ * Icons by URL: favicon services give Gmail and Drive the generic Google "G".
+ */
+const S2 = (domain: string) => `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+const GOOGLE_PRODUCT = (p: string) => `https://ssl.gstatic.com/images/branding/product/2x/${p}_2020q4_48dp.png`;
+export const BOT_NEW_TAB_SHORTCUTS = [
+  { name: "DuckDuckGo", url: "https://duckduckgo.com/", icon: S2("duckduckgo.com") },
+  { name: "Google", url: "https://www.google.com/", icon: S2("google.com") },
+  { name: "Gmail", url: "https://mail.google.com/", icon: GOOGLE_PRODUCT("gmail") },
+  { name: "Drive", url: "https://drive.google.com/", icon: GOOGLE_PRODUCT("drive") },
+  { name: "WhatsApp", url: "https://web.whatsapp.com/", icon: S2("whatsapp.com") },
+] as const;
+
+/**
  * A quiet new tab: the Nexus mark, the time, the date and the computer's
- * timezone, nothing to click. Local file, no network, follows light/dark.
+ * timezone, a DuckDuckGo search box and a row of shortcuts. A local file;
+ * only the shortcuts' icons come from the network, with a letter if they don't.
  */
 export function renderBotNewTabPage(): string {
+  const tiles = BOT_NEW_TAB_SHORTCUTS.map(
+    ({ name, url, icon }) =>
+      `  <a class="tile" href="${url}"><span class="icon"><b>${name[0]}</b><img src="${icon.replace(/&/g, "&amp;")}" alt="" onerror="this.remove()"></span><span class="label">${name}</span></a>`,
+  ).join("\n");
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <title>New tab</title>
 <style>
-  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #2b2b2b; --muted: #8a8a86; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #1f1f1f; --fg: #e8e8e6; --muted: #8d8d89; } }
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #2b2b2b; --muted: #8a8a86; --field: #ffffff; --line: #e2e2de; --hover: #ecece8; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1f1f1f; --fg: #e8e8e6; --muted: #8d8d89; --field: #2a2a2a; --line: #363636; --hover: #2c2c2c; } }
   html, body { height: 100%; margin: 0; }
   body {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
     background: var(--bg); color: var(--fg);
-    font-family: "DejaVu Sans", "Liberation Sans", system-ui, sans-serif; user-select: none;
+    font-family: "DejaVu Sans", "Liberation Sans", system-ui, sans-serif;
   }
   #mark { width: 64px; height: 64px; margin-bottom: 14px; opacity: .9; }
-  #time { font-size: 88px; font-weight: 300; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
-  #date { font-size: 17px; color: var(--muted); }
-  #zone { font-size: 12px; color: var(--muted); opacity: .7; margin-top: 6px; }
+  #time { font-size: 88px; font-weight: 300; letter-spacing: -2px; font-variant-numeric: tabular-nums; user-select: none; }
+  #date { font-size: 17px; color: var(--muted); user-select: none; }
+  #zone { font-size: 12px; color: var(--muted); opacity: .7; margin-top: 6px; user-select: none; }
+  form { margin-top: 34px; width: min(520px, calc(100vw - 32px)); }
+  input {
+    box-sizing: border-box; width: 100%; padding: 12px 18px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--field); color: var(--fg); font: inherit; font-size: 15px; outline: none;
+  }
+  input:focus { border-color: #ba93fb; }
+  input::placeholder { color: var(--muted); }
+  nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 18px; }
+  .tile {
+    display: flex; flex-direction: column; align-items: center; gap: 8px; width: 88px; padding: 12px 0 10px;
+    border-radius: 12px; color: var(--fg); text-decoration: none;
+  }
+  .tile:hover, .tile:focus-visible { background: var(--hover); outline: none; }
+  .icon {
+    position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+    background: var(--field); border: 1px solid var(--line); overflow: hidden;
+  }
+  .icon b { font-size: 16px; font-weight: 600; color: var(--muted); }
+  .icon img { position: absolute; width: 24px; height: 24px; top: 7px; left: 7px; object-fit: contain; background: var(--field); }
+  .label { font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -539,6 +579,12 @@ ${NEW_TAB_MARK}
 <div id="time"></div>
 <div id="date"></div>
 <div id="zone"></div>
+<form action="https://duckduckgo.com/" method="get" role="search">
+  <input name="q" type="search" placeholder="Search with DuckDuckGo" autocomplete="off" aria-label="Search with DuckDuckGo">
+</form>
+<nav>
+${tiles}
+</nav>
 <script>
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const date = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });

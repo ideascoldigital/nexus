@@ -1119,6 +1119,7 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **New tab:** `/etc/chromium/policies/managed/nexux.json` sets `NewTabPageLocation` and `HomepageLocation` to a local `file://` page, and Chromium starts on `chrome://newtab/`, so the address bar stays empty.
   - The page shows the Nexus mark, the time, the date and the timezone. Inline, no network.
   - It is not an http(s) URL, so the page watch (D-112) never counts it as a move.
+  - It keeps a way to DuckDuckGo, which is Debian Chromium's default search engine (no one in the project chose it) and was what the new tab showed before. The page has a "Search with DuckDuckGo" box and shortcuts to DuckDuckGo, Google, Gmail, Drive and WhatsApp. The address bar still searches with DuckDuckGo. Only the shortcuts' icons come from the network (Google's favicon service and gstatic's product icons, since favicon services give Gmail and Drive the plain Google "G"), with the shortcut's first letter when an icon doesn't load.
   - The same policy sets `BrowserSignin: 0` to drop the "Sign in to Chromium?" bubble. That is the browser's own Google account (sync); signing in on websites, Google included, is unaffected.
 
 **Not done:** the page's date follows the container's locale (`C.UTF-8`, so English), not the user's language.
@@ -1134,3 +1135,14 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Only root writes it:** the folder is root's, so the bot user (and Claude inside it) can't change browser policies.
 - **Validation:** only `#rrggbb` reaches the file, which is the same rule the bot form enforces. Anything else removes the theme.
 - **Palette:** Chromium builds its own palette from the colour, a dark frame for dark colours and a light one for light colours, so the tabs stay readable.
+
+## D-115 — Updates ask GitHub anonymously first; a saved token is only a fallback (2026-12-10)
+
+**Context:** D-93 sent any saved GitHub credential along with the update check, because the repo was private then. Now the repo is public. A saved token that had died (revoked or expired) made GitHub answer 401 to a request that needed no token at all. The background updater (`self-update.ts`) had no fallback, so an install with a stale credential in Settings stopped updating without any notice. The statusbar route already retried anonymously; the updater didn't.
+
+**Decision:** one helper, `githubFetch` (`lib/github-token.ts`), for every call to the Nexus repo: the update check, the tag commit and the asset download.
+- **Anonymous first.** It sends no token and doesn't even look one up.
+- **Token only when it can help:** a 404 (a private repo hides itself) or a 403/429 (the anonymous limit of 60 calls an hour, e.g. many installs behind one office IP).
+- **A dead token changes nothing:** if the token answers 401, the anonymous answer is the one reported.
+
+**Consequence:** end users never need a GitHub account or credential for Nexus to update. Installs that are already stuck (v0.5.22 and earlier with a dead credential) get unstuck by updating once by hand (`brew upgrade --cask nexus`, or removing the dead credentials).

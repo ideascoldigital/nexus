@@ -25,6 +25,7 @@ import {
   renderBotDockerfile,
   renderBotEntrypoint,
   renderBotNewTabPage,
+  BOT_NEW_TAB_SHORTCUTS,
   renderBotThemePolicy,
   BOT_THEME_POLICY,
   renderBotChromePolicy,
@@ -87,7 +88,13 @@ test("new tabs open the quiet local page, and so does the first one", () => {
   });
   assert.match(renderBotEntrypoint(), /--start-maximized chrome:\/\/newtab\/ /);
   const page = renderBotNewTabPage();
-  assert.doesNotMatch(page, /https?:\/\//);
+  // Nothing loads from the network but the shortcuts' icons; links are only links.
+  for (const m of page.matchAll(/(?:src|action)="(https?:[^"]+)"/g)) {
+    assert.match(m[1], /^https:\/\/(www\.google\.com\/s2\/favicons\?|ssl\.gstatic\.com\/images\/branding\/product\/|duckduckgo\.com\/$)/);
+  }
+  assert.match(page, /<form action="https:\/\/duckduckgo\.com\/" method="get"/);
+  for (const s of BOT_NEW_TAB_SHORTCUTS) assert.ok(page.includes(`href="${s.url}"`), s.name);
+  assert.equal(BOT_NEW_TAB_SHORTCUTS[0].name, "DuckDuckGo");
   assert.match(page, /prefers-color-scheme: dark/);
   // The Nexus mark: five agents around the core.
   assert.equal(page.match(/<circle /g)?.length, 6);
