@@ -1096,3 +1096,12 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Limits:** up to 10 files and about 18 MB in all, so the base64 message stays under Gmail's 25 MB. Over that, the tool says to share the files from Drive.
 
 **Not done:** the email card a bot shows for review still carries only text.
+
+## D-113 — A bot's files open in the chat, not as a download link (2026-12-10)
+
+**Context:** the files a bot hands over (spec 31) were `<a download>` chips. The desktop app's webview ignores download links, so clicking `AUDIT.md` did nothing. The "Download" link under a full-size image had the same problem.
+
+**Decision:**
+- **Viewer:** a click opens a dialog. Markdown is rendered, text files (txt, csv, json, html as text…) are shown as text, and images are shown as images. Other files say they can't be shown.
+- **Open / Save to Downloads:** `POST /api/bots/:id/files/:run/:name` copies the file into `~/Downloads` (never overwriting: `AUDIT (1).md`). Then it opens the file with the system's app (`open`) or shows it in its folder (`save`). The route takes local JSON requests only (`localRequestRejection`).
+- **What may open:** "Open" is limited to documents, images and media (pdf, Office, md, csv, mp4…). A bot names its files, so anything that could run (`.command`, `.sh`, `.app`, `.exe`, `.html`…) is only saved.

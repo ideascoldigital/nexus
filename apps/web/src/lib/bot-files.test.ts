@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { contentTypeFor, findOutboxRefs, outboxName, rewriteOutboxRefs } from "./bot-files";
+import { contentTypeFor, fileOpenerCommand, findOutboxRefs, freeFilePath, openableBotFile, outboxName, previewKind, rewriteOutboxRefs } from "./bot-files";
 
 test("outbox references: names inside the outbox only, no traversal", () => {
   assert.equal(outboxName("outbox://slide-1.png"), "slide-1.png");
@@ -46,4 +46,26 @@ test("content types: images and documents known, html never served as html", () 
   assert.equal(contentTypeFor("a.pdf"), "application/pdf");
   assert.match(contentTypeFor("page.html"), /^text\/plain/);
   assert.equal(contentTypeFor("blob.bin"), "application/octet-stream");
+});
+
+test("a bot's file: what the chat shows, and what the system may open", () => {
+  assert.equal(previewKind("AUDIT.md"), "markdown");
+  assert.equal(previewKind("datos.csv"), "text");
+  assert.equal(previewKind("slide.PNG"), "image");
+  assert.equal(previewKind("informe.pdf"), "none");
+  for (const ok of ["informe.pdf", "AUDIT.md", "plan.xlsx", "foto.jpg"]) assert.equal(openableBotFile(ok), true, ok);
+  for (const no of ["run.command", "x.sh", "setup.exe", "page.html", "a.svg", "Makefile"]) assert.equal(openableBotFile(no), false, no);
+});
+
+test("saving never overwrites: AUDIT.md, then AUDIT (1).md", () => {
+  const taken = new Set(["/d/AUDIT.md", "/d/AUDIT (1).md"]);
+  assert.equal(freeFilePath("/d", "AUDIT.md", (p) => taken.has(p)), "/d/AUDIT (2).md");
+  assert.equal(freeFilePath("/d", "nuevo.pdf", (p) => taken.has(p)), "/d/nuevo.pdf");
+});
+
+test("open or show in folder, per platform, the path as one argument", () => {
+  assert.deepEqual(fileOpenerCommand("darwin", "/u/Downloads/a b.pdf", false), ["open", "/u/Downloads/a b.pdf"]);
+  assert.deepEqual(fileOpenerCommand("darwin", "/u/Downloads/a.pdf", true), ["open", "-R", "/u/Downloads/a.pdf"]);
+  assert.deepEqual(fileOpenerCommand("win32", "C:\\U\\a.pdf", true), ["explorer.exe", "/select,C:\\U\\a.pdf"]);
+  assert.deepEqual(fileOpenerCommand("linux", "/home/u/Downloads/a.pdf", true), ["xdg-open", "/home/u/Downloads"]);
 });

@@ -20,7 +20,7 @@ import { PATCH as touchSession } from "./bots/[botId]/session/route";
 import { GET as listRoutines, POST as createRoutine } from "./bots/[botId]/routines/route";
 import { DELETE as deleteRoutine, PATCH as patchRoutine } from "./bots/[botId]/routines/[routineId]/route";
 import { applyRoutineSpecs } from "@/lib/bot-routine-store";
-import { GET as botFile } from "./bots/[botId]/files/[runId]/[name]/route";
+import { GET as botFile, POST as botFileAction } from "./bots/[botId]/files/[runId]/[name]/route";
 import { botFilesDir } from "@/lib/bot-files";
 import { deliverHandoffs, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots } from "@/lib/bot-manager";
 
@@ -337,6 +337,23 @@ test("a bot's files are served sandboxed, and nothing outside its folder is", as
   ]) {
     assert.equal((await botFile(json("/f", "GET"), p(bad))).status, 404, JSON.stringify(bad));
   }
+});
+
+test("opening a bot's file from the chat: local JSON requests only, known files only, never something that runs", async () => {
+  const dir = botFilesDir("bot1", "run2");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(`${dir}/run me.command`, "#!/bin/sh\necho hi");
+  const at = (name: string) => p({ botId: "bot1", runId: "run2", name: encodeURIComponent(name) });
+  const local = (body: unknown) =>
+    new NextRequest("http://127.0.0.1:3333/f", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  // A page on another site can't make Nexus act: no JSON content type, refused.
+  const plain = new NextRequest("http://127.0.0.1:3333/f", { method: "POST", body: JSON.stringify({ action: "save" }), headers: { "content-type": "text/plain" } });
+  assert.equal((await botFileAction(plain, at("run me.command"))).status, 403);
+  assert.equal((await botFileAction(local({ action: "open" }), at("missing.pdf"))).status, 404);
+  assert.equal((await botFileAction(local({ action: "delete" }), at("run me.command"))).status, 400);
+  const refused = await botFileAction(local({ action: "open" }), at("run me.command"));
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /only saved/);
 });
 
 test("handoffs go to named teammates only, and chains stop", async () => {

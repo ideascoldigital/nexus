@@ -124,3 +124,47 @@ export function contentTypeFor(name: string): string {
 }
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)$/i;
+
+/** How the chat shows a file a bot handed over, before anything leaves Nexus. */
+export type PreviewKind = "markdown" | "text" | "image" | "none";
+
+export function previewKind(name: string): PreviewKind {
+  const ext = path.extname(name).toLowerCase();
+  if (ext === ".md" || ext === ".markdown") return "markdown";
+  if (IMAGE_EXT.test(name)) return "image";
+  if ([".txt", ".csv", ".tsv", ".json", ".html", ".xml", ".yaml", ".yml", ".log"].includes(ext)) return "text";
+  return "none";
+}
+
+/**
+ * What "Open" may hand to the system's default app: documents, images and
+ * media. A bot names its files, so anything that could run when opened (a
+ * .command, .sh, .app, .exe…) is only ever saved and shown in its folder.
+ */
+const OPENABLE = new Set([
+  ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic",
+  ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".log",
+  ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf", ".pages", ".numbers", ".key",
+  ".mp3", ".wav", ".m4a", ".mp4", ".mov", ".webm",
+  ".zip",
+]);
+
+export function openableBotFile(name: string): boolean {
+  return OPENABLE.has(path.extname(name).toLowerCase());
+}
+
+/** A free path for `name` in `dir`: "AUDIT.md", then "AUDIT (1).md", "AUDIT (2).md"… */
+export function freeFilePath(dir: string, name: string, exists: (p: string) => boolean = fs.existsSync): string {
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  let candidate = path.join(dir, name);
+  for (let i = 1; exists(candidate); i++) candidate = path.join(dir, `${stem} (${i})${ext}`);
+  return candidate;
+}
+
+/** The OS command that opens a saved file, or shows it selected in its folder. */
+export function fileOpenerCommand(platform: NodeJS.Platform, file: string, reveal: boolean): string[] {
+  if (platform === "darwin") return reveal ? ["open", "-R", file] : ["open", file];
+  if (platform === "win32") return reveal ? ["explorer.exe", `/select,${file}`] : ["explorer.exe", file];
+  return ["xdg-open", reveal ? path.dirname(file) : file];
+}

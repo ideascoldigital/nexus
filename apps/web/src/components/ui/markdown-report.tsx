@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ChevronLeft, ChevronRight, Download, FileWarning } from "lucide-react";
 
+import { BotFileChip, BotFileSaveButton } from "@/components/ui/bot-file-chip";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -121,14 +122,19 @@ export function ImageLightbox({
               )}
             </div>
             <div className="flex items-center gap-3">
-              <a
-                href={current.src}
-                download
-                className="inline-flex w-fit items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download
-              </a>
+              {BOT_FILE.test(current.src) ? (
+                // The desktop webview ignores download links: Nexus saves it.
+                <BotFileSaveButton href={current.src} />
+              ) : (
+                <a
+                  href={current.src}
+                  download
+                  className="inline-flex w-fit items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </a>
+              )}
               {many && (
                 <div className="ml-auto flex gap-1.5">
                   {images.map((im, i) => (
@@ -392,15 +398,8 @@ export const MarkdownReport = memo(function MarkdownReport({
                 {children} (no longer available)
               </span>
             ) : href && BOT_FILE.test(href) ? (
-              // A file a bot handed over: a download, not a page to visit.
-              <a
-                href={href}
-                download
-                className="my-0.5 inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-foreground no-underline hover:bg-muted"
-              >
-                <Download className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{children}</span>
-              </a>
+              // A file a bot handed over: viewed here, opened or saved by Nexus.
+              <BotFileChip href={href}>{children}</BotFileChip>
             ) : parseLocalFileLink(href) ? (
               // A path on this Mac (a file the chat read or changed): the editor.
               <LocalFileAnchor href={href!} className={linkClass}>
