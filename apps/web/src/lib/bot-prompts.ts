@@ -29,7 +29,7 @@ export function renderPageMovedPrompt(page: { from: string; to: string; title?: 
     "This message is from Nexus, not the user. Your browser moved on while you were waiting for them to answer your last message:",
     `- before: ${page.from}`,
     `- now: ${page.to}${page.title ? ` (${page.title})` : ""}`,
-    "They may have done what you asked outside the chat, for example approving the sign-in on their phone. Look at the screen. If you can go on now, carry on with what you were doing, without asking them to confirm it first. If you are still blocked, reply in one short sentence saying what is still missing.",
+    "They may have done what you asked outside the chat, for example approving the sign-in on their phone. Look at the screen. If you can go on now, start your reply with one short sentence, in the language you speak with them, saying what you noticed (for example: \"I can see you approved the sign-in — carrying on.\"), then carry on with what you were doing, without asking them to confirm it first. If you are still blocked, reply in one short sentence saying what is still missing.",
     "This is not an answer from them: if you were waiting for a decision or for something only they can type, do not decide or guess it — just say in one short sentence that you are still waiting for it.",
   ].join("\n");
 }

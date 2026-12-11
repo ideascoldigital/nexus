@@ -1691,6 +1691,8 @@ export async function runBotPrompt(
     onLog?: LogSink;
     /** The reply so far, each time it grows (see nextDraft). */
     onDraft?: (draft: string) => void;
+    /** Each page its browser tools leave it looking at (see pageSeen). */
+    onPage?: (url: string) => void;
     timeoutMs?: number;
     signal?: AbortSignal;
     /** Working directory for Claude; defaults to the scratch BOT_WORKDIR. */
@@ -1698,7 +1700,7 @@ export async function runBotPrompt(
     target?: DockerTarget | null;
   },
 ): Promise<ClaudeRunResult> {
-  const parser = createStreamParser(opts.onLog, opts.onDraft);
+  const parser = createStreamParser(opts.onLog, opts.onDraft, opts.onPage);
   const cwd = opts.cwd ?? BOT_WORKDIR;
   await ensureBotCwd(opts.container, cwd, opts.target);
   const res = await execRemote(buildBotClaudeCommand(prompt, opts), {

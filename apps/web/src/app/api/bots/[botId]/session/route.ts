@@ -34,6 +34,6 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
 export async function PATCH(req: NextRequest, { params }: Params) {
   const { botId } = await params;
   const body = (await req.json().catch(() => null)) as { driving?: unknown } | null;
-  const alive = await touchBotSession(botId, { driving: body?.driving === true });
-  return NextResponse.json({ ok: alive }, { status: alive ? 200 : 404 });
+  const { alive, pageMoved } = await touchBotSession(botId, { driving: body?.driving === true });
+  return NextResponse.json({ ok: alive, pageMoved }, { status: alive ? 200 : 404 });
 }

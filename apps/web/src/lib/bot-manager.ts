@@ -57,7 +57,7 @@ import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
 import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot-workspace";
 import { seedComputer, shareFromComputer } from "@/lib/team-cookies";
-import { startPageWatch, stopPageWatch } from "@/lib/bot-page-watch";
+import { drivingPageMove, startPageWatch, type PageMove } from "@/lib/bot-page-watch";
 import {
   findTeammate,
   handoffForClaude,
@@ -356,10 +356,14 @@ export async function applyBotBrowserColor(botId: string): Promise<void> {
   );
 }
 
-export async function touchBotSession(botId: string, opts: { driving?: boolean } = {}): Promise<boolean> {
-  // The user is on the screen themselves: what the browser does now is theirs,
-  // and handing it back wakes the bot anyway.
-  if (opts.driving) stopPageWatch(botId);
+export async function touchBotSession(
+  botId: string,
+  opts: { driving?: boolean } = {},
+): Promise<{ alive: boolean; pageMoved: PageMove | null }> {
+  // The user is on the screen themselves: the page watch doesn't wake the bot
+  // under their hands, and says where the browser went so the screen can offer
+  // to hand it back (bot-page-watch.ts).
+  const pageMoved = opts.driving ? drivingPageMove(botId) : null;
   const touched = await prisma.botSession.updateMany({
     where: { botId, status: { in: [...ACTIVE_SESSION_STATUSES] } },
     data: { lastActivityAt: new Date() },
@@ -371,7 +375,7 @@ export async function touchBotSession(botId: string, opts: { driving?: boolean }
     const s = await prisma.botSession.findFirst({ where: { botId, status: "ready" } });
     if (s) void shareSignIns(botId, s.containerName, s.dockerHost);
   }
-  return touched.count > 0;
+  return { alive: touched.count > 0, pageMoved };
 }
 
 const SHARE_EVERY_MS = 30_000;
@@ -803,6 +807,8 @@ async function drain(sessionId: string): Promise<void> {
     let restart: { reason: string | null } | null = null;
     // The reply stopped to ask the user (the marker line, not a choices card).
     let asked = false;
+    // The page its browser was on when it last looked: what it asked about.
+    let seenUrl: string | null = null;
     const log = createRunLog(run.id);
     // Valid only while this prompt runs.
     const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length ? grantVault({
@@ -862,6 +868,7 @@ async function drain(sessionId: string): Promise<void> {
         cwd: botWorkdir(session.bot.name),
         onLog: log.sink,
         onDraft: (draft) => setRunDraft(run.id, draft),
+        onPage: (url) => void (seenUrl = url),
         timeoutMs: RUN_TIMEOUT_MS,
         signal: abort.signal,
       });
@@ -972,6 +979,7 @@ async function drain(sessionId: string): Promise<void> {
         runId: run.id,
         container: session.containerName,
         dockerHost: session.dockerHost,
+        seenUrl,
         wake: (p) => enqueueBotPrompt(session.botId, p),
       }).catch((err) => console.warn("[bots] page watch not armed:", err instanceof Error ? err.message : err));
     }

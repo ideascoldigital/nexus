@@ -231,7 +231,10 @@ export const signInBotMcp = (id: string, server: string) =>
 
 /** Keeps the computer awake while its screen is open. */
 export const touchBotComputer = (id: string, driving = false) =>
-  call<{ ok: boolean }>(`/api/bots/${id}/session`, { method: "PATCH", body: JSON.stringify({ driving }) });
+  call<{ ok: boolean; pageMoved?: { from: string; to: string; title?: string } | null }>(`/api/bots/${id}/session`, {
+    method: "PATCH",
+    body: JSON.stringify({ driving }),
+  });
 
 export const createBotRoutine = (botId: string, input: BotRoutineInput) =>
   call<BotRoutine>(`/api/bots/${botId}/routines`, { method: "POST", body: JSON.stringify(input) });

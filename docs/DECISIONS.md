@@ -1097,9 +1097,12 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Ends when:**
   - the chat gets a newer run (the user wrote, handed back the screen, a routine fired);
   - the computer stops;
-  - the user takes control (the screen's heartbeat says `driving`);
+  - (it does *not* end when the user takes control — see "While the user drives" below);
   - 15 minutes pass.
 - **Limit:** after two wakes in a row without a word from the user, it stops watching.
+- **While the user drives** (added the same day, after a sign-in approved on the phone while the user had control went unnoticed): the watch keeps looking but doesn't wake the bot under their hands. The screen's heartbeat comes every 10 s while driving and carries where the page went. The footer then says the page moved on and offers **Give back control**, and handing back wakes the bot as always. If they stop driving without handing back (no heartbeat for 30 s), the move wakes the bot.
+- **Approved before the watch is armed** (added the same day, after a bot on a remote endpoint never woke): the phone gets the prompt as soon as the bot types the password, and the bot spends seconds more writing its question. Then Nexus copies sign-ins over SSH before arming the watch. A quick approval lands in that gap: the first look already shows the inbox, and nothing ever moves. So the run remembers the last `- Page URL:` its Playwright tools reported. If that page is gone when the watch is armed, it stands in for the active tab, and the watch counts that as a move once two polls agree. A watch that can't read the tabs when armed now says so in the log, instead of giving up silently.
+- **Saying so:** the wake prompt asks the bot to open with one short sentence on what it noticed ("I can see you approved the sign-in — carrying on.") before carrying on, so the user isn't left wondering whether it saw.
 - **Prompt:** the system prompt tells the bot to leave the browser on the page and not ask the user to come back and confirm.
 
 **Why not wait inside the turn:**
@@ -1146,3 +1149,29 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **A dead token changes nothing:** if the token answers 401, the anonymous answer is the one reported.
 
 **Consequence:** end users never need a GitHub account or credential for Nexus to update. Installs that are already stuck (v0.5.22 and earlier with a dead credential) get unstuck by updating once by hand (`brew upgrade --cask nexus`, or removing the dead credentials).
+
+## D-116 — A vault login is named after its site and its user, and vault_fill won't guess between accounts (2026-12-10)
+
+**Context:** the vault's login form has no name field. A login was named after its first website, and names are unique per type, so a second Gmail account was refused as "There is already a login named mail.google.com". Bots also pick an entry by that name (`vault_fill`), and fall back to matching the website, which with two accounts would have taken the first one without saying so.
+
+**Decision:**
+- **Name:** a login with no typed name is `site (username)`, e.g. `mail.google.com (ana@gmail.com)`, or just the site when there is no username.
+- **Clashes:** a name Nexus made (a login's, or a card's label) never blocks a save. It gets " 2", " 3"… instead, compared ignoring case like `vault_fill`'s lookup. A name the user typed must still be free (409).
+- **Edits:** changing a login's site or username renames it when its name was one Nexus made, including the old bare-site names. A name the user chose stays.
+- **No guessing:** `vault_fill` by site alone answers 409 when several entries share that site, listing their names. That way a bot never types the wrong account's password. By name, or with only one entry for the site, nothing changes.
+
+**Not done:** existing entries keep their old names until their site or username is edited.
+
+## D-117 — The zoom capability covers any port, and a test keeps every capability that way (2026-12-10)
+
+**Context:** in the desktop app neither ⌘+ / ⌘− / ⌘0 nor the zoom presets in Settings changed the zoom. The page owns the number and asks the shell to apply it (`set_zoom`), and the only thing letting it ask was `capabilities/sidecar.json`, scoped to `http://127.0.0.1:3030/*`. D-83 moved the sidecar to an ephemeral port, so that scope matched nothing. Tauri refused every call, and the page swallowed the refusal: Settings and the status bar showed the new percentage, and it was saved for the next launch, but the window never zoomed. The menu shortcuts go through the same page hook, so they died with it. The other capabilities granted to the page (title-bar drag, links, notifications) already used `127.0.0.1:*`, which is why only zoom broke.
+
+**Decision:**
+- `sidecar.json` grants `allow-set-zoom` to `localhost:*` and `127.0.0.1:*`, like the other capabilities. It is still the page's only reach into the app's commands.
+- A parity test fails if any capability's `remote.urls` names a port, and checks that the zoom capability covers the sidecar on any port.
+- Zoom runs from 50% to 200%. The page's `ZOOM_STEPS` and the shell's clamp (`ZOOM_MIN` / `ZOOM_MAX` in lib.rs) share those ends, and a test keeps them equal.
+- A refused `set_zoom` is logged to the console instead of being swallowed.
+
+**Not chosen:** Tauri's `zoomHotkeysEnabled`. It zooms the webview natively, behind the page's back, so Settings and the status bar would show a stale number and nothing would be saved for the next launch.
+
+**Consequence:** capabilities are compiled into the app binary, so the fix only reaches users in a new release.

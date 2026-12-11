@@ -40,6 +40,8 @@ import { touchBotComputer, type BotFeed, type BotListItem } from "@/services/bot
 import { openExternal } from "@/services/updates";
 
 const HEARTBEAT_MS = 60_000;
+/** While you drive, a sign-in going through shows up within seconds. */
+const DRIVING_HEARTBEAT_MS = 10_000;
 
 export type ComputerState = "asleep" | "waking" | "awake" | "working" | "error";
 
@@ -312,14 +314,19 @@ function ComputerSurface({
 
   // Your time on the screen is activity: without this the idle reaper only
   // counts chat messages, and puts the computer to sleep while you are using it.
-  // Taking control beats at once: while you drive, the bot stops watching its
-  // browser for a sign-in done elsewhere (bot-page-watch.ts).
+  // Taking control beats at once, and often while you drive: if the bot was
+  // waiting on a sign-in and its browser moves on under your hands (approved
+  // on your phone), the footer offers to hand it back (bot-page-watch.ts).
   const live = Boolean(url);
+  const [movedOn, setMovedOn] = useState<{ to: string } | null>(null);
   useEffect(() => {
     if (!live) return;
-    const beat = () => void touchBotComputer(bot.id, inControl).catch(() => {});
+    const beat = () =>
+      void touchBotComputer(bot.id, inControl)
+        .then((r) => inControl && setMovedOn(r.pageMoved ?? null))
+        .catch(() => {});
     beat();
-    const timer = setInterval(beat, HEARTBEAT_MS);
+    const timer = setInterval(beat, inControl ? DRIVING_HEARTBEAT_MS : HEARTBEAT_MS);
     return () => clearInterval(timer);
   }, [live, bot.id, inControl]);
   // A stray click on a watched screen: say why nothing happened, briefly.
@@ -338,6 +345,7 @@ function ComputerSurface({
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [confirmControl, setConfirmControl] = useState(false);
   const takeControl = () => {
+    setMovedOn(null);
     control.take();
     // The next keystroke should land on the computer, not here.
     frameRef.current?.focus();
@@ -363,6 +371,7 @@ function ComputerSurface({
   // Done driving: the bot checks what you did. The dialog gets out of the way;
   // the anchored screen stays, so you can keep watching while you type.
   const giveBack = () => {
+    setMovedOn(null);
     control.release();
     onHandBack();
     if (!docked) onClose();
@@ -630,7 +639,9 @@ function ComputerSurface({
           ) : (
             <>
               <span className="min-w-0 flex-1 truncate">
-                {inControl
+                {inControl && movedOn
+                  ? `The page moved on to ${movedOn.to.replace(/^https?:\/\//, "")} — if you're signed in, give ${bot.name} its computer back to carry on.`
+                  : inControl
                   ? state === "working"
                     ? "The bot is still working. Stop it in the chat if you need the mouse to yourself."
                     : "Your mouse and keyboard drive this computer. ⌘C and ⌘V copy and paste between your Mac and it."
@@ -638,6 +649,11 @@ function ComputerSurface({
               </span>
               {inControl && (
                 <>
+                  {movedOn && (
+                    <Button size="sm" className="h-7 rounded-full px-3 text-[11.5px]" onClick={giveBack}>
+                      Give back control
+                    </Button>
+                  )}
                   {remoteClip && (
                     <Button
                       size="sm"
