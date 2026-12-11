@@ -1,6 +1,6 @@
 import { Prisma, prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
-import { itemFromInput, toPublicItem, vaultCreateSchema } from "@/lib/vault-items";
+import { itemFromInput, toPublicItem, uniqueName, vaultCreateSchema } from "@/lib/vault-items";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +18,13 @@ export async function POST(req: NextRequest) {
   const built = itemFromInput(parsed.data);
   if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 });
   const { websites, botIds, secret, ...rest } = built.row;
+  // A name Nexus made (a login's site and user, a card's label) never blocks
+  // the save: a second one gets " 2". A name the user typed still must be free.
+  const typed = "name" in parsed.data && Boolean(parsed.data.name?.trim());
+  if (!typed && (rest.type === "login" || rest.type === "card")) {
+    const taken = await prisma.vaultItem.findMany({ where: { type: rest.type }, select: { name: true } });
+    rest.name = uniqueName(rest.name, taken.map((t) => t.name));
+  }
   try {
     const row = await prisma.vaultItem.create({
       data: {
@@ -30,7 +37,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(toPublicItem(row), { status: 201 });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return NextResponse.json({ error: `There is already a ${built.row.type} named “${built.row.name}”` }, { status: 409 });
+      return NextResponse.json({ error: `There is already a ${rest.type} named “${rest.name}”` }, { status: 409 });
     }
     throw err;
   }

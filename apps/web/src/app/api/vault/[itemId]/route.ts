@@ -1,6 +1,18 @@
 import { Prisma, prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
-import { cardLabel, luhnOk, normalizeHost, SECRET_FIELDS, SECRET_NAME, toPublicItem, vaultUpdateSchema, type VaultType } from "@/lib/vault-items";
+import {
+  cardLabel,
+  isDerivedLoginName,
+  loginName,
+  luhnOk,
+  normalizeHost,
+  SECRET_FIELDS,
+  SECRET_NAME,
+  toPublicItem,
+  uniqueName,
+  vaultUpdateSchema,
+  type VaultType,
+} from "@/lib/vault-items";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +48,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       data.websites = websites;
     }
     if (p.username !== undefined) data.username = p.username?.trim() || null;
+    // A name Nexus made follows the site and user it was made from; one the
+    // user chose stays.
+    const oldHost = (item.websites as string[] | null)?.[0];
+    if (p.name === undefined && isDerivedLoginName(item.name, oldHost, item.username)) {
+      const host = (data.websites as string[] | undefined)?.[0] ?? oldHost!;
+      const user = data.username !== undefined ? (data.username as string | null) : item.username;
+      const others = await prisma.vaultItem.findMany({ where: { type: "login", id: { not: itemId } }, select: { name: true } });
+      data.name = uniqueName(loginName(host, user), others.map((o) => o.name));
+    }
   }
   if (p.secret) {
     const allowed = SECRET_FIELDS[type] as readonly string[];

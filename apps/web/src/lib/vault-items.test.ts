@@ -42,7 +42,7 @@ test("each type validates and becomes a row; the public view never carries the s
   const login = vaultCreateSchema.parse({ type: "login", websites: ["https://www.facebook.com"], username: "me@example.com", secret: { password: "hunter2" } });
   const row = itemFromInput(login);
   assert.ok(row.ok);
-  assert.equal(row.row.name, "facebook.com");
+  assert.equal(row.row.name, "facebook.com (me@example.com)");
   assert.deepEqual(row.row.websites, ["facebook.com"]);
 
   const pub = toPublicItem({ ...row.row, id: "v1", lastUsedAt: null, createdAt: new Date(0), updatedAt: new Date(0) });
@@ -80,4 +80,31 @@ test("{{secret:name}} resolves in any string; a server missing one is dropped, n
   assert.deepEqual(Object.keys(r.servers), ["mongodb", "plain"]);
   assert.equal((r.servers.mongodb as { env: Record<string, string> }).env.MDB_MCP_CONNECTION_STRING, "mongodb+srv://u:p@c/");
   assert.deepEqual(r.missing, [{ server: "api", secret: "api-token" }]);
+});
+
+test("two accounts on one site get two names, and a clash gets a number instead of an error", async () => {
+  const { loginName, uniqueName, isDerivedLoginName } = await import("./vault-items");
+  const gmail = (username?: string) =>
+    itemFromInput(vaultCreateSchema.parse({ type: "login", websites: ["https://mail.google.com/mail/u/0/"], username, secret: { password: "x" } }));
+  const a = gmail("ana@gmail.com");
+  const b = gmail("bo@gmail.com");
+  assert.ok(a.ok && b.ok);
+  assert.equal(a.row.name, "mail.google.com (ana@gmail.com)");
+  assert.equal(b.row.name, "mail.google.com (bo@gmail.com)");
+  const bare = gmail();
+  assert.ok(bare.ok && bare.row.name === "mail.google.com");
+  assert.equal(loginName("x.com", "  "), "x.com");
+
+  // vault_fill ignores case, so names that differ only in case are the same name.
+  assert.equal(uniqueName("mail.google.com", []), "mail.google.com");
+  assert.equal(uniqueName("mail.google.com", ["Mail.Google.com"]), "mail.google.com 2");
+  assert.equal(uniqueName("mail.google.com", ["mail.google.com", "mail.google.com 2"]), "mail.google.com 3");
+
+  // Names Nexus made — today's, the old bare-site ones, numbered ones — follow edits; typed ones stay.
+  assert.ok(isDerivedLoginName("mail.google.com (ana@gmail.com)", "mail.google.com", "ana@gmail.com"));
+  assert.ok(isDerivedLoginName("mail.google.com", "mail.google.com", "ana@gmail.com"));
+  assert.ok(isDerivedLoginName("mail.google.com 2", "mail.google.com", null));
+  assert.ok(!isDerivedLoginName("Work Gmail", "mail.google.com", "ana@gmail.com"));
+  assert.ok(!isDerivedLoginName("mail.google.com 2b", "mail.google.com", null));
+  assert.ok(!isDerivedLoginName("mail.google.com", undefined, null));
 });

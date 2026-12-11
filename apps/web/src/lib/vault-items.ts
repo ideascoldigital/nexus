@@ -194,6 +194,36 @@ export const vaultUpdateSchema = z.object({
   secret: z.record(z.string(), z.string().max(20_000)).optional(),
 });
 
+/**
+ * A login's name when the user gives none: its site and whose account it is,
+ * so two accounts on one site (two Gmails) are two names — bots pick an entry
+ * by name (vault_fill).
+ */
+export function loginName(host: string, username: string | null | undefined): string {
+  const u = username?.trim();
+  return u ? `${host} (${u})` : host;
+}
+
+/**
+ * `base`, or `base 2`, `base 3`… — the first that none of `taken` is. Case
+ * doesn't tell names apart, as vault_fill looks them up ignoring it.
+ */
+export function uniqueName(base: string, taken: Iterable<string>): string {
+  const used = new Set([...taken].map((t) => t.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base} ${n}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** Was `name` made by Nexus from these login details (now or before loginName), not typed? */
+export function isDerivedLoginName(name: string, host: string | undefined, username: string | null | undefined): boolean {
+  if (!host) return false;
+  const bases = [loginName(host, username), host];
+  return bases.some((b) => name === b || (name.startsWith(`${b} `) && /^\d+$/.test(name.slice(b.length + 1))));
+}
+
 /** Create input → the row to store (public part + secret), or the problem. */
 export function itemFromInput(input: VaultCreateInput): { ok: true; row: Omit<VaultItemRow, "id" | "lastUsedAt" | "createdAt" | "updatedAt"> } | { ok: false; error: string } {
   const base = { hint: input.hint?.trim() || null, botIds: input.botIds?.length ? input.botIds : null };
@@ -203,7 +233,15 @@ export function itemFromInput(input: VaultCreateInput): { ok: true; row: Omit<Va
       if (websites.length === 0) return { ok: false, error: "That website doesn't look right" };
       return {
         ok: true,
-        row: { ...base, type: "login", name: input.name?.trim() || websites[0]!, websites, username: input.username?.trim() || null, label: null, secret: input.secret },
+        row: {
+          ...base,
+          type: "login",
+          name: input.name?.trim() || loginName(websites[0]!, input.username),
+          websites,
+          username: input.username?.trim() || null,
+          label: null,
+          secret: input.secret,
+        },
       };
     }
     case "secret":
