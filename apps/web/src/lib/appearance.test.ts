@@ -74,3 +74,13 @@ test("theme resolution", () => {
   assert.equal(resolveTheme("light", true), "light");
   assert.equal(resolveTheme("system", false), "light");
 });
+
+test("the appearance bridge is mounted by the root layout, so every view gets ⌘+ / ⌘− / ⌘0", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
+  assert.match(layout, /<AppearanceBridge \/>/);
+  // Not tied to a view that only some layouts render (the bots view has no status bar).
+  const zoomControl = await readFile(new URL("../components/layout/zoom-control.tsx", import.meta.url), "utf8");
+  const control = zoomControl.slice(zoomControl.indexOf("export function ZoomControl"));
+  assert.doesNotMatch(control, /installAppearanceBridge/);
+});
