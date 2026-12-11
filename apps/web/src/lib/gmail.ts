@@ -15,6 +15,7 @@ export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 export const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
+export const GMAIL_UPLOAD_API = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
 
 /** Which Google apps an account is connected for (spec 34 Gmail, spec 36 Calendar, spec 41 Drive, spec 42 Sheets). */
 export type GoogleApp = "gmail" | "calendar" | "drive" | "sheets";
@@ -118,7 +119,51 @@ export type OutgoingMail = {
   /** Reply in a thread: the Message-ID being answered, and the chain before it. */
   inReplyTo?: string;
   references?: string;
+  /** Files sent with it; the message becomes multipart/mixed. */
+  attachments?: MailAttachment[];
 };
+
+export type MailAttachment = { filename: string; mimeType?: string; data: Buffer };
+
+/** Gmail refuses a message over 25 MB; base64 makes the bytes about a third bigger. */
+export const MAX_SEND_BYTES = 25 * 1024 * 1024;
+export const MAX_ATTACHMENTS = 10;
+/** What the attached files may add up to, so the encoded message stays under Gmail's limit. */
+export const MAX_ATTACHMENT_TOTAL_BYTES = Math.floor(MAX_SEND_BYTES * 0.72);
+
+const MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  heic: "image/heic",
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  html: "text/html",
+  json: "application/json",
+  xml: "application/xml",
+  zip: "application/zip",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  mp3: "audio/mpeg",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  ics: "text/calendar",
+};
+
+/** A file's type from its name, for an attachment sent without one. */
+export function mimeTypeFor(filename: string): string {
+  const ext = filename.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  return MIME_BY_EXT[ext] ?? "application/octet-stream";
+}
 
 /** RFC 2047 for a header that is not plain ASCII. */
 export function encodeHeader(v: string): string {
@@ -129,8 +174,18 @@ export function encodeHeader(v: string): string {
 /** No header injection: a value never carries a line break. */
 const oneLine = (v: string) => v.replace(/[\r\n]+/g, " ").trim();
 
-/** The message as Gmail's API takes it: RFC 2822, base64url. */
-export function buildRawMessage(m: OutgoingMail): string {
+/** base64 in 76-character lines, as MIME wants it. */
+const base64Lines = (b: Buffer) => b.toString("base64").replace(/.{76}/g, "$&\r\n");
+
+/** A file name for Content-Disposition: plain when ASCII, RFC 2231 otherwise. */
+function dispositionName(filename: string): string {
+  const name = oneLine(filename).replace(/["\\]/g, "_") || "attachment";
+  if (/^[\x20-\x7e]*$/.test(name)) return `filename="${name}"`;
+  return `filename="${encodeHeader(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+/** The message as RFC 2822 text, before Gmail's base64url. */
+export function buildMimeMessage(m: OutgoingMail, boundary = `nexus-${randomBytes(12).toString("hex")}`): string {
   const headers = [
     `From: ${oneLine(m.from)}`,
     `To: ${oneLine(m.to)}`,
@@ -140,13 +195,37 @@ export function buildRawMessage(m: OutgoingMail): string {
     m.inReplyTo ? `In-Reply-To: ${oneLine(m.inReplyTo)}` : null,
     m.inReplyTo || m.references ? `References: ${oneLine([m.references, m.inReplyTo].filter(Boolean).join(" "))}` : null,
     "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
   ].filter(Boolean);
-  const body = Buffer.from(m.body.replace(/\r?\n/g, "\r\n"), "utf8")
-    .toString("base64")
-    .replace(/.{76}/g, "$&\r\n");
-  return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8").toString("base64url");
+  const text = base64Lines(Buffer.from(m.body.replace(/\r?\n/g, "\r\n"), "utf8"));
+  const textHeaders = 'Content-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64';
+  if (!m.attachments?.length) return `${headers.join("\r\n")}\r\n${textHeaders}\r\n\r\n${text}`;
+  const parts = [
+    `${textHeaders}\r\n\r\n${text}`,
+    ...m.attachments.map((a) => {
+      const type = oneLine(a.mimeType || mimeTypeFor(a.filename)).replace(/;.*$/, "") || "application/octet-stream";
+      const name = dispositionName(a.filename);
+      return [
+        `Content-Type: ${type}; name="${encodeHeader(oneLine(a.filename).replace(/["\\]/g, "_") || "attachment")}"`,
+        `Content-Disposition: attachment; ${name}`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        base64Lines(a.data),
+      ].join("\r\n");
+    }),
+  ];
+  return [
+    ...headers,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "",
+    ...parts.map((p) => `--${boundary}\r\n${p}`),
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+}
+
+/** The message as Gmail's API takes it: RFC 2822, base64url. */
+export function buildRawMessage(m: OutgoingMail): string {
+  return Buffer.from(buildMimeMessage(m), "utf8").toString("base64url");
 }
 
 /** "Re: " once, the way mail clients do. */

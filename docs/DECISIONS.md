@@ -1083,3 +1083,16 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Plugin version:** pinned to `~2.4`. 2.5 and later pull tauri itself from 2.11 to 2.13 and re-resolve ~120 crates; that upgrade is a separate change.
 
 **Not done:** clicking a system notification doesn't open that chat. The plugin has no click callback on desktop. Notifications come from the open app, so a quit app announces nothing.
+
+## D-112 — Gmail tools send files: attachments on draft and send (2026-12-10)
+
+**Context:** the Nexus chat and the bots could read an email's attachments but not send any. Asked to send a PDF, the chat answered that its Gmail tools couldn't attach files.
+
+**Decision:**
+- **Tools:** `gmail_draft`/`gmail_send` (bots) and `nexux_gmail_draft`/`nexux_gmail_send` (chat) take `attachments`, a list of file paths, for a new email or a reply in a thread (`threadId`).
+- **Who reads the files:** the caller, on its own disk. The bot's MCP script reads them in its computer; for the chat, Nexus reads them on the Mac (absolute or `~/` paths, regular files only), where the chat can already read them with Claude Code's tools. The relay and the shared tool schema take only bytes (`{name, mimeType?, base64}`), so the bot route never opens a path it is handed.
+- **Message:** `multipart/mixed` with the text first. The file type comes from the extension when none is given. Non-ASCII names use RFC 2047/2231, and a name or type can't inject a header.
+- **Upload:** a message with files goes through Gmail's upload endpoint (`uploadType=multipart`: thread metadata, then `message/rfc822`). The plain JSON endpoint takes only a few MB.
+- **Limits:** up to 10 files and about 18 MB in all, so the base64 message stays under Gmail's 25 MB. Over that, the tool says to share the files from Drive.
+
+**Not done:** the email card a bot shows for review still carries only text.

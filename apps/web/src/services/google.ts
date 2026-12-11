@@ -19,13 +19,16 @@ import { prisma } from "@nexux/db";
 import {
   accountEmail,
   botMayUseAccount,
+  buildMimeMessage,
   buildRawMessage,
   findAttachment,
   GMAIL_API,
+  GMAIL_UPLOAD_API,
   GOOGLE_REVOKE_URL,
   GOOGLE_TOKEN_URL,
   GOOGLE_USERINFO_URL,
   grantedApps,
+  MAX_SEND_BYTES,
   missingScopes,
   parseApps,
   readable,
@@ -401,23 +404,72 @@ async function replyHeaders(accountId: string, threadId: string) {
 
 export type MailRequest = Omit<OutgoingMail, "inReplyTo" | "references"> & { threadId?: string };
 
-async function rawFor(accountId: string, m: MailRequest) {
+/**
+ * A message with files goes through Gmail's upload endpoint: the plain JSON
+ * one takes only a few MB. Multipart: the metadata (the thread) as JSON, then
+ * the message itself as message/rfc822.
+ */
+async function gmailUpload<T>(accountId: string, path: string, metadata: unknown, mime: string): Promise<T> {
+  const boundary = `nexus-upload-${randomBytes(12).toString("hex")}`;
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`),
+    Buffer.from(mime, "utf8"),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const res = await fetch(`${GMAIL_UPLOAD_API}${path}?uploadType=multipart`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${await accessToken(accountId)}`,
+      "content-type": `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+  const json = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
+  if (!res.ok) throw new GoogleApiError(`Gmail: ${json.error?.message ?? `HTTP ${res.status}`}`, res.status === 404 ? 404 : 502);
+  return json;
+}
+
+async function outgoing(accountId: string, m: MailRequest): Promise<OutgoingMail> {
   const threading = m.threadId ? await replyHeaders(accountId, m.threadId) : {};
-  return { raw: buildRawMessage({ ...m, ...threading }), ...(m.threadId ? { threadId: m.threadId } : {}) };
+  return { ...m, ...threading };
+}
+
+function checkSize(mime: string) {
+  if (Buffer.byteLength(mime) > MAX_SEND_BYTES) {
+    throw new GoogleApiError("The email with its attachments is over Gmail's 25 MB limit. Send fewer or smaller files, or share them from Drive.", 400);
+  }
 }
 
 export async function createDraft(accountId: string, m: MailRequest) {
-  const d = await gmail<{ id: string; message?: { id: string; threadId: string } }>(accountId, "/drafts", {
-    method: "POST",
-    body: { message: await rawFor(accountId, m) },
-  });
-  return { draftId: d.id, messageId: d.message?.id, threadId: d.message?.threadId };
+  const mail = await outgoing(accountId, m);
+  const thread = m.threadId ? { threadId: m.threadId } : {};
+  let d: { id: string; message?: { id: string; threadId: string } };
+  if (mail.attachments?.length) {
+    const mime = buildMimeMessage(mail);
+    checkSize(mime);
+    d = await gmailUpload(accountId, "/drafts", { message: thread }, mime);
+  } else {
+    d = await gmail(accountId, "/drafts", { method: "POST", body: { message: { raw: buildRawMessage(mail), ...thread } } });
+  }
+  return { draftId: d.id, messageId: d.message?.id, threadId: d.message?.threadId, ...attached(m) };
 }
 
 export async function sendMail(accountId: string, m: MailRequest) {
-  const s = await gmail<{ id: string; threadId: string }>(accountId, "/messages/send", {
-    method: "POST",
-    body: await rawFor(accountId, m),
-  });
-  return { messageId: s.id, threadId: s.threadId };
+  const mail = await outgoing(accountId, m);
+  const thread = m.threadId ? { threadId: m.threadId } : {};
+  let s: { id: string; threadId: string };
+  if (mail.attachments?.length) {
+    const mime = buildMimeMessage(mail);
+    checkSize(mime);
+    s = await gmailUpload(accountId, "/messages/send", thread, mime);
+  } else {
+    s = await gmail(accountId, "/messages/send", { method: "POST", body: { raw: buildRawMessage(mail), ...thread } });
+  }
+  return { messageId: s.id, threadId: s.threadId, ...attached(m) };
+}
+
+/** The files that went with it, for the caller to confirm. */
+function attached(m: MailRequest) {
+  return m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, size: a.data.length })) } : {};
 }

@@ -6,8 +6,10 @@ import {
   accountBotIds,
   addressOf,
   botMayUseAccount,
+  buildMimeMessage,
   buildRawMessage,
   encodeHeader,
+  mimeTypeFor,
   findAttachment,
   GOOGLE_SCOPES,
   googleAuthUrl,
@@ -101,6 +103,42 @@ test("a message is RFC 2822, UTF-8, and no header can be injected", () => {
   assert.equal(Buffer.from(body!.replace(/\r\n/g, ""), "base64").toString("utf8"), "Hola Ana,\r\n\r\n¿Cómo vas?");
   assert.equal(encodeHeader("Plain"), "Plain");
   assert.match(encodeHeader("¿Qué tal?"), /^=\?UTF-8\?B\?/);
+});
+
+test("with files it is multipart/mixed: the text first, then each file in base64 under its name", () => {
+  const pdf = Buffer.from("%PDF-1.4 factura");
+  const mime = buildMimeMessage(
+    {
+      from: "me@x.com",
+      to: "ana@x.com",
+      subject: "Factura",
+      body: "Adjunto la factura.",
+      attachments: [
+        { filename: "factura.pdf", data: pdf },
+        { filename: "Cotización \"final\".xlsx", mimeType: "application/vnd.ms-excel; x=1\r\nBcc: evil@x.com", data: Buffer.from("xls") },
+      ],
+    },
+    "BOUND",
+  );
+  assert.match(mime, /^Content-Type: multipart\/mixed; boundary="BOUND"$/m);
+  const parts = mime.split("--BOUND");
+  assert.equal(parts.length, 5); // preamble, text, two files, closing "--"
+  assert.match(parts[1]!, /Content-Type: text\/plain; charset="UTF-8"/);
+  assert.match(parts[2]!, /^Content-Type: application\/pdf; name="factura\.pdf"$/m);
+  assert.match(parts[2]!, /^Content-Disposition: attachment; filename="factura\.pdf"$/m);
+  assert.equal(Buffer.from(parts[2]!.split("\r\n\r\n")[1]!.replace(/\r\n/g, ""), "base64").toString(), "%PDF-1.4 factura");
+  // A non-ASCII name is encoded, quotes can't break out, and the type can't inject a header.
+  assert.match(parts[3]!, /filename\*=UTF-8''Cotizaci%C3%B3n%20_final_\.xlsx/);
+  assert.match(parts[3]!, /^Content-Type: application\/vnd\.ms-excel; name="=\?UTF-8\?B\?/m);
+  assert.doesNotMatch(mime, /^Bcc:/m);
+  assert.equal(parts[4], "--\r\n");
+});
+
+test("an attachment's type comes from its extension", () => {
+  assert.equal(mimeTypeFor("Factura.PDF"), "application/pdf");
+  assert.equal(mimeTypeFor("foto.jpeg"), "image/jpeg");
+  assert.equal(mimeTypeFor("informe.docx"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  assert.equal(mimeTypeFor("sin-extension"), "application/octet-stream");
 });
 
 test("reply subjects and addresses", () => {

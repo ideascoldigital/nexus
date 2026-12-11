@@ -9,7 +9,7 @@ import { prisma } from "@nexux/db";
 import { z } from "zod";
 
 import { validAddresses } from "@/lib/bot-mail";
-import { addressOf } from "@/lib/gmail";
+import { addressOf, MAX_ATTACHMENT_TOTAL_BYTES, MAX_ATTACHMENTS, type MailAttachment } from "@/lib/gmail";
 import {
   createDraft,
   downloadAttachment,
@@ -30,7 +30,37 @@ const mail = {
   subject: z.string().max(500).default(""),
   body: z.string().max(50_000).default(""),
   threadId: z.string().max(200).optional(),
+  /**
+   * Files to send with it, as bytes: the caller reads them from its own disk
+   * (the bot's computer, the user's Mac for the chat) and Nexus never opens a
+   * path it is handed.
+   */
+  attachments: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(255),
+        mimeType: z.string().max(200).optional(),
+        base64: z.string().min(1).regex(/^[A-Za-z0-9+/=\r\n]+$/, "must be base64"),
+      }),
+    )
+    .max(MAX_ATTACHMENTS)
+    .optional(),
 };
+
+const withFiles = (files: MailAttachment[]) => (files.length ? `, with ${files.map((f) => f.filename).join(", ")} attached` : "");
+
+/** The files of a call as bytes, or why they can't go. */
+export function mailAttachments(list: { name: string; mimeType?: string; base64: string }[] | undefined): MailAttachment[] | string {
+  const files = (list ?? []).map((a) => ({ filename: a.name, mimeType: a.mimeType, data: Buffer.from(a.base64, "base64") }));
+  const empty = files.find((f) => !f.data.length);
+  if (empty) return `gmail: "${empty.filename}" is empty`;
+  const total = files.reduce((n, f) => n + f.data.length, 0);
+  if (total > MAX_ATTACHMENT_TOTAL_BYTES) {
+    const mb = (n: number) => Math.round((n / 1048576) * 10) / 10;
+    return `gmail: the attachments add up to ${mb(total)} MB; an email can carry about ${mb(MAX_ATTACHMENT_TOTAL_BYTES)} MB. Send fewer or smaller files, or share them from Drive.`;
+  }
+  return files;
+}
 
 export const gmailCallSchema = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("accounts") }),
@@ -83,18 +113,30 @@ export async function runGmailTool(botId: string, call: GmailCall): Promise<Tool
     if (!validAddresses(call.to, { required: true }) || !validAddresses(call.cc) || !validAddresses(call.bcc)) {
       return { ok: false, error: "gmail: to, cc and bcc must be email addresses, comma-separated", status: 400 };
     }
-    if (!call.subject.trim() && !call.body.trim()) {
-      return { ok: false, error: "gmail: the email needs a subject or a body", status: 400 };
+    if (!call.subject.trim() && !call.body.trim() && !call.attachments?.length) {
+      return { ok: false, error: "gmail: the email needs a subject, a body or an attachment", status: 400 };
     }
-    const out = { from: account.email, to: call.to, cc: call.cc, bcc: call.bcc, subject: call.subject, body: call.body, threadId: call.threadId };
+    const attachments = mailAttachments(call.attachments);
+    if (typeof attachments === "string") return { ok: false, error: attachments, status: 400 };
+    const out = {
+      from: account.email,
+      to: call.to,
+      cc: call.cc,
+      bcc: call.bcc,
+      subject: call.subject,
+      body: call.body,
+      threadId: call.threadId,
+      ...(attachments.length ? { attachments } : {}),
+    };
     if (call.tool === "draft") {
       const d = await createDraft(account.id, out);
-      return { ok: true, result: { ...d, message: `Saved as a draft in ${account.email}.` } };
+      return { ok: true, result: { ...d, message: `Saved as a draft in ${account.email}${withFiles(attachments)}.` } };
     }
     const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { name: true } });
     const s = await sendMail(account.id, out);
-    console.log(`[gmail] ${bot?.name ?? botId} sent an email from ${account.email}`);
-    return { ok: true, result: { ...s, message: `Sent from ${account.email}.` } };
+    const files = attachments.length ? ` with ${attachments.length} attachment${attachments.length === 1 ? "" : "s"}` : "";
+    console.log(`[gmail] ${bot?.name ?? botId} sent an email from ${account.email}${files}`);
+    return { ok: true, result: { ...s, message: `Sent from ${account.email}${withFiles(attachments)}.` } };
   } catch (err) {
     if (err instanceof GmailError) return { ok: false, error: err.message, status: err.status };
     throw err;

@@ -1308,6 +1308,7 @@ export function renderBotSystemPrompt(bot: {
       "- To review an email with the user, use the mail block above (the card). Save straight to Gmail with `gmail_draft` when the user or a routine asks for drafts.",
       "- `gmail_send` sends at once and cannot be undone. Use it only when the user asked for that email to be sent — in this conversation or in a routine's instructions. When in doubt, show the card instead.",
       "- Replies go in the same conversation: pass the `threadId` from `gmail_search`/`gmail_read`, and the subject stays as is (\"Re: …\").",
+      "- To attach files (a PDF, an image, a spreadsheet), new email or reply, pass their paths on this computer in `attachments` on `gmail_draft` or `gmail_send`.",
     );
   }
   if (bot.calendar?.length) {
