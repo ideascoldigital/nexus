@@ -117,3 +117,34 @@ test("a handoff can ask for the answer back; the answer returns as its own messa
   assert.equal(botPreview({ prompt: back, status: "queued", result: null, error: null, needsInput: false }), "Content Writer replied");
   assert.match(replyForClaude({ teammateName: "Content Writer", answer: "x" }), /Continue the task/);
 });
+
+test("the answer goes back to the teammate once it is an answer, not while it waits on the user", async () => {
+  const { owedReply, renderHandoffPrompt, OWED_REPLY_MS } = await import("./bot-handoffs");
+  const asked = (r: string | null) => (r ?? "").includes("NEEDS_INPUT:");
+  const now = new Date("2026-12-11T01:00:00Z");
+  const ago = (min: number) => new Date(now.getTime() - min * 60_000);
+  const request = renderHandoffPrompt({ fromId: "caller", fromName: "Prueba", hop: 1, sourceRunId: "src", wantsReply: true, message: "Busca X y dime" });
+  const fyi = renderHandoffPrompt({ fromId: "caller", fromName: "Prueba", hop: 1, sourceRunId: "src", message: "Aplica a esta vacante" });
+  const waiting = "Aprueba en tu celular.\n\nNEEDS_INPUT: Aprueba el inicio de sesión";
+
+  // Answered straight away: back it goes, as before.
+  assert.equal(owedReply({ prompt: request, result: "Encontré X." }, [], asked, now)?.fromId, "caller");
+  // It asked the user first: nothing yet…
+  assert.equal(owedReply({ prompt: request, result: waiting }, [], asked, now), null);
+  // …then the run after the approval (a wake, or the user's word) carries it.
+  const asking = [{ prompt: request, result: waiting, createdAt: ago(5) }];
+  const wake = "[nexux:page-moved] …";
+  assert.deepEqual(owedReply({ prompt: wake, result: "Vi que aprobaste. Encontré X." }, asking, asked, now)?.hop, 1);
+  // Asked again on the way: still owed, and found through both questions.
+  const twice = [{ prompt: "ok", result: waiting, createdAt: ago(2) }, ...asking];
+  assert.equal(owedReply({ prompt: "listo", result: "Encontré X." }, twice, asked, now)?.fromId, "caller");
+  // Already answered (a run in between that didn't ask): nothing owed any more.
+  const done = [{ prompt: wake, result: "Encontré X.", createdAt: ago(1) }, ...asking];
+  assert.equal(owedReply({ prompt: "gracias", result: "De nada." }, done, asked, now), null);
+  // A request that didn't ask for an answer, or one too old, owes nothing.
+  assert.equal(owedReply({ prompt: wake, result: "Hecho." }, [{ prompt: fyi, result: waiting, createdAt: ago(5) }], asked, now), null);
+  const stale = [{ prompt: request, result: waiting, createdAt: new Date(now.getTime() - OWED_REPLY_MS - 1) }];
+  assert.equal(owedReply({ prompt: wake, result: "Hecho." }, stale, asked, now), null);
+  // The user's own message after an answered request is not the teammate's business.
+  assert.equal(owedReply({ prompt: "otra cosa", result: "Claro." }, [{ prompt: request, result: "Encontré X.", createdAt: ago(3) }], asked, now), null);
+});

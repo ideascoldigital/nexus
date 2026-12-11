@@ -1175,3 +1175,25 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 **Not chosen:** Tauri's `zoomHotkeysEnabled`. It zooms the webview natively, behind the page's back, so Settings and the status bar would show a stale number and nothing would be saved for the next launch.
 
 **Consequence:** capabilities are compiled into the app binary, so the fix only reaches users in a new release.
+
+**Follow-up (2026-12-11):** with the capability fixed, the presets worked but the shortcuts still didn't in the bots view. The page-wide wiring (`installAppearanceBridge`: the menu's `window.__nexuxZoom`, the keydown fallback, restoring the stored zoom at launch, following the OS theme) was mounted by the status bar's zoom control, and the bots view has no status bar. It is now mounted by the root layout (`AppearanceBridge`), and a test keeps it there.
+
+## D-118 — The sidecar tries its last port first, so the page keeps its origin and its localStorage (2026-12-11)
+
+**Context:** since D-83 the sidecar binds any free port, so every launch loads the page from a new origin (`http://127.0.0.1:<port>`). The webview keeps localStorage per origin, so every launch started from scratch: zoom, theme, panel widths, which bots were already seen. The WebKit data folder had 44 origins, one or two per launch.
+
+**Decision:** with no `PORT` pinned, `start.js` remembers the port it bound in `<NEXUX_DATA_DIR>/sidecar-port` and tries it first on the next launch. If that port is taken (an orphan, a stranger), it binds any free port, as before. D-83's guarantee stands: a port never blocks a launch. The shell still learns the port from the `[nexux] listening on` line, so what it navigates to is always its own child. A pinned `PORT` (the Docker image's 3030) is untouched.
+
+**Consequences:** the first launch after updating gets a new origin once more, then keeps it. A launch that falls back to another port loses its preferences for that run and remembers the new port. There is no way to bring back what older origins stored. Verified by running the generated launcher: it remembers the port, reuses it, falls back when it is taken, and respects a pinned one. A parity test pins the behaviour.
+
+## D-119 — A teammate's answer goes back when it is an answer, not while the teammate waits on the user (2026-12-11)
+
+**Context:** a bot asked by a teammate with `reply: true` sent its first reply back at once. When that reply asked the user something ("approve the sign-in on your phone"), the caller got the question as if it were the answer. Then, once the user acted and the bot finished the job (by their word, or woken by the page watch, D-112), nothing went back: the result stayed in the callee's chat.
+
+**Decision:** the reply goes to the caller from the run that answers (`owedReply` in `bot-handoffs.ts`):
+- A reply that waits on the user (an input-marker line or a decision card) does not go back.
+- When a later run finishes without asking, Nexus walks back over the runs before it. If they all asked, back to a teammate request that wants a reply (at most six runs and 24 hours back), the result goes to that teammate, with the request's hop + 1.
+- A run in between that didn't ask means the answer already went, so nothing more is owed.
+- The handoff instructions tell the callee that, if it must ask the user first, its teammate gets the reply it writes after they act.
+
+**Not chosen:** sending the question back as well. The caller would act on a non-answer, and it doesn't need it: the user reads the question in the thread under the caller's message.

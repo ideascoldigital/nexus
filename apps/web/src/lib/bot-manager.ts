@@ -63,6 +63,7 @@ import {
   handoffForClaude,
   handoffRun,
   MAX_HANDOFF_HOPS,
+  owedReply,
   parseHandoffBlocks,
   renderHandoffPrompt,
   renderReplyPrompt,
@@ -919,23 +920,34 @@ async function drain(sessionId: string): Promise<void> {
           sourceRunId: run.id,
           text: result.result ?? "",
         }).catch((err) => console.warn("[bots] handoff failed:", err instanceof Error ? err.message : err));
-        // The sender asked for this answer back: hand it over so it can continue.
-        if (incoming?.wantsReply && hop <= MAX_HANDOFF_HOPS) {
+        // The sender asked for this answer back: hand it over so it can
+        // continue — once it is an answer, not a question to the user (that
+        // one waits for the run that finishes after they act).
+        const owed = await prisma.botRun
+          .findMany({
+            where: { botId: session.botId, createdAt: { lt: run.createdAt } },
+            orderBy: { createdAt: "desc" },
+            take: 6,
+            select: { prompt: true, result: true, createdAt: true },
+          })
+          .then((earlier) => owedReply({ prompt: run.prompt, result: result.result ?? null }, earlier, waitsOnUser));
+        const replyHop = owed ? owed.hop + 1 : 0;
+        if (owed && replyHop <= MAX_HANDOFF_HOPS) {
           const shown = splitReply(result.result);
           await enqueueBotPrompt(
-            incoming.fromId,
+            owed.fromId,
             renderReplyPrompt({
               teammateId: session.botId,
               teammateName: session.bot.name,
-              hop,
-              answer: shown.body || shown.choices?.question || "(no text)",
+              hop: replyHop,
+              answer: shown.body || "(no text)",
             }),
           ).catch((err) => console.warn("[bots] reply back failed:", err instanceof Error ? err.message : err));
         }
         // A computer it asked to restart — but not one it asked for in answer
         // to a restart it already got.
         if (!restartedRun(run.prompt)) restart = splitReply(result.result).restart;
-        asked = (result.result ?? "").split("\n").some((l) => l.trim().startsWith(NEEDS_INPUT_MARKER));
+        asked = asksUser(result.result);
         const specs = parseRoutineBlocks(result.result).routines;
         if (specs.length) {
           const changes = await applyRoutineSpecs(session.botId, specs);
@@ -999,6 +1011,16 @@ async function drain(sessionId: string): Promise<void> {
 }
 
 /** Throttled live log: one DB write per second at most, tail-capped. */
+/** A reply that stops to ask the user (the input-marker line). */
+function asksUser(result: string | null | undefined): boolean {
+  return (result ?? "").split("\n").some((l) => l.trim().startsWith(NEEDS_INPUT_MARKER));
+}
+
+/** It waits on the user: a question to them, or a decision card. */
+function waitsOnUser(result: string | null): boolean {
+  return asksUser(result) || parseChoices(result) !== null;
+}
+
 function createRunLog(runId: string) {
   let full = "";
   let timer: NodeJS.Timeout | null = null;

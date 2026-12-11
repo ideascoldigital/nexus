@@ -100,6 +100,34 @@ export function replyRun(prompt: string): { teammateId: string; teammateName: st
   return m ? { teammateId: m[1]!, hop: Number(m[2]), teammateName: m[3]!.trim(), answer: m[4]!.trim() } : null;
 }
 
+/** How far back a teammate's request still waits on the user for its answer. */
+export const OWED_REPLY_MS = 24 * 60 * 60_000;
+
+/**
+ * The teammate request (reply: true) that a finished run answers, if any. A
+ * request whose reply asked the user something doesn't answer the teammate
+ * yet. The answer goes back when a later run (the user's answer, a wake after
+ * an approval on their phone) finishes without asking again, so the teammate
+ * gets the result itself and not "approve it on your phone". `earlier` are the
+ * runs before it, newest first; `asked` tells a reply that waits on the user.
+ */
+export function owedReply<R extends { prompt: string; result: string | null; createdAt: Date }>(
+  run: { prompt: string; result: string | null },
+  earlier: R[],
+  asked: (result: string | null) => boolean,
+  now = new Date(),
+): HandoffRun | null {
+  if (asked(run.result)) return null;
+  const own = handoffRun(run.prompt);
+  if (own) return own.wantsReply ? own : null;
+  for (const e of earlier) {
+    if (!asked(e.result)) return null;
+    const h = handoffRun(e.prompt);
+    if (h) return h.wantsReply && now.getTime() - e.createdAt.getTime() <= OWED_REPLY_MS ? h : null;
+  }
+  return null;
+}
+
 export function replyForClaude(r: { teammateName: string; answer: string }): string {
   return [
     `Your teammate "${r.teammateName}" answered what you asked them (the user already saw it in the thread):`,
@@ -122,7 +150,7 @@ export function handoffForClaude(h: { fromName: string; message: string; wantsRe
     "",
     h.message,
     "",
-    `Do what it asks if it fits your job. Your reply shows in a thread under ${h.fromName}'s message, where the user reads it: start with one short line (e.g. "Me encargo." / "On it.") and then the result.${h.wantsReply ? ` ${h.fromName} gets your reply automatically when you finish — put the result itself in it.` : ""} If the user has to approve or decide, ask them right there. Do NOT message ${h.fromName} back just to acknowledge, confirm or say it's done. Hand back to "${h.fromName}" only when they must act on something else. If it does not fit your job, say so briefly and suggest who on the team fits better.`,
+    `Do what it asks if it fits your job. Your reply shows in a thread under ${h.fromName}'s message, where the user reads it: start with one short line (e.g. "Me encargo." / "On it.") and then the result.${h.wantsReply ? ` ${h.fromName} gets your reply automatically when you finish — put the result itself in it. If you must ask the user first, ${h.fromName} gets the reply you write after they act, not the question.` : ""} If the user has to approve or decide, ask them right there. Do NOT message ${h.fromName} back just to acknowledge, confirm or say it's done. Hand back to "${h.fromName}" only when they must act on something else. If it does not fit your job, say so briefly and suggest who on the team fits better.`,
   ].join("\n");
 }
 
