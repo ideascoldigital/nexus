@@ -13,7 +13,7 @@ import { NextResponse } from "next/server";
 
 import { buildGitSha, sameCommit } from "@/lib/build-sha";
 import { buildVersion } from "@/lib/build-version";
-import { githubToken } from "@/lib/github-token";
+import { githubFetch } from "@/lib/github-token";
 import { REPO } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
@@ -73,19 +73,7 @@ let cache: CachedRelease | null = null;
 /** Thrown when the repo simply has no published release yet — not an error. */
 class NoReleaseYet extends Error {}
 
-function ghHeaders(token: string | null): Record<string, string> {
-  return {
-    Accept: "application/vnd.github+json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-async function fetchLatest(token: string | null): Promise<Response> {
-  return fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: ghHeaders(token),
-    cache: "no-store",
-  });
-}
+const GH_HEADERS = { Accept: "application/vnd.github+json" };
 
 /**
  * The commit a tag points at.
@@ -99,14 +87,11 @@ async function fetchLatest(token: string | null): Promise<Response> {
  * extra signal, and losing it must leave the version comparison working rather
  * than break the update check entirely.
  */
-async function tagCommit(
-  tag: string,
-  token: string | null,
-): Promise<string | null> {
+async function tagCommit(tag: string): Promise<string | null> {
   try {
-    const res = await fetch(
+    const res = await githubFetch(
       `https://api.github.com/repos/${REPO}/git/ref/tags/${encodeURIComponent(tag)}`,
-      { headers: ghHeaders(token), cache: "no-store" },
+      { headers: GH_HEADERS, cache: "no-store" },
     );
     if (!res.ok) return null;
     const ref = (await res.json()) as {
@@ -115,8 +100,8 @@ async function tagCommit(
     if (!ref.object?.sha) return null;
     if (ref.object.type !== "tag") return ref.object.sha;
     // Annotated: one more hop to the commit it wraps.
-    const tagRes = await fetch(ref.object.url ?? "", {
-      headers: ghHeaders(token),
+    const tagRes = await githubFetch(ref.object.url ?? "", {
+      headers: GH_HEADERS,
       cache: "no-store",
     });
     if (!tagRes.ok) return null;
@@ -130,14 +115,12 @@ async function tagCommit(
 async function latestRelease(fresh = false): Promise<CachedRelease> {
   if (!fresh && cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS)
     return cache;
-  const token = await githubToken();
-  let res = await fetchLatest(token);
-  // A dead saved token (revoked, expired) answers 401/403. The update check
-  // must not die with it — retry anonymously, which works once the repo is
-  // public and otherwise lands on the 404 → "nothing to report" path.
-  if (token && (res.status === 401 || res.status === 403)) {
-    res = await fetchLatest(null);
-  }
+  // Anonymous first (githubFetch): a saved token only helps a private repo or
+  // a rate-limited IP, and a dead one must never stop the check.
+  const res = await githubFetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: GH_HEADERS,
+    cache: "no-store",
+  });
   if (!res.ok) {
     // 404 = repo has no published release yet (drafts don't count); anything
     // else is GitHub or the network. A stale cache beats either answer.
@@ -154,7 +137,7 @@ async function latestRelease(fresh = false): Promise<CachedRelease> {
     tag: release.tag_name,
     publishedAt: release.published_at,
     url: release.html_url,
-    commit: await tagCommit(release.tag_name, token),
+    commit: await tagCommit(release.tag_name),
     fetchedAt: Date.now(),
   };
   return cache;

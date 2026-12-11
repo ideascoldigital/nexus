@@ -78,7 +78,7 @@ test("GET answers 204 when no release is published yet", async () => {
   assert.equal(res.status, 204, "a fresh repo is not an error");
 });
 
-test("GET retries anonymously when the token is dead", async () => {
+test("GET asks anonymously first, and a dead token can't override the anonymous answer", async () => {
   process.env.GITHUB_TOKEN = "test-dead-token";
   const seen: Array<string | undefined> = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -92,7 +92,7 @@ test("GET retries anonymously when the token is dead", async () => {
   try {
     const res = await getUpdates(req());
     assert.equal(res.status, 204, "dead token degrades to the anonymous path");
-    assert.deepEqual(seen, ["Bearer test-dead-token", undefined]);
+    assert.deepEqual(seen, [undefined, "Bearer test-dead-token"]);
   } finally {
     delete process.env.GITHUB_TOKEN;
   }
