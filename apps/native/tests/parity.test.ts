@@ -63,6 +63,20 @@ test("neither side hardcodes a sidecar port", () => {
   );
 });
 
+test("the sidecar keeps its port across launches, without ever refusing to start", () => {
+  const sidecarScript = read("apps/native/scripts/build-sidecar.ts");
+  // The page's origin includes the port, and the webview keeps localStorage
+  // per origin: a new port every launch forgot zoom, theme and panel widths.
+  assert.ok(sidecarScript.includes('"sidecar-port"'), "start.js no longer remembers the port it bound");
+  // A remembered port someone else holds must not block the launch (D-83).
+  assert.ok(
+    sidecarScript.includes("listen(server, preferred).catch(() => listen(server, 0))"),
+    "start.js no longer falls back to any free port when its last one is taken",
+  );
+  // Only when no port is pinned: the Docker image's PORT=3030 stays as it is.
+  assert.ok(/const portFile =\s*port === 0 &&/.test(sidecarScript), "start.js remembers a port even when one is pinned");
+});
+
 test("the port the sidecar reports is the one lib.rs listens for", () => {
   const libRs = read("apps/native/src-tauri/src/lib.rs");
   const sidecarScript = read("apps/native/scripts/build-sidecar.ts");
