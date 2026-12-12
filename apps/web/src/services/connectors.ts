@@ -15,14 +15,17 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const listConnectors = () => call<ConnectorStatus[]>("/api/connectors");
 
+/** Saved; for Calls also what Nexus did in ElevenLabs, or what stopped it. */
+export type SaveResult = { ok: true; warning?: string; calls?: { made: number; removed: number; from: string } };
+
 export const saveConnector = (id: string, values: Record<string, string | boolean>, botIds?: string[] | null) =>
-  call<{ ok: true }>(`/api/connectors/${id}`, { method: "PUT", body: JSON.stringify({ values, botIds }) });
+  call<SaveResult>(`/api/connectors/${id}`, { method: "PUT", body: JSON.stringify({ values, botIds }) });
 
 export const setConnectorBots = (id: string, botIds: string[] | null) =>
-  call<{ ok: true }>(`/api/connectors/${id}`, { method: "PATCH", body: JSON.stringify({ botIds }) });
+  call<SaveResult>(`/api/connectors/${id}`, { method: "PATCH", body: JSON.stringify({ botIds }) });
 
 export const disconnectConnector = (id: string) => call<{ ok: true }>(`/api/connectors/${id}`, { method: "DELETE" });
 
-/** Calls (ElevenLabs): ring the user now, to check the settings. */
-export const testConnectorCall = (id: string) =>
-  call<{ ok: true; conversationId: string | null }>(`/api/connectors/${id}/test-call`, { method: "POST", body: "{}" });
+/** Calls: ring the user now. WhatsApp: message them now. To check the settings. */
+export const testConnector = (id: string) =>
+  call<{ ok: true; conversationId?: string | null; template?: string; text?: string }>(`/api/connectors/${id}/test`, { method: "POST", body: "{}" });

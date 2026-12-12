@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Search, Send, Trash2 } from "lucide-react";
 import {
   siAirtable,
   siAnthropic,
@@ -48,7 +48,7 @@ import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { APP_CONNECTORS, CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
-import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, testConnectorCall, type ConnectorStatus } from "@/services/connectors";
+import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, testConnector, type ConnectorStatus, type SaveResult } from "@/services/connectors";
 import { openExternal } from "@/services/updates";
 
 const ICONS: Record<string, { path: string; hex: string }> = {
@@ -289,24 +289,51 @@ export function McpSetup({
   const [confirm, setConfirm] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["connectors"] });
 
+  // Calls: what Nexus did in ElevenLabs (agents made, the number it calls from), or what stopped it.
+  const reportCalls = (r: SaveResult) => {
+    if (r.warning) toast({ title: "Saved, but ElevenLabs isn't ready", description: r.warning, variant: "destructive" });
+    else if (r.calls && (r.calls.made || r.calls.removed)) {
+      const parts = [r.calls.made && `${r.calls.made} voice agent${r.calls.made === 1 ? "" : "s"} made`, r.calls.removed && `${r.calls.removed} removed`];
+      toast({ title: "ElevenLabs updated", description: `${parts.filter(Boolean).join(", ")}. Calls come from ${r.calls.from}.` });
+    }
+  };
   const save = useMutation({
     mutationFn: () => saveConnector(def.id, values, botIds),
-    onSuccess: () => {
+    onSuccess: (r) => {
       refresh();
-      toast({ title: connected ? `${def.name} updated` : `${def.name} connected`, description: "Bots get it on their next message." });
+      toast({
+        title: connected ? `${def.name} updated` : `${def.name} connected`,
+        description: def.kind === "alert" ? (r.calls ? `Calls come from ${r.calls.from}.` : undefined) : "Bots get it on their next message.",
+      });
+      reportCalls(r);
       onSaved?.();
     },
     onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const access = useMutation({
     mutationFn: (ids: string[] | null) => setConnectorBots(def.id, ids),
-    onSuccess: refresh,
+    onSuccess: (r) => {
+      refresh();
+      reportCalls(r);
+    },
     onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
+  // Calls ring the user; WhatsApp messages them — once they gave their number.
+  const testable = connected && (def.kind === "alert" || (def.id === "whatsapp" && Boolean(status?.values.notifyTo)));
   const test = useMutation({
-    mutationFn: () => testConnectorCall(def.id),
-    onSuccess: () => toast({ title: "Calling you now", description: "ElevenLabs accepted the call." }),
-    onError: (err) => toast({ title: "The call didn't go out", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    mutationFn: () => testConnector(def.id),
+    onSuccess: (r) =>
+      toast(
+        def.kind === "alert"
+          ? { title: "Calling you now", description: "ElevenLabs accepted the call." }
+          : { title: "Message sent", description: `With the template ${r.template}: ${r.text}` },
+      ),
+    onError: (err) =>
+      toast({
+        title: def.kind === "alert" ? "The call didn't go out" : "The message didn't go out",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
   });
   const remove = useMutation({
     mutationFn: () => disconnectConnector(def.id),
@@ -397,14 +424,20 @@ export function McpSetup({
         ) : (
           <span className="text-[11.5px] text-muted-foreground">
             {def.kind === "alert"
-              ? "Stored encrypted on this Mac. Only Nexus uses it, to place the calls; bots never see it."
+              ? "Stored encrypted on this Mac. Only Nexus uses it: it makes a voice agent per chosen bot in your ElevenLabs and places the calls. Bots never see it."
               : "Stored encrypted on this Mac. It goes into the computers of the bots you allow, while they work — prefer read-only tokens."}
           </span>
         )}
-        {def.kind === "alert" && connected && (
+        {testable && (
           <Button size="sm" variant="secondary" className="ml-auto" disabled={test.isPending} onClick={() => test.mutate()}>
-            {test.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PhoneCall className="h-3.5 w-3.5" />}
-            Test call
+            {test.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : def.kind === "alert" ? (
+              <PhoneCall className="h-3.5 w-3.5" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            {def.kind === "alert" ? "Test call" : "Send test message"}
           </Button>
         )}
         <Button size="sm" disabled={missing || save.isPending} onClick={() => save.mutate()}>

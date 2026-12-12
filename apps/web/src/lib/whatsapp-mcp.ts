@@ -7,7 +7,10 @@
 // What the public API allows today: approved templates out (WhatsApp accepts
 // only templates outside the 24-hour window, and Simplifybot's public API
 // sends nothing else), contacts and their messages in. There is no free-text
-// send and no push of incoming messages.
+// send and no push of incoming messages — so whatsapp_send takes plain text
+// and picks the approved template that carries it (lib/whatsapp-templates).
+
+import { pickWhatsappTemplate } from "@/lib/whatsapp-templates";
 
 export const SIMPLIFYBOT_API_URL = "https://api.simplifybot.co/api/v1";
 
@@ -18,11 +21,15 @@ export const WHATSAPP_TOOL_NAMES = [
   "whatsapp_contact",
   "whatsapp_messages",
   "whatsapp_unanswered",
+  "whatsapp_send",
   "whatsapp_send_template",
 ] as const;
 
 export function renderWhatsappMcpScript(): string {
   return `// Nexus WhatsApp MCP server (Simplifybot public API).
+// Bundlers may wrap inner functions in __name(); the embedded picker needs it.
+var __name = (f) => f;
+const pickWhatsappTemplate = ${pickWhatsappTemplate.toString()};
 const BASE = (process.env.SIMPLIFYBOT_API_URL || ${JSON.stringify(SIMPLIFYBOT_API_URL)}).replace(/\\/$/, "");
 const KEY = process.env.SIMPLIFYBOT_API_KEY || "";
 const page = { page: { type: "number", description: "1, 2… (default 1)" }, limit: { type: "number", description: "1–100, default 20" } };
@@ -33,6 +40,24 @@ const tools = [
   { name: "whatsapp_contact", description: "One contact in full.", inputSchema: { type: "object", properties: { contactId: { type: "string" } }, required: ["contactId"], additionalProperties: false } },
   { name: "whatsapp_messages", description: "A contact's WhatsApp conversation, newest first unless order is asc.", inputSchema: { type: "object", properties: { contactId: { type: "string" }, order: { type: "string", enum: ["desc", "asc"] }, ...page }, required: ["contactId"], additionalProperties: false } },
   { name: "whatsapp_unanswered", description: "Conversations waiting on an answer from the business.", inputSchema: { type: "object", properties: { ...page }, additionalProperties: false } },
+  {
+    name: "whatsapp_send",
+    description: "Send a WhatsApp message to one person, right now — it cannot be undone. Only when the user asked for this message to be sent. Write the message as plain text; WhatsApp only takes Meta-approved templates, so this picks the approved template that can carry it and fills it in, and says which one went. Give exactly one of phone (E.164, e.g. +573001234567), contactId or conversationId.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        phone: { type: "string" },
+        contactId: { type: "string" },
+        conversationId: { type: "string" },
+        name: { type: "string", description: "The contact's name, when the phone is new" },
+        message: { type: "string", description: "Plain text, one paragraph" },
+        language: { type: "string", description: "Language code of the message, e.g. es (default) or en" },
+        template: { type: "string", description: "Use this template when it fits, instead of choosing" },
+      },
+      required: ["message"],
+      additionalProperties: false,
+    },
+  },
   {
     name: "whatsapp_send_template",
     description: "Send an APPROVED WhatsApp template to one person, right now — it cannot be undone. Only when the user asked for this message to be sent. Give exactly one of phone (E.164, e.g. +573001234567), contactId or conversationId. parameters fill the template's {{1}}, {{2}}… in order. A file goes as the template's header, from a public https link.",
@@ -94,6 +119,18 @@ async function run(name, a) {
     case "whatsapp_contact": return api("GET", "/public/contacts/" + id(a.contactId));
     case "whatsapp_messages": return api("GET", "/public/contacts/" + id(a.contactId) + "/messages" + qs({ order: a.order, page: a.page, limit: a.limit || 20 }));
     case "whatsapp_unanswered": return api("GET", "/public/unanswered-conversations" + qs({ page: a.page, limit: a.limit || 20 }));
+    case "whatsapp_send": {
+      const to = ["phone", "contactId", "conversationId"].filter((k) => a[k]);
+      if (to.length !== 1) throw new Error("Give exactly one of phone, contactId or conversationId.");
+      if (!String(a.message || "").trim()) throw new Error("message is empty.");
+      const list = await api("GET", "/public/whatsapp-templates?status=APPROVED");
+      const pick = pickWhatsappTemplate(list.data || [], { parts: [String(a.message)], language: a.language || "es", prefer: a.template });
+      if (!pick.ok) throw new Error(pick.error);
+      const body = { [to[0]]: to[0] === "phone" ? String(a.phone).replace(/[\\s()-]/g, "") : a[to[0]], template: { name: pick.name, ...(pick.language ? { language: pick.language } : {}), parameters: pick.parameters } };
+      if (a.name) body.name = a.name;
+      const sent = await api("POST", "/public/messages/template", body);
+      return { ...sent, template: pick.name, sentText: pick.preview };
+    }
     case "whatsapp_send_template": {
       const to = ["phone", "contactId", "conversationId"].filter((k) => a[k]);
       if (to.length !== 1) throw new Error("Give exactly one of phone, contactId or conversationId.");

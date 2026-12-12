@@ -52,7 +52,7 @@ import { botSkillFiles } from "@/services/bot-skill-store";
 import { withSkillCommand } from "@/lib/bot-skills";
 import { connectorServersFor } from "@/services/connector-store";
 import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
-import { callForRun } from "@/services/run-calls";
+import { announceRun } from "@/services/run-announce";
 import { probeColumns } from "@/lib/docker-endpoints";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
@@ -981,8 +981,8 @@ async function drain(sessionId: string): Promise<void> {
     }
     // Anything it signed into (or out of) during the task reaches the team.
     await shareSignIns(session.botId, session.containerName, session.dockerHost);
-    // A long task that ended: the user may want a call about it (ElevenLabs).
-    void callForRun(run.id);
+    // A long task that ended: the user may want a call or a WhatsApp about it.
+    announceRun(run.id);
 
     // It asked the user and sleeps until they answer: if what it asked for
     // happens outside the chat (a sign-in approved on their phone), its

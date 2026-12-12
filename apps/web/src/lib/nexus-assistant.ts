@@ -48,7 +48,7 @@ import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
-import { callForRun } from "@/services/run-calls";
+import { announceRun } from "@/services/run-announce";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 
@@ -263,8 +263,8 @@ async function drain(botId: string): Promise<void> {
           },
     });
     clearRunDraft(run.id);
-    // A long task that ended: the user may want a call about it (ElevenLabs).
-    void callForRun(run.id);
+    // A long task that ended: the user may want a call or a WhatsApp about it.
+    announceRun(run.id);
     if (outcome.sessionId) {
       await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: outcome.sessionId } });
     }

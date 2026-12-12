@@ -7,21 +7,40 @@ import { testDbDir } from "./routes.test-setup";
 import { NextRequest } from "next/server";
 import { prisma } from "@nexux/db";
 
-import { PUT as put } from "./connectors/[id]/route";
-import { POST as testCallRoute } from "./connectors/[id]/test-call/route";
+import { DELETE as disconnect, PATCH as patch, PUT as put } from "./connectors/[id]/route";
+import { POST as testRoute } from "./connectors/[id]/test/route";
 import { callForRun, resetCallCooldown } from "@/services/run-calls";
+import { messageForRun, resetMessageCooldown } from "@/services/whatsapp-notify";
 
-// A fake ElevenLabs: records each call it was asked to place.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- request bodies, read loosely
-const placed: { url: string; key: string | null; body: Record<string, any> }[] = [];
-let refuse = false;
+// Fake ElevenLabs and Simplifybot: record what Nexus asked and answer like them.
+type Seen = { method: string; url: string; key: string | null; body: Record<string, unknown> | null };
+const seen: Seen[] = [];
+let phones: unknown[] = [{ phone_number_id: "phnum_1", phone_number: "+15550100", provider: "twilio" }];
+let agentCount = 0;
+let callFails = false;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
-  if (!url.startsWith("https://api.elevenlabs.io/")) return realFetch(input, init);
-  placed.push({ url, key: new Headers(init?.headers).get("xi-api-key"), body: JSON.parse(String(init?.body)) });
-  if (refuse) return new Response(JSON.stringify({ detail: [{ msg: "agent_phone_number_id not found" }] }), { status: 422 });
-  return new Response(JSON.stringify({ success: true, message: "ok", conversation_id: "conv_1", callSid: "CA1" }), { status: 200 });
+  const h = new Headers(init?.headers);
+  const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+  const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  if (url.startsWith("https://api.elevenlabs.io/")) {
+    seen.push({ method: init?.method ?? "GET", url, key: h.get("xi-api-key"), body });
+    if (url.endsWith("/v1/convai/phone-numbers")) return json(200, phones);
+    if (url.endsWith("/v1/convai/agents/create")) return json(200, { agent_id: `agent_${++agentCount}` });
+    if (url.includes("/v1/convai/agents/")) return json(200, {});
+    if (url.endsWith("/outbound-call")) {
+      return callFails ? json(422, { detail: [{ msg: "to_number is not valid" }] }) : json(200, { success: true, conversation_id: "conv_1" });
+    }
+  }
+  if (url.startsWith("https://api.simplifybot.co/")) {
+    seen.push({ method: init?.method ?? "GET", url, key: h.get("x-api-key"), body });
+    if (url.includes("/public/whatsapp-templates")) {
+      return json(200, { data: [{ name: "nexus_aviso", language: "es", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "{{1}} {{2}}: {{3}}" }] }] });
+    }
+    if (url.endsWith("/public/messages/template")) return json(200, { messageId: "wamid.1", status: "sent" });
+  }
+  return realFetch(input, init);
 }) as typeof fetch;
 
 after(async () => {
@@ -31,9 +50,11 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  placed.length = 0;
-  refuse = false;
+  seen.length = 0;
+  phones = [{ phone_number_id: "phnum_1", phone_number: "+15550100", provider: "twilio" }];
+  callFails = false;
   resetCallCooldown();
+  resetMessageCooldown();
   await prisma.connector.deleteMany({});
   await prisma.bot.deleteMany({});
 });
@@ -45,86 +66,112 @@ const req = (url: string, method: string, body?: unknown) =>
     headers: { "content-type": "application/json", host: "localhost:3100" },
   });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const calls = { apiKey: "sk_test", toNumber: "+57 300 123 4567" };
+const agents = async () => {
+  const row = await prisma.connector.findUnique({ where: { id: "elevenlabs-calls" } });
+  return JSON.parse(((row?.config ?? {}) as Record<string, string>)._agents ?? "{}") as Record<string, { agentId: string }>;
+};
 
-const phone = { apiKey: "sk_test", agentId: "agent_1", phoneNumberId: "phnum_1", toNumber: "+57 300 123 4567" };
-
-async function finishedRun(opts: { name?: string; minutes: number; status?: string; needsInput?: boolean; result?: string }) {
-  const bot = await prisma.bot.create({ data: { name: opts.name ?? "SEO" } });
-  const session = await prisma.botSession.create({ data: { botId: bot.id, containerName: `c-${bot.id}` } });
-  const startedAt = new Date(Date.now() - opts.minutes * 60_000);
-  const run = await prisma.botRun.create({
+async function finishedRun(bot: { id: string }, opts: { minutes: number; status?: string; result?: string } = { minutes: 5 }) {
+  const session = await prisma.botSession.create({ data: { botId: bot.id, containerName: `c-${bot.id}-${Math.random()}` } });
+  return prisma.botRun.create({
     data: {
       botId: bot.id,
       sessionId: session.id,
       prompt: "audita el sitio",
       status: opts.status ?? "completed",
-      needsInput: opts.needsInput ?? false,
       result: opts.result ?? "Listo: **AUDIT.md** con 12 hallazgos.",
-      startedAt,
+      error: opts.status === "error" ? "The browser crashed" : null,
+      startedAt: new Date(Date.now() - opts.minutes * 60_000),
       finishedAt: new Date(),
     },
   });
-  return { bot, run };
 }
 
-test("settings: saved like an app; the chosen channel must be complete", async () => {
-  const bad = await put(req("/c", "PUT", { values: { apiKey: "sk_test", agentId: "agent_1" } }), params("elevenlabs-calls"));
-  assert.equal(bad.status, 400);
-  assert.match((await bad.json()).error, /phone number ID/);
-  const ok = await put(req("/c", "PUT", { values: phone }), params("elevenlabs-calls"));
-  assert.equal(ok.status, 200, await ok.clone().text());
-  const row = await prisma.connector.findUnique({ where: { id: "elevenlabs-calls" } });
-  assert.ok(row);
+test("saving makes a voice agent for each chosen bot and finds the number; choosing fewer removes theirs", async () => {
+  const seo = await prisma.bot.create({ data: { name: "SEO" } });
+  const ads = await prisma.bot.create({ data: { name: "Ads" } });
+  const res = await put(req("/c", "PUT", { values: calls, botIds: [seo.id, ads.id] }), params("elevenlabs-calls"));
+  assert.deepEqual(await res.json(), { ok: true, calls: { made: 2, removed: 0, from: "+15550100" } });
+  const made = seen.filter((s) => s.url.endsWith("/agents/create"));
+  assert.deepEqual(made.map((m) => m.body!.name).sort(), ["Nexus · Ads", "Nexus · SEO"]);
+  assert.ok(made.every((m) => m.key === "sk_test"));
+  assert.deepEqual(Object.keys(await agents()).sort(), [seo.id, ads.id].sort());
+
+  // Saving again (a new voice) updates them instead of making new ones; the map survives the edit.
+  seen.length = 0;
+  await put(req("/c", "PUT", { values: { ...calls, apiKey: "", voiceId: "v2" } }), params("elevenlabs-calls"));
+  assert.equal(seen.filter((s) => s.url.endsWith("/agents/create")).length, 0);
+  assert.equal(seen.filter((s) => s.method === "PATCH").length, 2);
+
+  seen.length = 0;
+  const fewer = await patch(req("/c", "PATCH", { botIds: [seo.id] }), params("elevenlabs-calls"));
+  assert.deepEqual((await fewer.json()).calls, { made: 0, removed: 1, from: "+15550100" });
+  assert.equal(seen.filter((s) => s.method === "DELETE").length, 1);
+  assert.deepEqual(Object.keys(await agents()), [seo.id]);
+
+  seen.length = 0;
+  await disconnect(req("/c", "DELETE"), params("elevenlabs-calls"));
+  assert.equal(seen.filter((s) => s.method === "DELETE").length, 1);
 });
 
-test("a long task calls the user with what happened; a quick one, or one right after a call, doesn't", async () => {
-  await put(req("/c", "PUT", { values: phone }), params("elevenlabs-calls"));
-  const quick = await finishedRun({ minutes: 0.5 });
-  assert.equal(await callForRun(quick.run.id), null);
-  assert.equal(placed.length, 0);
+test("no number in ElevenLabs: saved, with a warning that says what to do", async () => {
+  phones = [];
+  const res = await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.match(body.warning, /Import one/);
+});
 
-  const long = await finishedRun({ minutes: 5 });
-  assert.deepEqual(await callForRun(long.run.id), { ok: true, conversationId: "conv_1" });
-  assert.equal(placed.length, 1);
-  assert.equal(placed[0]!.url, "https://api.elevenlabs.io/v1/convai/twilio/outbound-call");
-  assert.equal(placed[0]!.key, "sk_test");
-  assert.equal(placed[0]!.body.to_number, "+573001234567");
-  const vars = placed[0]!.body.conversation_initiation_client_data.dynamic_variables;
-  assert.equal(vars.nexus_bot, "SEO");
-  assert.equal(vars.nexus_event_es, "terminó su tarea");
+test("a long task calls with that bot's agent; a quick one, or one right after a call, doesn't", async () => {
+  await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const seo = await prisma.bot.create({ data: { name: "SEO" } });
+  assert.equal(await callForRun((await finishedRun(seo, { minutes: 0.5 })).id), null);
+
+  const out = await callForRun((await finishedRun(seo)).id);
+  assert.deepEqual(out, { ok: true, conversationId: "conv_1" });
+  // All bots chosen: the agent is made on its first call.
+  assert.ok((await agents())[seo.id]);
+  const call = seen.find((s) => s.url.endsWith("/twilio/outbound-call"))!;
+  assert.equal(call.body!.agent_id, (await agents())[seo.id]!.agentId);
+  assert.equal(call.body!.agent_phone_number_id, "phnum_1");
+  assert.equal(call.body!.to_number, "+573001234567");
+  const vars = (call.body!.conversation_initiation_client_data as { dynamic_variables: Record<string, string> }).dynamic_variables;
   assert.equal(vars.nexus_summary, "Listo: AUDIT.md con 12 hallazgos.");
 
-  // Another long one a moment later: the cooldown holds it.
-  const next = await finishedRun({ name: "Ads", minutes: 5 });
-  assert.equal(await callForRun(next.run.id), null);
-  assert.equal(placed.length, 1);
+  assert.equal(await callForRun((await finishedRun(seo)).id), null);
 });
 
-test("only the bots chosen call, and a refused call is reported, not thrown", async () => {
-  const chosen = await prisma.bot.create({ data: { name: "Chosen" } });
-  await put(req("/c", "PUT", { values: phone, botIds: [chosen.id] }), params("elevenlabs-calls"));
-  const other = await finishedRun({ name: "Other", minutes: 5 });
-  assert.equal(await callForRun(other.run.id), null);
-
-  const session = await prisma.botSession.create({ data: { botId: chosen.id, containerName: "c-chosen" } });
-  const failed = await prisma.botRun.create({
-    data: { botId: chosen.id, sessionId: session.id, prompt: "x", status: "error", error: "The browser crashed", startedAt: new Date(Date.now() - 600_000), finishedAt: new Date() },
-  });
-  refuse = true;
-  const out = await callForRun(failed.id);
-  assert.deepEqual(out, { ok: false, error: "ElevenLabs: agent_phone_number_id not found" });
-  assert.equal(placed.at(-1)!.body.conversation_initiation_client_data.dynamic_variables.nexus_event, "ran into a problem");
-});
-
-test("no settings, no call; the test button calls now, from Nexus's own page only", async () => {
-  const { run } = await finishedRun({ minutes: 5 });
-  assert.equal(await callForRun(run.id), null);
-  assert.equal((await testCallRoute(req("/t", "POST", {}), params("elevenlabs-calls"))).status, 502);
-  await put(req("/c", "PUT", { values: phone }), params("elevenlabs-calls"));
+test("a refused call is reported, not thrown; the test button calls from Nexus's own page only", async () => {
+  await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const seo = await prisma.bot.create({ data: { name: "SEO" } });
+  callFails = true;
+  assert.deepEqual(await callForRun((await finishedRun(seo, { minutes: 5, status: "error" })).id), { ok: false, error: "ElevenLabs: to_number is not valid" });
+  callFails = false;
   const foreign = new NextRequest("http://localhost:3100/t", { method: "POST", body: "{}", headers: { "content-type": "text/plain", host: "localhost:3100" } });
-  assert.equal((await testCallRoute(foreign, params("elevenlabs-calls"))).status, 403);
-  assert.equal((await testCallRoute(req("/t", "POST", {}), params("gmail"))).status, 404);
-  const ok = await testCallRoute(req("/t", "POST", {}), params("elevenlabs-calls"));
-  assert.equal(ok.status, 200);
-  assert.match(placed.at(-1)!.body.conversation_initiation_client_data.dynamic_variables.nexus_summary, /prueba/);
+  assert.equal((await testRoute(foreign, params("elevenlabs-calls"))).status, 403);
+  assert.equal((await testRoute(req("/t", "POST", {}), params("gmail"))).status, 404);
+  assert.equal((await testRoute(req("/t", "POST", {}), params("elevenlabs-calls"))).status, 200);
+});
+
+test("WhatsApp messages the user on a long task, in the approved template that fits", async () => {
+  const seo = await prisma.bot.create({ data: { name: "SEO" } });
+  await put(req("/c", "PUT", { values: { token: "sbk_test" } }), params("whatsapp"));
+  // No number to message: nothing.
+  assert.equal(await messageForRun((await finishedRun(seo)).id), null);
+  assert.equal((await testRoute(req("/t", "POST", {}), params("whatsapp"))).status, 502);
+
+  await put(req("/c", "PUT", { values: { token: "", notifyTo: "+57 300 123 4567" } }), params("whatsapp"));
+  const out = await messageForRun((await finishedRun(seo)).id);
+  assert.deepEqual(out, { ok: true, template: "nexus_aviso", text: "SEO terminó su tarea: Listo: AUDIT.md con 12 hallazgos." });
+  const sent = seen.find((s) => s.url.endsWith("/public/messages/template"))!;
+  assert.equal(sent.key, "sbk_test");
+  assert.deepEqual(sent.body, {
+    phone: "+573001234567",
+    template: { name: "nexus_aviso", language: "es", parameters: ["SEO", "terminó su tarea", "Listo: AUDIT.md con 12 hallazgos."] },
+  });
+  // Quick ones and bursts don't message.
+  assert.equal(await messageForRun((await finishedRun(seo, { minutes: 0.2 })).id), null);
+  assert.equal(await messageForRun((await finishedRun(seo)).id), null);
+  assert.equal((await testRoute(req("/t", "POST", {}), params("whatsapp"))).status, 200);
 });

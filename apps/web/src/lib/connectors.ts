@@ -10,7 +10,7 @@
 import type { BotMcpServers } from "@/lib/bot-mcp";
 import type { GoogleApp } from "@/lib/gmail";
 import { normalizeDbUri } from "@/lib/db-uri";
-import { callChannelProblem, CALLS_CONNECTOR_ID, digits } from "@/lib/elevenlabs-calls";
+import { CALLS_CONNECTOR_ID, digits } from "@/lib/elevenlabs-calls";
 import { renderWhatsappMcpScript, SIMPLIFYBOT_API_URL } from "@/lib/whatsapp-mcp";
 
 export type ConnectorCategory = "Communication" | "Productivity" | "Developer" | "Data" | "Sales" | "Payments" | "Search";
@@ -100,12 +100,12 @@ export const CONNECTORS: ConnectorDef[] = [
     id: "whatsapp",
     name: "WhatsApp (Simplifybot)",
     category: "Communication",
-    tagline: "Send approved WhatsApp templates and read conversations, through simplifybot.co",
+    tagline: "Bots send WhatsApp messages and read conversations, and Nexus messages you — through simplifybot.co",
     kind: "mcp",
     steps: [
       { text: "In Simplifybot, open Settings → API keys and create a key", url: "https://simplifybot.co", label: "simplifybot.co" },
       { text: "Give it templates:read, messages:send, contacts:read, conversations:read and whatsapp:read" },
-      { text: "Bots can send only templates Meta approved (WhatsApp's rule outside a 24-hour conversation) and read the replies" },
+      { text: "Bots write plain text; WhatsApp only delivers Meta-approved templates, so Nexus picks the approved one that fits (a utility template whose body is just {{1}} fits anything)" },
     ],
     fields: [
       { key: "token", label: "API key", type: "secret", placeholder: "sbk_…", pattern: /^sbk_/ },
@@ -118,6 +118,36 @@ export const CONNECTORS: ConnectorDef[] = [
         help: "Leave empty for simplifybot.co",
         pattern: /^https:\/\/\S+$/,
       },
+      {
+        key: "notifyTo",
+        label: "Message me at",
+        type: "text",
+        optional: true,
+        placeholder: "+57 300 123 4567",
+        normalize: (v) => `+${digits(v)}`,
+        pattern: /^\+\d{8,15}$/,
+        help: "Your WhatsApp: Nexus writes to you when a bot finishes, needs you or fails. Empty: no messages",
+      },
+      { key: "notifyLanguage", label: "Language of the messages", type: "text", optional: true, placeholder: "es", pattern: /^[a-z]{2}(_[A-Z]{2})?$/ },
+      {
+        key: "notifyTemplate",
+        label: "Template for them",
+        type: "text",
+        optional: true,
+        placeholder: "Chosen for you",
+        help: "Nexus picks the approved template that fits; name one only to force it",
+      },
+      {
+        key: "minMinutes",
+        label: "Only for tasks longer than (minutes)",
+        type: "text",
+        optional: true,
+        placeholder: "2",
+        pattern: /^\d{1,3}$/,
+      },
+      { key: "onFinished", label: "Message me when a task finishes", type: "toggle", defaultOn: true },
+      { key: "onNeedsInput", label: "… when a bot needs my help", type: "toggle", defaultOn: true },
+      { key: "onFailed", label: "… when a task fails", type: "toggle", defaultOn: true },
     ],
     server: (v) => ({
       command: "node",
@@ -129,42 +159,33 @@ export const CONNECTORS: ConnectorDef[] = [
     id: CALLS_CONNECTOR_ID,
     name: "Calls (ElevenLabs)",
     category: "Communication",
-    tagline: "A voice agent calls your phone or WhatsApp when a bot finishes, needs you or fails",
+    tagline: "A voice agent calls your phone when a bot finishes, needs you or fails",
     kind: "alert",
     steps: [
-      { text: "Create an agent in ElevenLabs Agents", url: "https://elevenlabs.io/app/agents", label: "elevenlabs.io/app/agents" },
-      { text: "Make its first message use what Nexus sends, e.g. \"Hola, soy Nexus. {{nexus_bot}} {{nexus_event_es}}: {{nexus_summary}}\" (also {{nexus_project}}, {{nexus_event}})" },
-      { text: "Phone: import a Twilio number under Phone Numbers and copy its ID (phnum_…)" },
-      { text: "WhatsApp: import your WhatsApp Business number under Channels → WhatsApp, turn on calling in WhatsApp Manager, add a payment method there, and create an approved call-permission template" },
-      { text: "Create an API key with Agents access", url: "https://elevenlabs.io/app/settings/api-keys", label: "API keys" },
-      { text: "Below, \"Which bots\" chooses whose tasks call you" },
+      { text: "In ElevenLabs, import a phone number to call from (Twilio or a SIP trunk) under Agents → Phone Numbers", url: "https://elevenlabs.io/app/agents/phone-numbers", label: "Phone Numbers" },
+      { text: "Create an API key with access to Agents (ElevenLabs Agents: write) and Voices (read)", url: "https://elevenlabs.io/app/settings/api-keys", label: "API keys" },
+      { text: "Paste it and your number. Nexus makes one voice agent per bot you choose below and calls from that number — nothing else to set up" },
     ],
     fields: [
       { key: "apiKey", label: "ElevenLabs API key", type: "secret", placeholder: "sk_…" },
-      { key: "agentId", label: "Agent ID", type: "text", placeholder: "agent_…", pattern: /^agent_\w+$/ },
-      { key: "viaWhatsapp", label: "Call me on WhatsApp", type: "toggle", defaultOn: false, help: "Off: a phone call through the Twilio number" },
-      { key: "phoneNumberId", label: "Phone: ElevenLabs phone number ID", type: "text", optional: true, placeholder: "phnum_…" },
       {
         key: "toNumber",
-        label: "Phone: your number",
+        label: "Your phone number",
         type: "text",
-        optional: true,
         placeholder: "+57 300 123 4567",
         normalize: (v) => `+${digits(v)}`,
         pattern: /^\+\d{8,15}$/,
       },
-      { key: "whatsappPhoneNumberId", label: "WhatsApp: phone number ID", type: "text", optional: true, placeholder: "524029457612345", help: "The business number's ID in Meta / ElevenLabs" },
+      { key: "language", label: "Language", type: "text", optional: true, placeholder: "es", pattern: /^[a-z]{2}(-[A-Za-z]{2})?$/, help: "What the agents speak. Default es" },
+      { key: "voiceId", label: "Voice ID", type: "text", optional: true, placeholder: "ElevenLabs' default voice", help: "From ElevenLabs → Voices, if you want a particular one" },
       {
-        key: "whatsappUserId",
-        label: "WhatsApp: your number",
+        key: "phoneNumberId",
+        label: "Call from (phone number ID)",
         type: "text",
         optional: true,
-        placeholder: "573001234567",
-        normalize: digits,
-        pattern: /^\d{8,15}$/,
+        placeholder: "The first number in ElevenLabs",
+        help: "Only when ElevenLabs has several numbers: phnum_… or the number itself",
       },
-      { key: "whatsappTemplate", label: "WhatsApp: call-permission template", type: "text", optional: true, placeholder: "call_permission" },
-      { key: "whatsappTemplateLanguage", label: "WhatsApp: template language", type: "text", optional: true, placeholder: "es" },
       {
         key: "minMinutes",
         label: "Only for tasks longer than (minutes)",
@@ -178,7 +199,6 @@ export const CONNECTORS: ConnectorDef[] = [
       { key: "onNeedsInput", label: "When a bot needs your help", type: "toggle", defaultOn: true },
       { key: "onFailed", label: "When a task fails", type: "toggle", defaultOn: true },
     ],
-    validate: callChannelProblem,
   },
   {
     id: "slack",

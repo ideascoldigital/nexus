@@ -16,6 +16,16 @@ test("the WhatsApp server calls Simplifybot's public API with the key, and says 
       seen.push({ method: req.method!, url: req.url!, key: req.headers["x-api-key"] as string | undefined, body });
       res.setHeader("content-type", "application/json");
       if (req.url!.startsWith("/api/v1/public/contacts?")) return res.end(JSON.stringify({ items: [{ id: "c1", name: "Ana" }] }));
+      if (req.url === "/api/v1/public/whatsapp-templates?status=APPROVED") {
+        return res.end(
+          JSON.stringify({
+            data: [
+              { name: "promo", language: "es", status: "APPROVED", category: "MARKETING", components: [{ type: "BODY", text: "Oferta: {{1}}" }] },
+              { name: "aviso", language: "es", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "{{1}}" }] },
+            ],
+          }),
+        );
+      }
       if (req.url === "/api/v1/public/messages/template" && body.phone === "+573000000000") {
         res.statusCode = 429;
         res.setHeader("retry-after", "30");
@@ -94,6 +104,13 @@ test("the WhatsApp server calls Simplifybot's public API with the key, and says 
     send({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "whatsapp_send_template", arguments: { phone: "1", contactId: "c1", template: "x" } } });
     assert.match((await waitFor(6)).result.content[0].text, /exactly one of phone, contactId or conversationId/);
     assert.equal(seen.length, 3);
+
+    // Plain text: it picks the approved template that carries it.
+    send({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "whatsapp_send", arguments: { contactId: "c1", message: "Tu factura\nestá lista" } } });
+    const sent = JSON.parse((await waitFor(7)).result.content[0].text);
+    assert.equal(sent.template, "aviso");
+    assert.equal(sent.sentText, "Tu factura · está lista");
+    assert.deepEqual(seen.at(-1)!.body, { contactId: "c1", template: { name: "aviso", language: "es", parameters: ["Tu factura · está lista"] } });
   } finally {
     child.kill();
     server.close();

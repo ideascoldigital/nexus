@@ -78,7 +78,12 @@ export async function saveConnector(id: string, input: Record<string, unknown>, 
   const access = botIds === undefined ? undefined : botIds?.length ? botIds : Prisma.DbNull;
   // Top-level writes: the vault extension seals config.
   if (row) {
-    await prisma.connector.update({ where: { id }, data: { config: checked.values, ...(access !== undefined ? { botIds: access } : {}) } });
+    // Nexus's own state for the entry ("_" keys, e.g. the call agents it made) survives an edit.
+    const state = Object.fromEntries(Object.entries(storedValues(row.config)).filter(([k]) => k.startsWith("_")));
+    await prisma.connector.update({
+      where: { id },
+      data: { config: { ...state, ...checked.values }, ...(access !== undefined ? { botIds: access } : {}) },
+    });
   } else {
     await prisma.connector.create({ data: { id, config: checked.values, botIds: access ?? Prisma.DbNull } });
   }
@@ -100,4 +105,18 @@ export async function connectorServersFor(botId: string): Promise<BotMcpServers>
   return connectorServers(
     rows.filter((r) => botMayUseAccount({ botIds: r.botIds }, botId)).map((r) => ({ id: r.id, values: storedValues(r.config) })),
   );
+}
+
+/** The saved values of a connected entry (secrets included, server-side only), and who it is for. */
+export async function connectorConfig(id: string): Promise<{ values: Record<string, string>; botIds: string[] | null } | null> {
+  const row = await prisma.connector.findUnique({ where: { id } });
+  return row ? { values: storedValues(row.config), botIds: accountBotIds({ botIds: row.botIds }) } : null;
+}
+
+/** Merge Nexus's own state ("_" keys) into a connected entry's config. */
+export async function saveConnectorState(id: string, state: Record<string, string>): Promise<void> {
+  const row = await prisma.connector.findUnique({ where: { id } });
+  if (!row) return;
+  const keys = Object.fromEntries(Object.entries(state).filter(([k]) => k.startsWith("_")));
+  await prisma.connector.update({ where: { id }, data: { config: { ...storedValues(row.config), ...keys } } });
 }

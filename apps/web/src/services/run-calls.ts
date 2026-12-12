@@ -1,64 +1,156 @@
 /**
- * Calls when a bot finishes (ElevenLabs Agents), the I/O half: after a bot or
- * project chat's run ends, read the "Calls (ElevenLabs)" settings and, when
- * the run earns one (lib/elevenlabs-calls), ask ElevenLabs to call the user's
- * phone or WhatsApp with a voice agent that tells them what happened.
- * Never throws into the run's own flow: a failed call is logged.
+ * Phone calls when a bot finishes (ElevenLabs Agents, D-123), the I/O half.
+ * Nexus keeps one voice agent per bot in the user's ElevenLabs account (made
+ * when the bot is chosen, or on its first call), picks the number to call
+ * from, and after a long enough run asks ElevenLabs to call the user. Never
+ * throws into a run's own flow: a failed call is logged.
  */
 
 import { prisma } from "@nexux/db";
 
 import { notificationSummary } from "@/lib/bot-notifications";
-import { callRequest, CALLS_CONNECTOR_ID, shouldCall, type CallContext } from "@/lib/elevenlabs-calls";
+import {
+  agentSignature,
+  agentSpec,
+  callRequest,
+  CALLS_CONNECTOR_ID,
+  ELEVENLABS_API,
+  pickPhoneNumber,
+  readAgents,
+  shouldAnnounce,
+  type AgentMap,
+  type CallContext,
+  type ElevenPhone,
+} from "@/lib/elevenlabs-calls";
 import { botMayUseAccount } from "@/lib/gmail";
-import { storedValues } from "@/services/connector-store";
+import { connectorConfig, saveConnectorState } from "@/services/connector-store";
 
 /** When the last call went out, across all bots (one process, one user). */
 let lastCallAt: number | null = null;
 
 export type CallOutcome = { ok: true; conversationId: string | null } | { ok: false; error: string };
 
-/** Ask ElevenLabs to place the call. */
-export async function placeCall(values: Record<string, string>, ctx: CallContext, base?: string): Promise<CallOutcome> {
-  const { url, body } = callRequest(values, ctx, base);
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "xi-api-key": values.apiKey ?? "", "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      message?: string;
-      conversation_id?: string | null;
-      detail?: unknown;
-    };
-    if (!res.ok || data.success === false) {
-      const detail =
-        typeof data.detail === "string"
-          ? data.detail
-          : Array.isArray(data.detail)
-            ? data.detail.map((d) => (d as { msg?: string }).msg).filter(Boolean).join("; ")
-            : (data.detail as { message?: string } | undefined)?.message;
-      return { ok: false, error: `ElevenLabs: ${data.message || detail || `HTTP ${res.status}`}` };
+export class ElevenLabsError extends Error {}
+
+async function eleven<T>(apiKey: string, path: string, init: { method?: string; body?: unknown } = {}, base = ELEVENLABS_API): Promise<T> {
+  const res = await fetch(`${base}${path}`, {
+    method: init.method ?? "GET",
+    headers: { "xi-api-key": apiKey, ...(init.body ? { "content-type": "application/json" } : {}) },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { success?: boolean; message?: string; detail?: unknown };
+  if (!res.ok || data.success === false) {
+    const d = data.detail;
+    const detail =
+      typeof d === "string"
+        ? d
+        : Array.isArray(d)
+          ? d.map((x) => (x as { msg?: string }).msg).filter(Boolean).join("; ")
+          : (d as { message?: string } | undefined)?.message;
+    throw new ElevenLabsError(`ElevenLabs: ${detail || data.message || `HTTP ${res.status}`}`);
+  }
+  return data;
+}
+
+/**
+ * The agent for a bot: the one Nexus made, updated if its name or the
+ * language/voice changed, or a new one. Saved in the connector's state.
+ */
+export async function ensureAgent(values: Record<string, string>, bot: { id: string; name: string }, base?: string): Promise<string> {
+  const agents = readAgents(values);
+  const sig = agentSignature(bot.name, values);
+  const have = agents[bot.id];
+  if (have && have.sig === sig) return have.agentId;
+  if (have) {
+    try {
+      await eleven(values.apiKey!, `/v1/convai/agents/${encodeURIComponent(have.agentId)}`, { method: "PATCH", body: agentSpec(bot.name, values) }, base);
+      await rememberAgent(bot.id, { agentId: have.agentId, sig });
+      return have.agentId;
+    } catch (err) {
+      // Deleted in ElevenLabs by hand: make it again below.
+      if (!(err instanceof ElevenLabsError) || !/not found|404/i.test(err.message)) throw err;
     }
-    return { ok: true, conversationId: data.conversation_id ?? null };
-  } catch (err) {
-    return { ok: false, error: `ElevenLabs: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  const made = await eleven<{ agent_id: string }>(values.apiKey!, "/v1/convai/agents/create", { method: "POST", body: agentSpec(bot.name, values) }, base);
+  await rememberAgent(bot.id, { agentId: made.agent_id, sig });
+  console.log(`[calls] made the ElevenLabs agent for ${bot.name}`);
+  return made.agent_id;
+}
+
+async function rememberAgent(botId: string, entry: AgentMap[string] | null): Promise<void> {
+  const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+  if (!cfg) return;
+  const agents = readAgents(cfg.values);
+  if (entry) agents[botId] = entry;
+  else delete agents[botId];
+  await saveConnectorState(CALLS_CONNECTOR_ID, { _agents: JSON.stringify(agents) });
+}
+
+/**
+ * After the settings or the bot list change: an agent for every bot chosen by
+ * name (all bots: each is made on its first call), and the agents of bots no
+ * longer chosen removed. The number to call from is checked too, so a bad key
+ * or a missing number shows on save.
+ */
+export async function syncCallAgents(base?: string): Promise<{ made: number; removed: number; from: string }> {
+  const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+  if (!cfg) return { made: 0, removed: 0, from: "" };
+  const phones = await eleven<{ phone_numbers?: ElevenPhone[] } | ElevenPhone[]>(cfg.values.apiKey!, "/v1/convai/phone-numbers", {}, base);
+  const phone = pickPhoneNumber(Array.isArray(phones) ? phones : (phones.phone_numbers ?? []), cfg.values.phoneNumberId);
+  if (typeof phone === "string") throw new ElevenLabsError(phone);
+  let made = 0;
+  let removed = 0;
+  const chosen = cfg.botIds ? await prisma.bot.findMany({ where: { id: { in: cfg.botIds } }, select: { id: true, name: true } }) : [];
+  for (const bot of chosen) {
+    const before = readAgents((await connectorConfig(CALLS_CONNECTOR_ID))!.values)[bot.id];
+    await ensureAgent((await connectorConfig(CALLS_CONNECTOR_ID))!.values, bot, base);
+    if (!before) made++;
+  }
+  if (cfg.botIds) {
+    const keep = new Set(cfg.botIds);
+    for (const [botId, a] of Object.entries(readAgents((await connectorConfig(CALLS_CONNECTOR_ID))!.values))) {
+      if (keep.has(botId)) continue;
+      await eleven(cfg.values.apiKey!, `/v1/convai/agents/${encodeURIComponent(a.agentId)}`, { method: "DELETE" }, base).catch(() => undefined);
+      await rememberAgent(botId, null);
+      removed++;
+    }
+  }
+  return { made, removed, from: phone.phone_number ?? phone.phone_number_id };
+}
+
+/** Disconnecting: the agents Nexus made go too. */
+export async function removeCallAgents(values: Record<string, string>, base?: string): Promise<void> {
+  for (const a of Object.values(readAgents(values))) {
+    await eleven(values.apiKey!, `/v1/convai/agents/${encodeURIComponent(a.agentId)}`, { method: "DELETE" }, base).catch(() => undefined);
   }
 }
 
-async function callSettings(): Promise<{ values: Record<string, string>; botIds: unknown } | null> {
-  const row = await prisma.connector.findUnique({ where: { id: CALLS_CONNECTOR_ID } });
-  return row ? { values: storedValues(row.config), botIds: row.botIds } : null;
+/** Place a call: the bot's agent, from the chosen number, to the user. */
+export async function placeCall(
+  values: Record<string, string>,
+  bot: { id: string; name: string },
+  ctx: CallContext,
+  base?: string,
+): Promise<CallOutcome> {
+  try {
+    const phones = await eleven<{ phone_numbers?: ElevenPhone[] } | ElevenPhone[]>(values.apiKey!, "/v1/convai/phone-numbers", {}, base);
+    const phone = pickPhoneNumber(Array.isArray(phones) ? phones : (phones.phone_numbers ?? []), values.phoneNumberId);
+    if (typeof phone === "string") return { ok: false, error: phone };
+    const agentId = await ensureAgent(values, bot, base);
+    const { url, body } = callRequest(phone, agentId, values.toNumber ?? "", ctx, base);
+    const out = await eleven<{ conversation_id?: string | null }>(values.apiKey!, url.slice((base ?? ELEVENLABS_API).length), { method: "POST", body }, base);
+    return { ok: true, conversationId: out.conversation_id ?? null };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 /** A run just ended: call the user if it earns a call. */
 export async function callForRun(runId: string, opts: { base?: string; now?: number } = {}): Promise<CallOutcome | null> {
   try {
-    const settings = await callSettings();
-    if (!settings) return null;
+    const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+    if (!cfg) return null;
     const run = await prisma.botRun.findUnique({
       where: { id: runId },
       select: {
@@ -73,13 +165,14 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
         bot: { select: { name: true, project: { select: { name: true } } } },
       },
     });
-    if (!run || !botMayUseAccount({ botIds: settings.botIds }, run.botId)) return null;
+    if (!run || !botMayUseAccount({ botIds: cfg.botIds }, run.botId)) return null;
     const now = opts.now ?? Date.now();
-    const decision = shouldCall(settings.values, run, lastCallAt, now);
-    if (!decision.call) return null;
+    const decision = shouldAnnounce(cfg.values, run, lastCallAt, now);
+    if (!decision.ok) return null;
     lastCallAt = now;
     const out = await placeCall(
-      settings.values,
+      cfg.values,
+      { id: run.botId, name: run.bot.name },
       {
         botName: run.bot.name,
         projectName: run.bot.project?.name ?? null,
@@ -97,13 +190,16 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
   }
 }
 
-/** The settings' "Test call" button: a call now, saying it is a test. */
+/** The settings' "Test call" button: a call now, as the first chosen bot (or "Nexus"). */
 export async function testCall(base?: string): Promise<CallOutcome> {
-  const settings = await callSettings();
-  if (!settings) return { ok: false, error: "Save the call settings first." };
+  const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+  if (!cfg) return { ok: false, error: "Save the call settings first." };
+  const first = cfg.botIds?.length ? await prisma.bot.findFirst({ where: { id: { in: cfg.botIds } }, select: { id: true, name: true } }) : null;
+  const bot = first ?? { id: "nexus", name: "Nexus" };
   return placeCall(
-    settings.values,
-    { botName: "Nexus", event: "finished", summary: "Esta es una llamada de prueba de Nexus. This is a test call from Nexus." },
+    cfg.values,
+    bot,
+    { botName: bot.name, event: "finished", summary: "Esta es una llamada de prueba de Nexus. This is a test call from Nexus." },
     base,
   );
 }

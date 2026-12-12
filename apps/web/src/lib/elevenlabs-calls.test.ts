@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { callChannelProblem, callRequest, callVariables, CALL_COOLDOWN_MS, eventOf, shouldCall } from "./elevenlabs-calls";
+import {
+  agentSignature,
+  agentSpec,
+  CALL_COOLDOWN_MS,
+  callRequest,
+  callVariables,
+  eventOf,
+  pickPhoneNumber,
+  readAgents,
+  shouldAnnounce,
+} from "./elevenlabs-calls";
 
 const t0 = new Date("2026-12-11T10:00:00Z");
-const run = (over: Partial<Parameters<typeof shouldCall>[1]> = {}) => ({
+const run = (over: Partial<Parameters<typeof shouldAnnounce>[1]> = {}) => ({
   status: "completed",
   needsInput: false,
   startedAt: t0,
@@ -20,59 +30,75 @@ test("which event a run is: finished, needs the user, failed — a canceled one 
   assert.equal(eventOf({ status: "canceled", needsInput: false }), null);
 });
 
-test("a call only for long enough tasks, with the event on, and not right after another call", () => {
+test("announced only for long enough tasks, with the event on, and not right after the last one", () => {
   const now = Date.now();
-  assert.deepEqual(shouldCall({}, run(), null, now), { call: true, event: "finished" });
-  // Quick reply: read in the chat. Under the 2-minute default, by recorded duration first.
-  assert.equal(shouldCall({}, run({ durationMs: 30_000 }), null, now).call, false);
-  assert.equal(shouldCall({ minMinutes: "0" }, run({ durationMs: 30_000 }), null, now).call, true);
-  assert.equal(shouldCall({ minMinutes: "10" }, run(), null, now).call, false);
-  assert.equal(shouldCall({ onFinished: "false" }, run(), null, now).call, false);
-  assert.deepEqual(shouldCall({ onFinished: "false" }, run({ needsInput: true }), null, now), { call: true, event: "needs_input" });
-  assert.deepEqual(shouldCall({}, run({ status: "error" }), null, now), { call: true, event: "failed" });
-  assert.equal(shouldCall({ onFailed: "false" }, run({ status: "error" }), null, now).call, false);
-  assert.deepEqual(shouldCall({}, run(), now - 60_000, now), { call: false, reason: "called recently" });
-  assert.equal(shouldCall({}, run(), now - CALL_COOLDOWN_MS, now).call, true);
-  // No way to tell how long it took: no call (unless every run calls).
-  assert.equal(shouldCall({}, run({ startedAt: null }), null, now).call, false);
+  assert.deepEqual(shouldAnnounce({}, run(), null, now), { ok: true, event: "finished" });
+  assert.equal(shouldAnnounce({}, run({ durationMs: 30_000 }), null, now).ok, false);
+  assert.equal(shouldAnnounce({ minMinutes: "0" }, run({ durationMs: 30_000 }), null, now).ok, true);
+  assert.equal(shouldAnnounce({ minMinutes: "" }, run({ durationMs: 30_000 }), null, now).ok, false);
+  assert.equal(shouldAnnounce({ minMinutes: "10" }, run(), null, now).ok, false);
+  assert.equal(shouldAnnounce({ onFinished: "false" }, run(), null, now).ok, false);
+  assert.deepEqual(shouldAnnounce({ onFinished: "false" }, run({ needsInput: true }), null, now), { ok: true, event: "needs_input" });
+  assert.deepEqual(shouldAnnounce({}, run({ status: "error" }), null, now), { ok: true, event: "failed" });
+  assert.equal(shouldAnnounce({ onFailed: "false" }, run({ status: "error" }), null, now).ok, false);
+  assert.equal(shouldAnnounce({}, run(), now - 60_000, now).ok, false);
+  assert.equal(shouldAnnounce({}, run(), now - CALL_COOLDOWN_MS, now).ok, true);
+  assert.equal(shouldAnnounce({}, run(), now - 60_000, now, 30_000).ok, true);
+  assert.equal(shouldAnnounce({}, run({ startedAt: null }), null, now).ok, false);
 });
 
 test("what the agent is told, short and on one line", () => {
-  const v = callVariables({ botName: "SEO", projectName: "ideascol", event: "needs_input", summary: "Revisa\n\nel informe ".repeat(100) });
+  const v = callVariables({ botName: "SEO", projectName: null, event: "needs_input", summary: "Revisa\n\nel informe ".repeat(100) });
   assert.equal(v.nexus_bot, "SEO");
-  assert.equal(v.nexus_project, "ideascol");
-  assert.equal(v.nexus_event, "needs your help");
+  assert.equal(v.nexus_project, "-");
   assert.equal(v.nexus_event_es, "necesita tu ayuda");
   assert.ok(v.nexus_summary.length <= 600);
   assert.doesNotMatch(v.nexus_summary, /\n/);
 });
 
-test("a phone call through Twilio, or a WhatsApp call with its permission template", () => {
+test("each bot's agent speaks as the bot, in the chosen language, and opens with what happened", () => {
+  const es = agentSpec("SEO", {}) as { name: string; conversation_config: { agent: { first_message: string; language: string; prompt: { prompt: string } }; tts: Record<string, string> } };
+  assert.equal(es.name, "Nexus · SEO");
+  assert.equal(es.conversation_config.agent.language, "es");
+  assert.match(es.conversation_config.agent.first_message, /^Hola, soy SEO, de Nexus\. \{\{nexus_event_es\}\}: \{\{nexus_summary\}\}$/);
+  assert.match(es.conversation_config.agent.prompt.prompt, /Speak Spanish/);
+  assert.equal(es.conversation_config.tts.model_id, "eleven_flash_v2_5");
+  assert.equal(es.conversation_config.tts.voice_id, undefined);
+  const en = agentSpec("Ads", { language: "en", voiceId: "v1" }) as typeof es;
+  assert.match(en.conversation_config.agent.first_message, /^Hi, it's Ads from Nexus/);
+  assert.equal(en.conversation_config.tts.voice_id, "v1");
+  // Renamed bot or another voice: the agent is updated.
+  assert.notEqual(agentSignature("SEO", {}), agentSignature("SEO 2", {}));
+  assert.notEqual(agentSignature("SEO", {}), agentSignature("SEO", { voiceId: "v1" }));
+});
+
+test("the number to call from: the chosen one, else the first that can call", () => {
+  const list = [
+    { phone_number_id: "phnum_x", provider: "exotel", phone_number: "+911" },
+    { phone_number_id: "phnum_a", provider: "twilio", phone_number: "+1 555 0100" },
+    { phone_number_id: "phnum_b", provider: "sip_trunk", phone_number: "+57 601 000" },
+  ];
+  assert.equal((pickPhoneNumber(list) as { phone_number_id: string }).phone_number_id, "phnum_a");
+  assert.equal((pickPhoneNumber(list, "phnum_b") as { phone_number_id: string }).phone_number_id, "phnum_b");
+  assert.equal((pickPhoneNumber(list, "+57601000") as { phone_number_id: string }).phone_number_id, "phnum_b");
+  assert.match(pickPhoneNumber([], undefined) as string, /Import one/);
+});
+
+test("the call goes through Twilio or the SIP trunk, by the number's provider", () => {
   const ctx = { botName: "SEO", event: "finished" as const, summary: "Listo" };
-  const phone = callRequest({ agentId: "agent_1", phoneNumberId: "phnum_9", toNumber: "+57 300 123 4567" }, ctx, "https://x");
-  assert.equal(phone.url, "https://x/v1/convai/twilio/outbound-call");
-  assert.deepEqual(phone.body, {
+  const tw = callRequest({ phone_number_id: "phnum_a", provider: "twilio" }, "agent_1", "+57 300 123 4567", ctx, "https://x");
+  assert.equal(tw.url, "https://x/v1/convai/twilio/outbound-call");
+  assert.deepEqual(tw.body, {
     agent_id: "agent_1",
-    agent_phone_number_id: "phnum_9",
+    agent_phone_number_id: "phnum_a",
     to_number: "+573001234567",
     conversation_initiation_client_data: { dynamic_variables: callVariables(ctx) },
   });
-  const wa = callRequest(
-    { agentId: "agent_1", viaWhatsapp: "true", whatsappPhoneNumberId: "5240", whatsappUserId: "+57 300 123 4567", whatsappTemplate: "call_permission" },
-    ctx,
-    "https://x",
-  );
-  assert.equal(wa.url, "https://x/v1/convai/whatsapp/outbound-call");
-  assert.equal(wa.body.whatsapp_user_id, "573001234567");
-  assert.equal(wa.body.whatsapp_call_permission_request_template_name, "call_permission");
-  assert.equal(wa.body.whatsapp_call_permission_request_template_language_code, "es");
+  assert.equal(callRequest({ phone_number_id: "p", provider: "sip_trunk" }, "a", "1", ctx, "https://x").url, "https://x/v1/convai/sip-trunk/outbound-call");
 });
 
-test("saving checks the chosen channel has what it needs", () => {
-  assert.match(callChannelProblem({})!, /phone number ID/);
-  assert.match(callChannelProblem({ phoneNumberId: "phnum_1" })!, /your phone number/);
-  assert.equal(callChannelProblem({ phoneNumberId: "phnum_1", toNumber: "+573001234567" }), null);
-  assert.match(callChannelProblem({ viaWhatsapp: "true" })!, /WhatsApp phone number ID/);
-  assert.match(callChannelProblem({ viaWhatsapp: "true", whatsappPhoneNumberId: "1", whatsappUserId: "57" })!, /template/);
-  assert.equal(callChannelProblem({ viaWhatsapp: "true", whatsappPhoneNumberId: "1", whatsappUserId: "57", whatsappTemplate: "t" }), null);
+test("the agents map survives bad state", () => {
+  assert.deepEqual(readAgents({}), {});
+  assert.deepEqual(readAgents({ _agents: "nope" }), {});
+  assert.deepEqual(readAgents({ _agents: '{"b1":{"agentId":"agent_1","sig":"s"}}' }), { b1: { agentId: "agent_1", sig: "s" } });
 });
