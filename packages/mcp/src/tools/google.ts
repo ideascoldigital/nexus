@@ -49,6 +49,11 @@ const mail: Props = {
   subject: { type: "string" },
   body: { type: "string", description: "Plain text" },
   threadId: { type: "string", description: "To reply in that conversation" },
+  attachments: {
+    type: "array",
+    items: { type: "string" },
+    description: "Files to attach: full paths of files on this computer (a PDF, an image, a spreadsheet…), up to 10 and about 18 MB in all",
+  },
 };
 
 const GMAIL = [
@@ -90,7 +95,7 @@ const GMAIL = [
   }),
   googleTool({
     name: "nexux_gmail_draft",
-    description: "Save an email as a draft in the user's Gmail. With threadId it is a reply in that conversation.",
+    description: "Save an email as a draft in the user's Gmail, with files attached if given. With threadId it is a reply in that conversation.",
     scope: "gmail:write",
     app: "gmail",
     tool: "draft",
@@ -100,7 +105,7 @@ const GMAIL = [
   googleTool({
     name: "nexux_gmail_send",
     description:
-      "Send an email from the user's Gmail, right now — it cannot be undone. Only when the user asked for this email to be sent. With threadId it is a reply in that conversation.",
+      "Send an email from the user's Gmail, right now — it cannot be undone. Only when the user asked for this email to be sent. Files go in attachments (full paths). With threadId it is a reply in that conversation.",
     scope: "gmail:write",
     app: "gmail",
     tool: "send",

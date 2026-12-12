@@ -182,6 +182,30 @@ test("bots: only with a live run token, only accounts they may use; search, read
   assert.match(mime, /^From: me@example\.com$/m);
   assert.match(mime, /^In-Reply-To: <orig@mail>$/m);
 
+  // A reply with a file goes up as multipart: the thread as metadata, then the message.
+  const pdf = Buffer.from("%PDF-1.4").toString("base64");
+  const withFile = await call(isa.id, { tool: "send", to: "ana@x.com", subject: "Re: Hola", body: "Va la factura", threadId: "t1", attachments: [{ name: "factura.pdf", base64: pdf }] }, token);
+  assert.equal(withFile.status, 200);
+  const withFileOut = await withFile.json();
+  assert.deepEqual(withFileOut.attachments, [{ filename: "factura.pdf", size: 8 }]);
+  assert.match(withFileOut.message, /factura\.pdf attached/);
+  const upload = calls.find((c) => c.url.includes("/upload/gmail/v1/users/me/messages/send?uploadType=multipart"))!;
+  assert.ok(upload);
+  assert.match(upload.body, /\{"threadId":"t1"\}/);
+  assert.match(upload.body, /Content-Type: message\/rfc822/);
+  assert.match(upload.body, /^In-Reply-To: <orig@mail>$/m);
+  assert.match(upload.body, /^Content-Disposition: attachment; filename="factura\.pdf"$/m);
+  assert.ok(upload.body.includes(pdf));
+  // A new email with only a file, saved as a draft.
+  const fileDraft = await (await call(isa.id, { tool: "draft", to: "ana@x.com", attachments: [{ name: "foto.png", base64: pdf }] }, token)).json();
+  assert.equal(fileDraft.draftId, "d1");
+  assert.ok(calls.some((c) => c.url.includes("/upload/gmail/v1/users/me/drafts?uploadType=multipart")));
+  // Too big, empty or not base64: refused before Gmail sees it.
+  const big = Buffer.alloc(19 * 1024 * 1024).toString("base64");
+  assert.equal((await call(isa.id, { tool: "send", to: "ana@x.com", subject: "s", attachments: [{ name: "big.bin", base64: big }] }, token)).status, 400);
+  assert.equal((await call(isa.id, { tool: "send", to: "ana@x.com", subject: "s", attachments: [{ name: "x.pdf", base64: "no base64!" }] }, token)).status, 400);
+  assert.equal((await call(isa.id, { tool: "send", to: "ana@x.com", subject: "s", attachments: [{ name: "x.pdf", base64: "====" }] }, token)).status, 400);
+
   revokeVault(token);
   revokeVault(otherToken);
   assert.equal((await call(isa.id, { tool: "search", query: "x" }, token)).status, 401);

@@ -35,6 +35,7 @@ const mail = {
   subject: { type: "string" },
   body: { type: "string", description: "Plain text with \\\\n line breaks, greeting and signature included" },
   threadId: { type: "string", description: "To reply inside an existing conversation (from gmail_search or gmail_read)" },
+  attachments: { type: "array", items: { type: "string" }, description: "Files to attach: paths of files on this computer (e.g. " + DOWNLOADS + "/invoice.pdf), up to 10 and about 18 MB in all" },
 };
 const tools = [
   {
@@ -59,12 +60,12 @@ const tools = [
   },
   {
     name: "gmail_draft",
-    description: "Save an email as a draft in the user's Gmail. With threadId it is a reply in that conversation.",
+    description: "Save an email as a draft in the user's Gmail, with files attached if given. With threadId it is a reply in that conversation.",
     inputSchema: { type: "object", properties: mail, required: ["to"], additionalProperties: false },
   },
   {
     name: "gmail_send",
-    description: "Send an email from the user's Gmail, right now. Only when the user asked for this email to be sent (in this conversation or in the routine's instructions). With threadId it is a reply in that conversation.",
+    description: "Send an email from the user's Gmail, right now. Only when the user asked for this email to be sent (in this conversation or in the routine's instructions). Files go in attachments (paths on this computer). With threadId it is a reply in that conversation.",
     inputSchema: { type: "object", properties: mail, required: ["to"], additionalProperties: false },
   },
 ];
@@ -76,7 +77,23 @@ function saveAttachment(f, where) {
   fs.writeFileSync(target, Buffer.from(f.base64, "base64"));
   return { saved: target, size: f.size, mimeType: f.mimeType };
 }
+function readAttachments(list) {
+  if (list === undefined || list === null) return undefined;
+  if (!Array.isArray(list)) list = [list];
+  return list.map((p) => {
+    if (typeof p !== "string" || !p.trim()) throw new Error("attachments are file paths");
+    const file = path.resolve(p.trim().replace(/^~(?=$|\\/)/, process.env.HOME || ${JSON.stringify(BOT_HOME)}));
+    let st;
+    try { st = fs.statSync(file); } catch { throw new Error("there is no file at " + p); }
+    if (!st.isFile()) throw new Error(p + " is not a file");
+    if (st.size > 25 * 1024 * 1024) throw new Error(p + " is over 25 MB");
+    return { name: path.basename(file), base64: fs.readFileSync(file).toString("base64") };
+  });
+}
 async function call(name, args) {
+  if ((name === "gmail_draft" || name === "gmail_send") && args && args.attachments !== undefined) {
+    args = { ...args, attachments: readAttachments(args.attachments) };
+  }
   if (name === "gmail_attachment") {
     const { path: where, ...rest } = args || {};
     const res = await fetch(base, { method: "POST", headers, body: JSON.stringify({ ...rest, tool: "attachment" }) });

@@ -83,11 +83,21 @@ test("the Gmail MCP server relays each tool to Nexus with the run's token, holdi
   assert.equal(saved.saved, path.join(dir, "out", "-factura 1.pdf"));
   assert.equal(fs.readFileSync(saved.saved, "utf8"), "%PDF-1.4");
 
+  const file = path.join(dir, "cotizacion.pdf");
+  fs.writeFileSync(file, "%PDF-1.7");
+  send({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "gmail_send", arguments: { to: "ana@x.com", subject: "s", threadId: "t9", attachments: [file] } } });
+  assert.equal((await waitFor(8)).result.content[0].text, "Sent from me@x.com.");
+  assert.deepEqual(seen.at(-1)!.body!.attachments, [{ name: "cotizacion.pdf", base64: Buffer.from("%PDF-1.7").toString("base64") }]);
+  send({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "gmail_draft", arguments: { to: "ana@x.com", attachments: [path.join(dir, "nope.pdf")] } } });
+  const missing = (await waitFor(9)).result;
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /no file at/);
+
   child.kill();
   server.close();
   fs.rmSync(dir, { recursive: true, force: true });
   assert.ok(seen.every((s) => s.token === "tok" && s.url === "/api/bots/bot1/gmail"));
-  assert.deepEqual(seen.map((s) => s.body?.tool ?? s.method), ["GET", "search", "send", "send", "attachment"]);
+  assert.deepEqual(seen.map((s) => s.body?.tool ?? s.method), ["GET", "search", "send", "send", "attachment", "send"]);
 });
 
 test("the MCP entry carries no Google token, only where to ask and the run's token", () => {
