@@ -39,6 +39,7 @@ import { ProjectDetailsPanel } from "@/components/bots/project-details-panel";
 import { ProjectTodos } from "@/components/bots/project-todos";
 import { PullRequestsSurface } from "@/components/bots/pull-requests-surface";
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { useToast } from "@/hooks/use-toast";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -502,17 +503,13 @@ export function ProjectSandboxPanel({
         <footer className="flex h-7 shrink-0 items-center gap-1.5 border-t border-border px-3 text-[11px] text-muted-foreground">
           <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT[current.status] ?? "bg-muted-foreground")} />
           {live.length > 1 ? (
-            <select
+            <SimpleSelect
+              size="sm"
+              className="w-auto max-w-full border-transparent bg-transparent font-mono text-xs dark:bg-transparent"
               value={current.id}
-              onChange={(e) => setPicked({ id: e.target.value, newest })}
-              className="min-w-0 truncate bg-transparent font-mono outline-none"
-            >
-              {live.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · {s.status}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setPicked({ id: v, newest })}
+              options={live.map((s) => ({ value: s.id, label: `${s.name} · ${s.status}` }))}
+            />
           ) : (
             <span className="truncate font-mono">
               {current.name} · {current.status}

@@ -40,6 +40,7 @@ import {
 } from "simple-icons";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { BRAND_PATHS } from "@/components/ui/brand-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -398,14 +399,13 @@ export function McpSetup({
                   placeholder={f.placeholder}
                 />
               ) : (
-                <select className={field} value={String(values[f.key] ?? "")} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
-                  {f.optional && <option value="">{f.placeholder ?? "—"}</option>}
-                  {f.options?.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SimpleSelect
+                  // Nothing saved yet: the first choice is the default (Español for the calls).
+                  value={String(values[f.key] || f.options?.[0]?.value || "")}
+                  onChange={(v) => setValues({ ...values, [f.key]: v })}
+                  options={f.options ?? []}
+                  placeholder={f.placeholder}
+                />
               )}
               {f.help && <span className="block text-[12px] text-muted-foreground">{f.help}</span>}
             </label>
@@ -541,17 +541,18 @@ function VoiceSelect({
   return (
     <div className="space-y-1">
       <div className="flex gap-2">
-        <select className={field} value={value} onChange={(e) => onChange(e.target.value)} disabled={!usable || voices.isLoading}>
-          <option value="">{!usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—")}</option>
-          {/* A saved voice that the list doesn't have (yet): still shown. */}
-          {value && !voices.data?.some((v) => v.id === value) && <option value={value}>{value}</option>}
-          {voices.data?.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.description ? `${v.name} — ${v.description}` : v.name}
-            </option>
-          ))}
-        </select>
-        <Button type="button" size="sm" variant="secondary" disabled={!value || playing} onClick={() => void play()} title="Hear this voice">
+        <SimpleSelect
+          value={value}
+          onChange={onChange}
+          disabled={!usable || voices.isLoading}
+          emptyLabel={!usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—")}
+          options={[
+            // A saved voice that the list doesn't have (yet): still shown.
+            ...(value && !voices.data?.some((v) => v.id === value) ? [{ value, label: value }] : []),
+            ...(voices.data ?? []).map((v) => ({ value: v.id, label: v.name, description: v.description || undefined })),
+          ]}
+        />
+        <Button type="button" size="sm" variant="secondary" className="h-9 w-9 shrink-0" disabled={!value || playing} onClick={() => void play()} title="Hear this voice">
           {playing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
         </Button>
       </div>

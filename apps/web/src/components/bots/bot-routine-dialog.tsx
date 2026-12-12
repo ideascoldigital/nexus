@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Play, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -149,30 +150,27 @@ function RoutineForm({
         <div className="space-y-1.5">
           <span className="text-[12px] text-muted-foreground">When</span>
           <div className="flex flex-wrap gap-2">
-            <select className={`${field} w-auto`} value={schedule.freq} onChange={(e) => set({ freq: e.target.value as RoutineFreq })}>
-              {FREQS.map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
+            <SimpleSelect
+              className="w-auto"
+              value={schedule.freq}
+              onChange={(v) => set({ freq: v as RoutineFreq })}
+              options={FREQS.map((f) => ({ value: f.value, label: f.label }))}
+            />
             {schedule.freq === "week" && (
-              <select className={`${field} w-auto`} value={schedule.weekday} onChange={(e) => set({ weekday: Number(e.target.value) })}>
-                {WEEKDAYS.map((d, i) => (
-                  <option key={d} value={i}>
-                    on {d}
-                  </option>
-                ))}
-              </select>
+              <SimpleSelect
+                className="w-auto"
+                value={String(schedule.weekday)}
+                onChange={(v) => set({ weekday: Number(v) })}
+                options={WEEKDAYS.map((d, i) => ({ value: String(i), label: `on ${d}` }))}
+              />
             )}
             {schedule.freq === "month" && (
-              <select className={`${field} w-auto`} value={schedule.monthDay} onChange={(e) => set({ monthDay: Number(e.target.value) })}>
-                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                  <option key={d} value={d}>
-                    on day {d}
-                  </option>
-                ))}
-              </select>
+              <SimpleSelect
+                className="w-auto"
+                value={String(schedule.monthDay)}
+                onChange={(v) => set({ monthDay: Number(v) })}
+                options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `on day ${i + 1}` }))}
+              />
             )}
             {schedule.freq !== "custom" && schedule.freq !== "hour" && (
               <input type="time" className={`${field} w-auto`} value={schedule.time} onChange={(e) => set({ time: e.target.value })} />

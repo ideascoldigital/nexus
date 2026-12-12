@@ -71,13 +71,13 @@ const COMMUNICATIONS: App[] = [
   {
     id: "whatsapp",
     name: "WhatsApp (Simplifybot)",
-    tagline: "Bots send approved templates and read conversations, through simplifybot.co",
+    tagline: "Bots send and read WhatsApp, and Nexus messages you — through simplifybot.co",
     connector: true,
   },
   {
     id: "elevenlabs-calls",
     name: "Calls (ElevenLabs)",
-    tagline: "A voice agent calls your phone or WhatsApp when a bot finishes, needs you or fails",
+    tagline: "A voice agent calls your phone when a bot finishes, needs you or fails",
     connector: true,
   },
 ];
