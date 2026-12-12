@@ -10,7 +10,7 @@
 import type { BotMcpServers } from "@/lib/bot-mcp";
 import type { GoogleApp } from "@/lib/gmail";
 import { normalizeDbUri } from "@/lib/db-uri";
-import { CALLS_CONNECTOR_ID, digits } from "@/lib/elevenlabs-calls";
+import { AGENT_LANGUAGES, CALLS_CONNECTOR_ID, digits } from "@/lib/elevenlabs-calls";
 import { renderWhatsappMcpScript, SIMPLIFYBOT_API_URL } from "@/lib/whatsapp-mcp";
 
 export type ConnectorCategory = "Communication" | "Productivity" | "Developer" | "Data" | "Sales" | "Payments" | "Search";
@@ -29,7 +29,11 @@ export type ConnectorField = {
   key: string;
   label: string;
   /** secret: a token, never sent back to the browser. toggle: on/off. */
-  type: "text" | "secret" | "toggle";
+  type: "text" | "secret" | "toggle" | "select";
+  /** For a select: the choices (the value is stored). */
+  options?: { value: string; label: string }[];
+  /** For a select: choices read at runtime instead (the voices of the ElevenLabs account). */
+  optionsFrom?: "elevenlabs-voices";
   placeholder?: string;
   optional?: boolean;
   /** For a toggle: on unless the user turns it off. */
@@ -176,8 +180,16 @@ export const CONNECTORS: ConnectorDef[] = [
         normalize: (v) => `+${digits(v)}`,
         pattern: /^\+\d{8,15}$/,
       },
-      { key: "language", label: "Language", type: "text", optional: true, placeholder: "es", pattern: /^[a-z]{2}(-[A-Za-z]{2})?$/, help: "What the agents speak. Default es" },
-      { key: "voiceId", label: "Voice ID", type: "text", optional: true, placeholder: "ElevenLabs' default voice", help: "From ElevenLabs → Voices, if you want a particular one" },
+      { key: "language", label: "Language", type: "select", optional: true, options: AGENT_LANGUAGES, placeholder: "Español", help: "What the agents speak" },
+      {
+        key: "voiceId",
+        label: "Voice",
+        type: "select",
+        optional: true,
+        optionsFrom: "elevenlabs-voices",
+        placeholder: "ElevenLabs' default voice",
+        help: "The voices in your ElevenLabs account. ▶ plays it in the language above",
+      },
       {
         key: "phoneNumberId",
         label: "Call from (phone number ID)",
@@ -394,6 +406,9 @@ export function validateConnectorValues(
     }
     if (v.length > 4000 || /[\r\n]/.test(v)) return { ok: false, error: `${f.label} doesn't look right` };
     if (f.normalize) v = f.normalize(v);
+    if (f.type === "select" && f.options && !f.options.some((o) => o.value === v)) {
+      return { ok: false, error: `${f.label} must be one of the choices` };
+    }
     if (f.pattern && !f.pattern.test(v)) {
       return { ok: false, error: `${f.label} doesn't look right${f.placeholder ? ` — expected something like ${f.placeholder}` : ""}` };
     }

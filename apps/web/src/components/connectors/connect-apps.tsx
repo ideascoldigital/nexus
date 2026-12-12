@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Search, Send, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Play, Search, Send, Trash2 } from "lucide-react";
 import {
   siAirtable,
   siAnthropic,
@@ -48,7 +48,17 @@ import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { APP_CONNECTORS, CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
-import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, testConnector, type ConnectorStatus, type SaveResult } from "@/services/connectors";
+import {
+  disconnectConnector,
+  elevenVoiceSample,
+  listConnectors,
+  listElevenVoices,
+  saveConnector,
+  setConnectorBots,
+  testConnector,
+  type ConnectorStatus,
+  type SaveResult,
+} from "@/services/connectors";
 import { openExternal } from "@/services/updates";
 
 const ICONS: Record<string, { path: string; hex: string }> = {
@@ -375,7 +385,31 @@ export function McpSetup({
 
       <div className="space-y-3">
         {def.fields.map((f) =>
-          f.type === "toggle" ? (
+          f.type === "select" ? (
+            <label key={f.key} className="block space-y-1">
+              <span className="block text-[12.5px] font-medium">{f.label}</span>
+              {f.optionsFrom === "elevenlabs-voices" ? (
+                <VoiceSelect
+                  value={String(values[f.key] ?? "")}
+                  onChange={(v) => setValues({ ...values, [f.key]: v })}
+                  apiKey={String(values.apiKey ?? "")}
+                  hasSavedKey={Boolean(status?.secretsSet.includes("apiKey"))}
+                  language={String(values.language || "es")}
+                  placeholder={f.placeholder}
+                />
+              ) : (
+                <select className={field} value={String(values[f.key] ?? "")} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
+                  {f.optional && <option value="">{f.placeholder ?? "—"}</option>}
+                  {f.options?.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {f.help && <span className="block text-[12px] text-muted-foreground">{f.help}</span>}
+            </label>
+          ) : f.type === "toggle" ? (
             <label key={f.key} className="flex cursor-pointer items-start gap-2.5">
               <input
                 type="checkbox"
@@ -454,6 +488,74 @@ export function McpSetup({
         confirmLabel="Disconnect"
         onConfirm={() => remove.mutate()}
       />
+    </div>
+  );
+}
+
+/**
+ * Calls (ElevenLabs): the voices of the account, read with the key just typed
+ * (or the saved one), and ▶ to hear the chosen one say a line in the language.
+ */
+function VoiceSelect({
+  value,
+  onChange,
+  apiKey,
+  hasSavedKey,
+  language,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  apiKey: string;
+  hasSavedKey: boolean;
+  language: string;
+  placeholder?: string;
+}) {
+  const { toast } = useToast();
+  const usable = apiKey.trim().length > 10 || hasSavedKey;
+  const voices = useQuery({
+    queryKey: ["elevenlabs-voices", apiKey.trim() || "saved"],
+    queryFn: () => listElevenVoices(apiKey.trim() || undefined),
+    enabled: usable,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const [playing, setPlaying] = useState(false);
+  const play = async () => {
+    if (!value) return;
+    setPlaying(true);
+    try {
+      const blob = await elevenVoiceSample(value, language, apiKey.trim() || undefined);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        setPlaying(false);
+      };
+      await audio.play();
+    } catch (err) {
+      setPlaying(false);
+      toast({ title: "Couldn't play the voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-2">
+        <select className={field} value={value} onChange={(e) => onChange(e.target.value)} disabled={!usable || voices.isLoading}>
+          <option value="">{!usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—")}</option>
+          {/* A saved voice that the list doesn't have (yet): still shown. */}
+          {value && !voices.data?.some((v) => v.id === value) && <option value={value}>{value}</option>}
+          {voices.data?.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.description ? `${v.name} — ${v.description}` : v.name}
+            </option>
+          ))}
+        </select>
+        <Button type="button" size="sm" variant="secondary" disabled={!value || playing} onClick={() => void play()} title="Hear this voice">
+          {playing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+        </Button>
+      </div>
+      {voices.error && <span className="block text-[12px] text-destructive">{voices.error instanceof Error ? voices.error.message : "Couldn't read the voices"}</span>}
     </div>
   );
 }

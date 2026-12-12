@@ -29,3 +29,23 @@ export const disconnectConnector = (id: string) => call<{ ok: true }>(`/api/conn
 /** Calls: ring the user now. WhatsApp: message them now. To check the settings. */
 export const testConnector = (id: string) =>
   call<{ ok: true; conversationId?: string | null; template?: string; text?: string }>(`/api/connectors/${id}/test`, { method: "POST", body: "{}" });
+
+export type ElevenVoice = { id: string; name: string; description: string };
+
+/** Calls: the voices in the ElevenLabs account (the key just typed, else the saved one). */
+export const listElevenVoices = (apiKey?: string) =>
+  call<{ voices: ElevenVoice[] }>(`/api/connectors/elevenlabs-calls/voices`, { method: "POST", body: JSON.stringify({ apiKey: apiKey || undefined }) }).then((r) => r.voices);
+
+/** Calls: a voice saying a line in the language, as audio to play. */
+export async function elevenVoiceSample(voiceId: string, language: string, apiKey?: string): Promise<Blob> {
+  const res = await fetch(`/api/connectors/elevenlabs-calls/voices/sample`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voiceId, language, apiKey: apiKey || undefined }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Request failed (${res.status})`);
+  }
+  return res.blob();
+}

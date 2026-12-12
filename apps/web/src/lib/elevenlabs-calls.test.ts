@@ -11,7 +11,10 @@ import {
   pickPhoneNumber,
   readAgents,
   shouldAnnounce,
+  voiceChoices,
+  voiceSampleText,
 } from "./elevenlabs-calls";
+import { connectorById, validateConnectorValues } from "./connectors";
 
 const t0 = new Date("2026-12-11T10:00:00Z");
 const run = (over: Partial<Parameters<typeof shouldAnnounce>[1]> = {}) => ({
@@ -101,4 +104,30 @@ test("the agents map survives bad state", () => {
   assert.deepEqual(readAgents({}), {});
   assert.deepEqual(readAgents({ _agents: "nope" }), {});
   assert.deepEqual(readAgents({ _agents: '{"b1":{"agentId":"agent_1","sig":"s"}}' }), { b1: { agentId: "agent_1", sig: "s" } });
+});
+
+test("the voice picker: name first, then what is known about it; mine marked", () => {
+  const raw = {
+    voices: [
+      { voice_id: "v2", name: "Sarah", category: "premade", labels: { gender: "female", accent: "american", age: "young" } },
+      { voice_id: "v1", name: "Ana", category: "cloned", labels: {} },
+      { name: "no id" },
+    ],
+  };
+  assert.deepEqual(voiceChoices(raw), [
+    { id: "v1", name: "Ana", description: "yours" },
+    { id: "v2", name: "Sarah", description: "female · american · young" },
+  ]);
+  assert.deepEqual(voiceChoices(null), []);
+  assert.match(voiceSampleText("es"), /^Hola/);
+  assert.match(voiceSampleText("pt-br"), /^Olá/);
+  assert.match(voiceSampleText("ja"), /^Hi/);
+});
+
+test("the language is one of the choices", () => {
+  const def = connectorById("elevenlabs-calls")!;
+  const base = { apiKey: "sk_1", toNumber: "+573001234567" };
+  assert.equal(validateConnectorValues(def, { ...base, language: "pt-br" }).ok, true);
+  assert.equal(validateConnectorValues(def, { ...base, language: "klingon" }).ok, false);
+  assert.equal(validateConnectorValues(def, base).ok, true);
 });

@@ -9,6 +9,8 @@ import { prisma } from "@nexux/db";
 
 import { DELETE as disconnect, PATCH as patch, PUT as put } from "./connectors/[id]/route";
 import { POST as testRoute } from "./connectors/[id]/test/route";
+import { POST as voicesRoute } from "./connectors/[id]/voices/route";
+import { POST as sampleRoute } from "./connectors/[id]/voices/sample/route";
 import { callForRun, resetCallCooldown } from "@/services/run-calls";
 import { messageForRun, resetMessageCooldown } from "@/services/whatsapp-notify";
 
@@ -27,6 +29,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.startsWith("https://api.elevenlabs.io/")) {
     seen.push({ method: init?.method ?? "GET", url, key: h.get("xi-api-key"), body });
     if (url.endsWith("/v1/convai/phone-numbers")) return json(200, phones);
+    if (url.endsWith("/v1/voices")) {
+      return h.get("xi-api-key") === "sk_bad" ? json(401, { detail: { message: "Invalid API key" } }) : json(200, { voices: [{ voice_id: "v1", name: "Ana", labels: { gender: "female" } }] });
+    }
+    if (url.includes("/v1/text-to-speech/")) return new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: 200, headers: { "content-type": "audio/mpeg" } });
     if (url.endsWith("/v1/convai/agents/create")) return json(200, { agent_id: `agent_${++agentCount}` });
     if (url.includes("/v1/convai/agents/")) return json(200, {});
     if (url.endsWith("/outbound-call")) {
@@ -174,4 +180,27 @@ test("WhatsApp messages the user on a long task, in the approved template that f
   assert.equal(await messageForRun((await finishedRun(seo, { minutes: 0.2 })).id), null);
   assert.equal(await messageForRun((await finishedRun(seo)).id), null);
   assert.equal((await testRoute(req("/t", "POST", {}), params("whatsapp"))).status, 200);
+});
+
+test("the voice picker reads the account's voices with the key just typed, and plays a line in the language", async () => {
+  const listed = await voicesRoute(req("/v", "POST", { apiKey: "sk_new" }), params("elevenlabs-calls"));
+  assert.deepEqual(await listed.json(), { voices: [{ id: "v1", name: "Ana", description: "female" }] });
+  assert.equal(seen.at(-1)!.key, "sk_new");
+  const bad = await voicesRoute(req("/v", "POST", { apiKey: "sk_bad" }), params("elevenlabs-calls"));
+  assert.equal(bad.status, 502);
+  assert.match((await bad.json()).error, /Invalid API key/);
+  // Nothing typed, nothing saved: say so.
+  assert.match((await (await voicesRoute(req("/v", "POST", {}), params("elevenlabs-calls"))).json()).error, /Paste your ElevenLabs API key/);
+
+  await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const audio = await sampleRoute(req("/s", "POST", { voiceId: "v1", language: "es" }), params("elevenlabs-calls"));
+  assert.equal(audio.status, 200);
+  assert.equal(audio.headers.get("content-type"), "audio/mpeg");
+  assert.equal((await audio.arrayBuffer()).byteLength, 3);
+  const tts = seen.find((s) => s.url.includes("/text-to-speech/v1"))!;
+  assert.equal(tts.key, "sk_test");
+  assert.equal(tts.body!.language_code, "es");
+  assert.match(String(tts.body!.text), /^Hola/);
+  assert.equal((await sampleRoute(req("/s", "POST", { voiceId: "../x", language: "es" }), params("elevenlabs-calls"))).status, 400);
+  assert.equal((await sampleRoute(req("/s", "POST", { voiceId: "v1", language: "xx" }), params("elevenlabs-calls"))).status, 400);
 });

@@ -10,6 +10,7 @@ import { prisma } from "@nexux/db";
 
 import { notificationSummary } from "@/lib/bot-notifications";
 import {
+  AGENT_TTS_MODEL,
   agentSignature,
   agentSpec,
   callRequest,
@@ -18,9 +19,12 @@ import {
   pickPhoneNumber,
   readAgents,
   shouldAnnounce,
+  voiceChoices,
+  voiceSampleText,
   type AgentMap,
   type CallContext,
   type ElevenPhone,
+  type ElevenVoice,
 } from "@/lib/elevenlabs-calls";
 import { botMayUseAccount } from "@/lib/gmail";
 import { connectorConfig, saveConnectorState } from "@/services/connector-store";
@@ -202,6 +206,37 @@ export async function testCall(base?: string): Promise<CallOutcome> {
     { botName: bot.name, event: "finished", summary: "Esta es una llamada de prueba de Nexus. This is a test call from Nexus." },
     base,
   );
+}
+
+/** The key a settings request means: the one just typed, else the saved one. */
+async function keyFor(typed?: string): Promise<string | null> {
+  if (typed?.trim()) return typed.trim();
+  return (await connectorConfig(CALLS_CONNECTOR_ID))?.values.apiKey ?? null;
+}
+
+/** The voices of the ElevenLabs account, for the settings' picker. */
+export async function listVoices(typedKey?: string, base?: string): Promise<ElevenVoice[]> {
+  const key = await keyFor(typedKey);
+  if (!key) throw new ElevenLabsError("Paste your ElevenLabs API key first.");
+  return voiceChoices(await eleven<unknown>(key, "/v1/voices", {}, base));
+}
+
+/** A few seconds of a voice saying a line in the language, as mp3, to hear it before choosing. */
+export async function voiceSample(voiceId: string, language: string, typedKey?: string, base = ELEVENLABS_API): Promise<Buffer> {
+  const key = await keyFor(typedKey);
+  if (!key) throw new ElevenLabsError("Paste your ElevenLabs API key first.");
+  const res = await fetch(`${base}/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_64`, {
+    method: "POST",
+    headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify({ text: voiceSampleText(language), model_id: AGENT_TTS_MODEL, language_code: language.split("-")[0] }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { detail?: { message?: string } | string };
+    const why = typeof data.detail === "string" ? data.detail : data.detail?.message;
+    throw new ElevenLabsError(`ElevenLabs: ${why || `HTTP ${res.status}`}`);
+  }
+  return Buffer.from(await res.arrayBuffer());
 }
 
 /** For tests: forget the last call. */

@@ -14,6 +14,73 @@ export const DEFAULT_MIN_MINUTES = 2;
 /** A model that speaks the user's language (the English-only ones don't). */
 export const AGENT_TTS_MODEL = "eleven_flash_v2_5";
 
+/** What ElevenLabs agents speak with the flash v2.5 model, by ISO code. */
+export const AGENT_LANGUAGES: { value: string; label: string }[] = [
+  { value: "es", label: "Español" },
+  { value: "en", label: "English" },
+  { value: "pt", label: "Português" },
+  { value: "pt-br", label: "Português (Brasil)" },
+  { value: "fr", label: "Français" },
+  { value: "de", label: "Deutsch" },
+  { value: "it", label: "Italiano" },
+  { value: "nl", label: "Nederlands" },
+  { value: "pl", label: "Polski" },
+  { value: "sv", label: "Svenska" },
+  { value: "da", label: "Dansk" },
+  { value: "no", label: "Norsk" },
+  { value: "fi", label: "Suomi" },
+  { value: "cs", label: "Čeština" },
+  { value: "sk", label: "Slovenčina" },
+  { value: "ro", label: "Română" },
+  { value: "hu", label: "Magyar" },
+  { value: "hr", label: "Hrvatski" },
+  { value: "bg", label: "Български" },
+  { value: "el", label: "Ελληνικά" },
+  { value: "uk", label: "Українська" },
+  { value: "ru", label: "Русский" },
+  { value: "tr", label: "Türkçe" },
+  { value: "ar", label: "العربية" },
+  { value: "hi", label: "हिन्दी" },
+  { value: "ta", label: "தமிழ்" },
+  { value: "id", label: "Bahasa Indonesia" },
+  { value: "ms", label: "Bahasa Melayu" },
+  { value: "fil", label: "Filipino" },
+  { value: "vi", label: "Tiếng Việt" },
+  { value: "ja", label: "日本語" },
+  { value: "ko", label: "한국어" },
+  { value: "zh", label: "中文" },
+];
+
+/** What a voice sample says, in the agent's language when we have the words. */
+export function voiceSampleText(language: string): string {
+  const l = language.toLowerCase();
+  if (l.startsWith("es")) return "Hola, soy tu bot de Nexus. Terminé la tarea; te cuento cómo me fue.";
+  if (l.startsWith("pt")) return "Olá, sou o seu bot do Nexus. Terminei a tarefa; vou te contar como foi.";
+  if (l.startsWith("fr")) return "Bonjour, je suis ton bot Nexus. J'ai terminé la tâche ; je te raconte comment ça s'est passé.";
+  if (l.startsWith("de")) return "Hallo, ich bin dein Nexus-Bot. Ich habe die Aufgabe erledigt und erzähle dir, wie es lief.";
+  if (l.startsWith("it")) return "Ciao, sono il tuo bot di Nexus. Ho finito il lavoro; ti racconto com'è andata.";
+  return "Hi, I'm your Nexus bot. I finished the task; let me tell you how it went.";
+}
+
+/** A voice in the account, as the settings list it. */
+export type ElevenVoice = { id: string; name: string; description: string };
+
+/** ElevenLabs' voice list → what the picker shows: name, then gender, accent and age when known. */
+export function voiceChoices(raw: unknown): ElevenVoice[] {
+  const list = (raw as { voices?: unknown[] } | null)?.voices ?? [];
+  return list
+    .map((v) => v as { voice_id?: string; name?: string; category?: string; labels?: Record<string, string> })
+    .filter((v) => v.voice_id && v.name)
+    .map((v) => ({
+      id: v.voice_id!,
+      name: v.name!,
+      description: [v.labels?.gender, v.labels?.accent, v.labels?.age, v.category === "cloned" || v.category === "generated" ? "yours" : ""]
+        .filter(Boolean)
+        .join(" · "),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export type CallEvent = "finished" | "needs_input" | "failed";
 
 /** What happened, in words the agent can say. */
