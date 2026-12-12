@@ -267,7 +267,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
         label: "Channels",
         icon: MessageSquare,
         description:
-          "Where Nexus notifies you and takes replies — Telegram (with remote control) and Slack (reply in a thread to follow up).",
+          "Where Nexus notifies you and takes replies — Telegram (with remote control), Slack (reply in a thread), WhatsApp through Simplifybot, and calls through ElevenLabs.",
         keys: COMMUNICATION_PROVIDERS,
       },
       {

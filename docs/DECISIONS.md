@@ -1258,3 +1258,5 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Test call:** a "Test call" button places one right away. It accepts local JSON requests only, because it rings a phone and costs money.
 
 **Not done:** the call can't act on the bot (no "answer it by voice"). The agent only tells the user what happened.
+
+**Where it is set up:** Settings → Channels, next to Telegram and Slack, holds both WhatsApp (Simplifybot) and Calls (ElevenLabs). Each opens the same form as the catalog. Calls is not listed under "Apps for bots", because it is not a tool. WhatsApp is listed there as well, sharing the same saved settings.

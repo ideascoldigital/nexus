@@ -46,7 +46,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { GoogleAccounts } from "@/components/vault/google-accounts";
 import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
+import { APP_CONNECTORS, CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
 import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, testConnectorCall, type ConnectorStatus } from "@/services/connectors";
 import { openExternal } from "@/services/updates";
@@ -128,7 +128,7 @@ export function ConnectApps({ className }: { className?: string }) {
 function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined; onOpen: (id: string) => void }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "All" | "Connected">("All");
-  const connected = CONNECTORS.filter((c) => statuses?.find((s) => s.id === c.id)?.connected);
+  const connected = APP_CONNECTORS.filter((c) => statuses?.find((s) => s.id === c.id)?.connected);
   const q = query.trim().toLowerCase();
   const matches = (c: ConnectorDef) => !q || `${c.name} ${c.tagline} ${c.category}`.toLowerCase().includes(q);
 
@@ -136,12 +136,12 @@ function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined
     category === "Connected"
       ? [{ title: "Connected", items: connected.filter(matches) }]
       : category !== "All"
-        ? [{ title: category, items: CONNECTORS.filter((c) => c.category === category && matches(c)) }]
+        ? [{ title: category, items: APP_CONNECTORS.filter((c) => c.category === category && matches(c)) }]
         : q
-          ? [{ title: "Results", items: CONNECTORS.filter(matches) }]
+          ? [{ title: "Results", items: APP_CONNECTORS.filter(matches) }]
           : [
               ...(connected.length ? [{ title: "Connected", items: connected }] : []),
-              ...CONNECTOR_CATEGORIES.map((cat) => ({ title: cat, items: CONNECTORS.filter((c) => c.category === cat) })),
+              ...CONNECTOR_CATEGORIES.map((cat) => ({ title: cat, items: APP_CONNECTORS.filter((c) => c.category === cat) })),
             ];
 
   return (
