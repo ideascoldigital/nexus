@@ -303,3 +303,4 @@ export { BOT_GMAIL_MCP_SCRIPT, botGmailMcpServer, renderGmailMcpScript, writeBot
 export { BOT_CALENDAR_MCP_SCRIPT, botCalendarMcpServer, renderCalendarMcpScript, writeBotCalendarScript } from "./bot-calendar";
 export { BOT_DRIVE_MCP_SCRIPT, botDriveMcpServer, renderDriveMcpScript, writeBotDriveScript } from "./bot-drive";
 export { BOT_SHEETS_MCP_SCRIPT, botSheetsMcpServer, renderSheetsMcpScript, SHEETS_TOOL_NAMES, writeBotSheetsScript } from "./bot-sheets";
+export { BOT_CALLS_MCP_SCRIPT, botCallsMcpServer, CALL_ME_DESCRIPTION, renderCallsMcpScript, writeBotCallsScript } from "./bot-calls";

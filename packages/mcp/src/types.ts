@@ -27,6 +27,7 @@ export const SCOPES = [
   "calendar:write",
   "sheets:read",
   "sheets:write",
+  "calls:write",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];
@@ -233,6 +234,8 @@ export type NexuxContext = {
   calendar(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
   /** Google Sheets, as the caller (the Nexus chat) may use it (spec 42). Validated on Nexus's side. */
   sheets(call: Record<string, unknown> & { tool: string }): Promise<unknown>;
+  /** Phone the user with the caller's voice agent (D-123). Refuses outside a chat that has a bot. */
+  callMe(message: string): Promise<unknown>;
   getActivity(): Promise<ActivitySummary>;
   /** The processes the project's Run card started on this Mac, each with its output (the tail of its log). */
   localProcesses(projectId: string, processId?: string, tailLines?: number): Promise<unknown>;

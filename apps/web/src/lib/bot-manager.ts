@@ -25,11 +25,13 @@ import {
   botCalendarMcpServer,
   botDriveMcpServer,
   botSheetsMcpServer,
+  botCallsMcpServer,
   botGmailMcpServer,
   botVaultMcpServer,
   writeBotCalendarScript,
   writeBotDriveScript,
   writeBotSheetsScript,
+  writeBotCallsScript,
   writeBotGmailScript,
   writeBotVaultScripts,
   writeBotMcpConfig,
@@ -53,6 +55,7 @@ import { withSkillCommand } from "@/lib/bot-skills";
 import { connectorServersFor } from "@/services/connector-store";
 import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
 import { announceRun } from "@/services/run-announce";
+import { botCallSettings } from "@/services/run-calls";
 import { probeColumns } from "@/lib/docker-endpoints";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
@@ -695,6 +698,8 @@ async function drain(sessionId: string): Promise<void> {
           })
         : Promise.resolve([]);
     const [gmail, calendar, drive, sheets] = await Promise.all([googleFor("gmail"), googleFor("calendar"), googleFor("drive"), googleFor("sheets")]);
+    // Phone calls (D-123): the call tool, when calls are set up and this bot may call.
+    const canCall = nexusReachable && (await botCallSettings(session.botId).then((c) => c.allowed).catch(() => false));
     const systemPrompt = renderBotSystemPrompt({
       name: session.bot.name,
       role: session.bot.role,
@@ -813,7 +818,7 @@ async function drain(sessionId: string): Promise<void> {
     let seenUrl: string | null = null;
     const log = createRunLog(run.id);
     // Valid only while this prompt runs.
-    const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length ? grantVault({
+    const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length || canCall ? grantVault({
           botId: session.botId,
           runId: run.id,
           container: session.containerName,
@@ -850,6 +855,10 @@ async function drain(sessionId: string): Promise<void> {
         if (vaultToken && sheets.length) {
           await writeBotSheetsScript(session.containerName, { host: session.dockerHost });
           servers.sheets = botSheetsMcpServer({ nexusUrl, botId: session.botId, token: vaultToken });
+        }
+        if (vaultToken && canCall) {
+          await writeBotCallsScript(session.containerName, { host: session.dockerHost });
+          servers.calls = botCallsMcpServer({ nexusUrl, botId: session.botId, token: vaultToken });
         }
         const any = Object.keys(servers).length > 0;
         await writeBotMcpConfig(session.containerName, any ? servers : null, {

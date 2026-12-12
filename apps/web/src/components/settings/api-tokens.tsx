@@ -129,6 +129,10 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
     label: "Edit Google Sheets",
     detail: "Add rows and change cells in the connected account's spreadsheets — only in the Nexus chat.",
   },
+  "calls:write": {
+    label: "Phone you",
+    detail: "Call your phone with the chat's voice agent (Settings → Channels → Calls) — only in the Nexus chat.",
+  },
 };
 
 /** The one scope worth a second look before handing the token to something. */

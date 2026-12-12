@@ -12,6 +12,9 @@ import { POST as testRoute } from "./connectors/[id]/test/route";
 import { POST as voicesRoute } from "./connectors/[id]/voices/route";
 import { POST as sampleRoute } from "./connectors/[id]/voices/sample/route";
 import { callForRun, resetCallCooldown } from "@/services/run-calls";
+import { POST as botCallRoute } from "./bots/[botId]/call/route";
+import { GET as getRules, PUT as putRules } from "./bots/[botId]/call-rules/route";
+import { grantVault, revokeVault } from "@/lib/bot-vault-access";
 import { messageForRun, resetMessageCooldown } from "@/services/whatsapp-notify";
 
 // Fake ElevenLabs and Simplifybot: record what Nexus asked and answer like them.
@@ -225,4 +228,68 @@ test("the voice picker reads the account's voices with the key just typed, and p
   assert.match(String(tts.body!.text), /^Hola/);
   assert.equal((await sampleRoute(req("/s", "POST", { voiceId: "../x", language: "es" }), params("elevenlabs-calls"))).status, 400);
   assert.equal((await sampleRoute(req("/s", "POST", { voiceId: "v1", language: "xx" }), params("elevenlabs-calls"))).status, 400);
+});
+
+const botParams = (botId: string) => ({ params: Promise.resolve({ botId }) });
+
+test("a bot calls when it decides, with its own message, only during its task and once a minute; its task then doesn't call again", async () => {
+  const ops = await prisma.bot.create({ data: { name: "Ops" } });
+  const token = grantVault({ botId: ops.id, runId: "r1", container: "c1", dockerHost: null });
+  const ask = (t: string | null, message: string) =>
+    new NextRequest("http://localhost:3100/call", {
+      method: "POST",
+      body: JSON.stringify({ message }),
+      headers: { "content-type": "application/json", ...(t ? { "x-nexux-vault-token": t } : {}) },
+    });
+  // Not set up yet: it says where the user sets calls up.
+  const early = await botCallRoute(ask(token, "El deploy terminó."), botParams(ops.id));
+  assert.equal(early.status, 400);
+  assert.match((await early.json()).error, /Settings → Channels → Calls/);
+
+  await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const run = await finishedRun(ops);
+  assert.equal((await botCallRoute(ask(null, "hola"), botParams(ops.id))).status, 401);
+  const ok = await botCallRoute(ask(token, "El deploy de producción terminó bien."), botParams(ops.id));
+  assert.equal(ok.status, 200);
+  const call = seen.find((s) => s.url.endsWith("/outbound-call"))!;
+  const vars = (call.body!.conversation_initiation_client_data as { dynamic_variables: Record<string, string> }).dynamic_variables;
+  assert.equal(vars.nexus_opening_es, "El deploy de producción terminó bien.");
+  assert.equal((await botCallRoute(ask(token, "otra vez"), botParams(ops.id))).status, 400);
+  // It already called about this task: the automatic call is skipped.
+  resetCallCooldown({ keepBotCalls: true });
+  assert.equal(await callForRun(run.id), null);
+
+  // Another bot's token cannot call as Ops.
+  const other = await prisma.bot.create({ data: { name: "SEO" } });
+  const otherToken = grantVault({ botId: other.id, runId: "r2", container: "c2", dockerHost: null });
+  assert.equal((await botCallRoute(ask(otherToken, "hola"), botParams(ops.id))).status, 401);
+  revokeVault(token);
+  revokeVault(otherToken);
+});
+
+test("a bot's own rules: off means only its own calls, custom overrides the general ones", async () => {
+  await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const seo = await prisma.bot.create({ data: { name: "SEO" } });
+  const rules = (body: unknown) =>
+    new NextRequest("http://localhost:3100/r", { method: "PUT", body: JSON.stringify(body), headers: { "content-type": "application/json", host: "localhost:3100" } });
+
+  const first = await (await getRules(req("/r", "GET"), botParams(seo.id))).json();
+  assert.deepEqual({ connected: first.connected, allowed: first.allowed, rules: first.rules }, { connected: true, allowed: true, rules: { auto: "default" } });
+
+  assert.equal((await putRules(rules({ auto: "off" }), botParams(seo.id))).status, 200);
+  assert.equal(await callForRun((await finishedRun(seo)).id), null);
+
+  // Custom: every task, however quick, but not when it fails.
+  await putRules(rules({ auto: "custom", minMinutes: 0, onFailed: false }), botParams(seo.id));
+  assert.deepEqual(await callForRun((await finishedRun(seo, { minutes: 0.1 })).id), { ok: true, conversationId: "conv_1" });
+  resetCallCooldown();
+  assert.equal(await callForRun((await finishedRun(seo, { minutes: 5, status: "error" })).id), null);
+
+  // Back to the general rules; the API key the save kept is untouched.
+  await putRules(rules({ auto: "default" }), botParams(seo.id));
+  resetCallCooldown();
+  assert.equal(await callForRun((await finishedRun(seo, { minutes: 0.1 })).id), null);
+  assert.equal((await putRules(rules({ auto: "sometimes" }), botParams(seo.id))).status, 400);
+  const foreign = new NextRequest("http://localhost:3100/r", { method: "PUT", body: "{}", headers: { "content-type": "text/plain", host: "localhost:3100" } });
+  assert.equal((await putRules(foreign, botParams(seo.id))).status, 403);
 });

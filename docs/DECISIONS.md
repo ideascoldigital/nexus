@@ -1269,4 +1269,7 @@ The user chose to use the API as it is (2026-12-11). Messaging goes only through
 - **Test call:** a button places one right away. It accepts local JSON requests only, because it rings a phone and costs money.
 - **SIP trunks that dial their own way:** an optional dial prefix goes before country + number, with no "+" (Twilio ignores it). Tested with LIWA (Colombia): prefix `2528`, UDP only (its proxy has no TCP), G.711 (PCMU/PCMA), no media encryption, digest auth. The ElevenLabs number must be `57…` with no "+", because LIWA passes it through as the caller ID.
 
+- **The bot decides too:** every bot that may call has a call tool: `call_me` in its computer (an MCP script that relays to `/api/bots/:id/call` with the run's token), and `nexux_call_me` in the Nexus chat (scope `calls:write`). The user asks for it in the chat ("llámame cuando termine el deploy") or in the bot's standing instructions. The bot can also use it when something can't wait. The call opens with the bot's own message. A bot's calls are at least a minute apart. A task whose bot already called about it doesn't call again at the end.
+- **Rules per bot:** in the bot's Settings, its tasks call the user like every bot (the general rules), by its own rules (events and minimum minutes), or never ("only when it decides"). Kept in the connector's `_botRules` state, keyed by bot id. "Like every bot" is the absence of an entry.
+
 **Not done:** the call can't act on the bot (no "answer it by voice"). The agent only tells the user what happened.

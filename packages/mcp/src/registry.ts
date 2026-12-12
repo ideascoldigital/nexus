@@ -3,6 +3,7 @@ import { WRITE_TOOLS } from "./tools/write";
 import { PROJECT_TOOLS } from "./tools/projects";
 import { DRIVE_TOOLS } from "./tools/drive";
 import { GOOGLE_TOOLS } from "./tools/google";
+import { CALL_TOOLS } from "./tools/calls";
 import { LOCAL_TOOLS } from "./tools/local";
 import {
   ScopeError,
@@ -28,6 +29,7 @@ export const TOOLS: readonly ToolDefinition<any>[] = [
   ...PROJECT_TOOLS,
   ...DRIVE_TOOLS,
   ...GOOGLE_TOOLS,
+  ...CALL_TOOLS,
   ...LOCAL_TOOLS,
 ];
 

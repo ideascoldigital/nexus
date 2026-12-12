@@ -26,6 +26,7 @@ export const API_SCOPES = [
   "calendar:write",
   "sheets:read",
   "sheets:write",
+  "calls:write",
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];

@@ -16,6 +16,10 @@ import {
   voiceAccents,
   voiceChoices,
   voiceSampleText,
+  botRules,
+  parseBotRules,
+  readBotRules,
+  rulesFor,
 } from "./elevenlabs-calls";
 import { connectorById, validateConnectorValues } from "./connectors";
 
@@ -66,7 +70,7 @@ test("each bot's agent speaks as the bot, in the chosen language, and opens with
   const es = agentSpec("SEO", {}) as { name: string; conversation_config: { agent: { first_message: string; language: string; prompt: { prompt: string } }; tts: Record<string, string> } };
   assert.equal(es.name, "Nexus · SEO");
   assert.equal(es.conversation_config.agent.language, "es");
-  assert.match(es.conversation_config.agent.first_message, /^Hola, soy SEO, de Nexus\. \{\{nexus_event_es\}\}: \{\{nexus_summary\}\}$/);
+  assert.match(es.conversation_config.agent.first_message, /^Hola, soy SEO, de Nexus\. \{\{nexus_opening_es\}\}$/);
   assert.match(es.conversation_config.agent.prompt.prompt, /Speak Spanish/);
   assert.equal(es.conversation_config.tts.model_id, "eleven_flash_v2_5");
   assert.equal(es.conversation_config.tts.voice_id, undefined);
@@ -152,4 +156,34 @@ test("the language is one of the choices", () => {
   assert.equal(validateConnectorValues(def, { ...base, language: "pt-br" }).ok, true);
   assert.equal(validateConnectorValues(def, { ...base, language: "klingon" }).ok, false);
   assert.equal(validateConnectorValues(def, base).ok, true);
+});
+
+test("a bot's own rules: the general ones, its own on top, or none", () => {
+  const general = { onFinished: "true", onFailed: "true", minMinutes: "2" };
+  const values = {
+    ...general,
+    _botRules: JSON.stringify({
+      quiet: { auto: "off" },
+      own: { auto: "custom", onFinished: false, minMinutes: 0 },
+      junk: { auto: "sometimes" },
+    }),
+  };
+  assert.equal(rulesFor(values, "anyone"), values);
+  assert.equal(rulesFor(values, "quiet"), null);
+  const own = rulesFor(values, "own")!;
+  assert.equal(own.onFinished, "false");
+  assert.equal(own.onFailed, "true");
+  assert.equal(own.minMinutes, "0");
+  assert.deepEqual(botRules(values, "junk"), { auto: "default" });
+  assert.deepEqual(Object.keys(readBotRules(values)).sort(), ["own", "quiet"]);
+  assert.deepEqual(readBotRules({ _botRules: "not json" }), {});
+  assert.equal(parseBotRules({ auto: "custom", minMinutes: -1 })?.minMinutes, undefined);
+  assert.deepEqual(parseBotRules({ auto: "custom", onFailed: true, minMinutes: 5.7 }), { auto: "custom", onFailed: true, minMinutes: 5 });
+});
+
+test("a call the bot chose opens with its own message", () => {
+  const ctx = { botName: "Ops", event: "message" as const, summary: "El deploy de producción terminó bien." };
+  const v = callVariables(ctx);
+  assert.equal(v.nexus_opening_es, "El deploy de producción terminó bien.");
+  assert.equal(callVariables({ ...ctx, event: "failed" }).nexus_opening_es, "tuvo un problema: El deploy de producción terminó bien.");
 });

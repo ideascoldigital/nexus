@@ -152,14 +152,80 @@ export function voiceAccents(voices: ElevenVoice[]): string[] {
   return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([a]) => a);
 }
 
-export type CallEvent = "finished" | "needs_input" | "failed";
+/** "message": the bot chose to call, with something of its own to say. */
+export type CallEvent = "finished" | "needs_input" | "failed" | "message";
 
 /** What happened, in words the agent can say. */
 export const EVENT_TEXT: Record<CallEvent, { en: string; es: string }> = {
   finished: { en: "finished its task", es: "terminó su tarea" },
   needs_input: { en: "needs your help", es: "necesita tu ayuda" },
   failed: { en: "ran into a problem", es: "tuvo un problema" },
+  message: { en: "has something to tell you", es: "tiene algo que contarte" },
 };
+
+/** A bot's own calls: at least this far apart, so a loop cannot ring the phone nonstop. */
+export const BOT_CALL_GAP_MS = 60_000;
+
+/**
+ * When one bot's tasks call the user on their own (the bot's Settings):
+ * "default" follows the general rules, "custom" its own, "off" never — it
+ * still calls when it decides to (or was asked to), with its call tool.
+ */
+export type BotCallRules = {
+  auto: "default" | "custom" | "off";
+  onFinished?: boolean;
+  onNeedsInput?: boolean;
+  onFailed?: boolean;
+  minMinutes?: number;
+};
+
+const DEFAULT_RULES: BotCallRules = { auto: "default" };
+
+/** Every bot's rules, kept in the connector's own state (`_botRules`). */
+export function readBotRules(values: Record<string, string>): Record<string, BotCallRules> {
+  try {
+    const raw = JSON.parse(values._botRules || "{}") as Record<string, unknown>;
+    const out: Record<string, BotCallRules> = {};
+    for (const [id, r] of Object.entries(raw)) {
+      const parsed = parseBotRules(r);
+      if (parsed) out[id] = parsed;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** One bot's rules from a request or storage, or null when they make no sense. */
+export function parseBotRules(raw: unknown): BotCallRules | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.auto !== "default" && r.auto !== "custom" && r.auto !== "off") return null;
+  const out: BotCallRules = { auto: r.auto };
+  for (const k of ["onFinished", "onNeedsInput", "onFailed"] as const) if (typeof r[k] === "boolean") out[k] = r[k] as boolean;
+  if (typeof r.minMinutes === "number" && Number.isFinite(r.minMinutes) && r.minMinutes >= 0 && r.minMinutes <= 999) {
+    out.minMinutes = Math.floor(r.minMinutes);
+  }
+  return out;
+}
+
+export function botRules(values: Record<string, string>, botId: string): BotCallRules {
+  return readBotRules(values)[botId] ?? DEFAULT_RULES;
+}
+
+/**
+ * The settings a bot's finished run is judged by: the general ones, the bot's
+ * own on top ("custom"), or null when its tasks never call on their own.
+ */
+export function rulesFor(values: Record<string, string>, botId: string): Record<string, string> | null {
+  const r = botRules(values, botId);
+  if (r.auto === "off") return null;
+  if (r.auto === "default") return values;
+  const own: Record<string, string> = { ...values };
+  for (const k of ["onFinished", "onNeedsInput", "onFailed"] as const) if (r[k] !== undefined) own[k] = String(r[k]);
+  if (r.minMinutes !== undefined) own.minMinutes = String(r.minMinutes);
+  return own;
+}
 
 export type FinishedRun = {
   status: string;
@@ -169,7 +235,10 @@ export type FinishedRun = {
   durationMs?: number | null;
 };
 
-export function eventOf(run: Pick<FinishedRun, "status" | "needsInput">): CallEvent | null {
+/** What a finished run can be; "message" only comes from the bot itself. */
+export type RunEvent = Exclude<CallEvent, "message">;
+
+export function eventOf(run: Pick<FinishedRun, "status" | "needsInput">): RunEvent | null {
   if (run.status === "error") return "failed";
   if (run.status !== "completed") return null;
   return run.needsInput ? "needs_input" : "finished";
@@ -200,7 +269,7 @@ export function shouldAnnounce(
   lastAt: number | null,
   now = Date.now(),
   cooldownMs = CALL_COOLDOWN_MS,
-): { ok: true; event: CallEvent } | { ok: false; reason: string } {
+): { ok: true; event: RunEvent } | { ok: false; reason: string } {
   const event = eventOf(run);
   if (!event) return { ok: false, reason: "not finished" };
   const toggle = { finished: "onFinished", needs_input: "onNeedsInput", failed: "onFailed" }[event];
@@ -216,13 +285,17 @@ export type CallContext = { botName: string; projectName?: string | null; event:
 
 /** The variables the agent's prompt and first message use ({{nexus_summary}}…). */
 export function callVariables(c: CallContext): Record<string, string> {
-  const summary = c.summary.replace(/\s+/g, " ").trim().slice(0, 600);
+  const summary = c.summary.replace(/\s+/g, " ").trim().slice(0, 600) || "-";
+  // A call the bot chose opens with its message; one about a run says what happened first.
+  const said = c.event === "message";
   return {
+    nexus_opening: said ? summary : `I ${EVENT_TEXT[c.event].en}: ${summary}`,
+    nexus_opening_es: said ? summary : `${EVENT_TEXT[c.event].es}: ${summary}`,
     nexus_bot: c.botName,
     nexus_project: c.projectName || "-",
     nexus_event: EVENT_TEXT[c.event].en,
     nexus_event_es: EVENT_TEXT[c.event].es,
-    nexus_summary: summary || "-",
+    nexus_summary: summary,
   };
 }
 
@@ -240,11 +313,11 @@ export function agentSpec(botName: string, values: Record<string, string>): Reco
   const lang = callLanguage(values);
   const es = lang.startsWith("es");
   const first = es
-    ? `Hola, soy ${botName}, de Nexus. {{nexus_event_es}}: {{nexus_summary}}`
-    : `Hi, it's ${botName} from Nexus. I {{nexus_event}}: {{nexus_summary}}`;
+    ? `Hola, soy ${botName}, de Nexus. {{nexus_opening_es}}`
+    : `Hi, it's ${botName} from Nexus. {{nexus_opening}}`;
   const prompt = [
     `You are ${botName}, one of the user's AI teammates in Nexus, calling them on the phone.`,
-    "You called to tell them what just happened with your work:",
+    "You called to tell them about your work:",
     "- what happened: {{nexus_event}}",
     "- project: {{nexus_project}}",
     "- summary: {{nexus_summary}}",
@@ -264,7 +337,7 @@ export function agentSpec(botName: string, values: Record<string, string>): Reco
 
 /** A signature of what the agent is made from, to update it when that changes. */
 export function agentSignature(botName: string, values: Record<string, string>): string {
-  return JSON.stringify([botName, callLanguage(values), values.voiceId ?? "", 1]);
+  return JSON.stringify([botName, callLanguage(values), values.voiceId ?? "", 2]);
 }
 
 export type ElevenPhone = { phone_number_id: string; phone_number?: string; label?: string; provider?: string };

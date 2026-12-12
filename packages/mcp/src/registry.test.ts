@@ -432,3 +432,13 @@ test("Sheets: reads under sheets:read, appends and updates under sheets:write", 
   const noRange = await callTool(ctx, ALL, "nexux_sheets_update", { spreadsheet: "1Ab", rows: [["a"]] });
   assert.equal(noRange.ok, false);
 });
+
+test("Calls: nexux_call_me under calls:write, and it needs a message", async () => {
+  assert.deepEqual(toolsFor(["calls:write"]).map((t) => t.name), ["nexux_call_me"]);
+  const said: string[] = [];
+  const { ctx } = stubContext({ callMe: async (m) => (said.push(m), { calling: true }) });
+  const tool = toolByName("nexux_call_me")!;
+  assert.deepEqual(await tool.run(ctx, tool.parse({ message: "Ya terminé el deploy." })), { calling: true });
+  assert.deepEqual(said, ["Ya terminé el deploy."]);
+  assert.throws(() => tool.parse({ message: " " }), /message/);
+});

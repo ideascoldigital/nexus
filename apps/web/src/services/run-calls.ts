@@ -15,7 +15,13 @@ import {
   baseLanguage,
   libraryChoices,
   agentSpec,
+  BOT_CALL_GAP_MS,
+  botRules,
   callRequest,
+  parseBotRules,
+  readBotRules,
+  rulesFor,
+  type BotCallRules,
   CALLS_CONNECTOR_ID,
   ELEVENLABS_API,
   pickPhoneNumber,
@@ -33,6 +39,8 @@ import { connectorConfig, saveConnectorState } from "@/services/connector-store"
 
 /** When the last call went out, across all bots (one process, one user). */
 let lastCallAt: number | null = null;
+/** When each bot last called on its own: its run's automatic call is then skipped. */
+const botCalledAt = new Map<string, number>();
 
 export type CallOutcome = { ok: true; conversationId: string | null } | { ok: false; error: string };
 
@@ -172,8 +180,14 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
       },
     });
     if (!run || !botMayUseAccount({ botIds: cfg.botIds }, run.botId)) return null;
+    // Its own rules (the bot's Settings), or none: it only calls when it decides to.
+    const rules = rulesFor(cfg.values, run.botId);
+    if (!rules) return null;
+    // It already called about this task itself: once is enough.
+    const self = botCalledAt.get(run.botId);
+    if (self !== undefined && run.startedAt && self >= run.startedAt.getTime()) return null;
     const now = opts.now ?? Date.now();
-    const decision = shouldAnnounce(cfg.values, run, lastCallAt, now);
+    const decision = shouldAnnounce(rules, run, lastCallAt, now);
     if (!decision.ok) return null;
     lastCallAt = now;
     const out = await placeCall(
@@ -194,6 +208,61 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
     console.warn("[calls] skipped:", err instanceof Error ? err.message : err);
     return null;
   }
+}
+
+/**
+ * The bot decided to call (its call tool): because the user asked it to
+ * ("call me when the deploy is done"), or something is worth a call. Says it
+ * with the bot's voice agent, at most once a minute per bot.
+ */
+export async function callFromBot(botId: string, message: string, opts: { base?: string; now?: number } = {}): Promise<CallOutcome> {
+  const text = message.replace(/\s+/g, " ").trim();
+  if (!text) return { ok: false, error: "Say what the call is about (message)." };
+  const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+  if (!cfg) return { ok: false, error: "Phone calls are not set up: the user connects them in Nexus → Settings → Channels → Calls." };
+  if (!botMayUseAccount({ botIds: cfg.botIds }, botId)) {
+    return { ok: false, error: "This bot may not call the user: they choose which bots can in Settings → Channels → Calls." };
+  }
+  const now = opts.now ?? Date.now();
+  const last = botCalledAt.get(botId);
+  if (last !== undefined && now - last < BOT_CALL_GAP_MS) {
+    return { ok: false, error: "You called less than a minute ago. Wait, or put it in your reply instead." };
+  }
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, name: true, project: { select: { name: true } } } });
+  if (!bot) return { ok: false, error: "Unknown bot." };
+  botCalledAt.set(botId, now);
+  lastCallAt = now;
+  const out = await placeCall(cfg.values, bot, { botName: bot.name, projectName: bot.project?.name ?? null, event: "message", summary: text.slice(0, 600) }, opts.base);
+  if (out.ok) console.log(`[calls] ${bot.name} called the user`);
+  else console.warn(`[calls] ${bot.name} could not call: ${out.error}`);
+  return out;
+}
+
+/** What a bot's Settings show about its calls. */
+export async function botCallSettings(botId: string): Promise<{ connected: boolean; allowed: boolean; rules: BotCallRules; general: { onFinished: boolean; onNeedsInput: boolean; onFailed: boolean; minMinutes: number } }> {
+  const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+  const v = cfg?.values ?? {};
+  const on = (k: string) => v[k] === undefined || v[k] === "true";
+  const n = Number(v.minMinutes);
+  return {
+    connected: Boolean(cfg),
+    allowed: Boolean(cfg) && botMayUseAccount({ botIds: cfg!.botIds }, botId),
+    rules: botRules(v, botId),
+    general: { onFinished: on("onFinished"), onNeedsInput: on("onNeedsInput"), onFailed: on("onFailed"), minMinutes: v.minMinutes && Number.isFinite(n) ? n : 2 },
+  };
+}
+
+/** Saves a bot's own rules (null when they make no sense). */
+export async function saveBotCallRules(botId: string, raw: unknown): Promise<BotCallRules | null> {
+  const rules = parseBotRules(raw);
+  if (!rules) return null;
+  const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
+  if (!cfg) return null;
+  const all = readBotRules(cfg.values);
+  if (rules.auto === "default") delete all[botId];
+  else all[botId] = rules;
+  await saveConnectorState(CALLS_CONNECTOR_ID, { _botRules: JSON.stringify(all) });
+  return rules;
 }
 
 /** The settings' "Test call" button: a call now, as the first chosen bot (or "Nexus"). */
@@ -272,6 +341,7 @@ export async function voiceSample(voiceId: string, language: string, typedKey?: 
 }
 
 /** For tests: forget the last call. */
-export function resetCallCooldown(): void {
+export function resetCallCooldown(opts: { keepBotCalls?: boolean } = {}): void {
   lastCallAt = null;
+  if (!opts.keepBotCalls) botCalledAt.clear();
 }

@@ -20,6 +20,7 @@ import { runDriveTool, type DriveCall } from "@/services/drive-tools";
 import { gmailCallSchema, parseCall, runGmailTool, type ToolOutcome } from "@/services/gmail-tools";
 import { calendarCallSchema, runCalendarTool } from "@/services/calendar-tools";
 import { runSheetsTool, sheetsCallSchema } from "@/services/sheets-tools";
+import { callFromBot } from "@/services/run-calls";
 import {
   getSandboxReadiness,
   launchSandbox,
@@ -352,6 +353,13 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       if (!opts.botId) throw new Error("Google Sheets is only available in the Nexus chat.");
       const parsed = parseCall(sheetsCallSchema, call, "sheets");
       return resultOf(parsed.ok ? await runSheetsTool(opts.botId, parsed.call) : parsed);
+    },
+
+    async callMe(message: string) {
+      if (!opts.botId) throw new Error("Phone calls are only available in the Nexus chat.");
+      const out = await callFromBot(opts.botId, message);
+      if (!out.ok) throw new Error(out.error);
+      return { calling: true };
     },
 
     async scanDirectory(directory: string) {

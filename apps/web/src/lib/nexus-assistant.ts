@@ -74,7 +74,7 @@ export function timeoutMessage(kind: "idle" | "max"): string {
  * What the chat may do: create projects, read the rest, launch sandboxes —
  * a cloud one only after the user taps Confirm (nexus-confirmations).
  */
-export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write", "sheets:read", "sheets:write"];
+export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write", "sheets:read", "sheets:write", "calls:write"];
 /** Of sandboxes:write, only launching for now: no pause/resume, data reset or stack repair from the chat. */
 const NEXUS_TOOL_DENY = new Set(["nexux_sandbox_power", "nexux_reset_sandbox_data", "nexux_repair_stack"]);
 
