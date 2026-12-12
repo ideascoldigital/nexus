@@ -101,6 +101,9 @@ test("the call goes through Twilio or the SIP trunk, by the number's provider", 
     conversation_initiation_client_data: { dynamic_variables: callVariables(ctx) },
   });
   assert.equal(callRequest({ phone_number_id: "p", provider: "sip_trunk" }, "a", "1", ctx, "https://x").url, "https://x/v1/convai/sip-trunk/outbound-call");
+  // A SIP trunk with its own dialing: prefix + country + number, no "+"; Twilio ignores it.
+  assert.equal(callRequest({ phone_number_id: "p", provider: "sip_trunk" }, "a", "+57 300 123 4567", ctx, "https://x", "2528").body.to_number, "2528573001234567");
+  assert.equal(callRequest({ phone_number_id: "p", provider: "twilio" }, "a", "+57 300 123 4567", ctx, "https://x", "2528").body.to_number, "+573001234567");
 });
 
 test("the agents map survives bad state", () => {

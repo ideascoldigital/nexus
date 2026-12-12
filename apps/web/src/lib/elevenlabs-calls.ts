@@ -290,14 +290,17 @@ export function callRequest(
   toNumber: string,
   c: CallContext,
   base = ELEVENLABS_API,
+  /** A SIP trunk that wants its own dialing (LIWA: 2528 + country + number, no "+"). */
+  dialPrefix = "",
 ): { url: string; body: Record<string, unknown> } {
-  const path = phone.provider === "sip_trunk" ? "sip-trunk" : "twilio";
+  const sip = phone.provider === "sip_trunk";
+  const prefix = sip ? digits(dialPrefix) : "";
   return {
-    url: `${base}/v1/convai/${path}/outbound-call`,
+    url: `${base}/v1/convai/${sip ? "sip-trunk" : "twilio"}/outbound-call`,
     body: {
       agent_id: agentId,
       agent_phone_number_id: phone.phone_number_id,
-      to_number: `+${digits(toNumber)}`,
+      to_number: prefix ? `${prefix}${digits(toNumber)}` : `+${digits(toNumber)}`,
       conversation_initiation_client_data: { dynamic_variables: callVariables(c) },
     },
   };

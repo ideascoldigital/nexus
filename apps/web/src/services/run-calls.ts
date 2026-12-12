@@ -144,7 +144,7 @@ export async function placeCall(
     const phone = pickPhoneNumber(Array.isArray(phones) ? phones : (phones.phone_numbers ?? []), values.phoneNumberId);
     if (typeof phone === "string") return { ok: false, error: phone };
     const agentId = await ensureAgent(values, bot, base);
-    const { url, body } = callRequest(phone, agentId, values.toNumber ?? "", ctx, base);
+    const { url, body } = callRequest(phone, agentId, values.toNumber ?? "", ctx, base, values.dialPrefix ?? "");
     const out = await eleven<{ conversation_id?: string | null }>(values.apiKey!, url.slice((base ?? ELEVENLABS_API).length), { method: "POST", body }, base);
     return { ok: true, conversationId: out.conversation_id ?? null };
   } catch (err) {

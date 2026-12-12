@@ -199,6 +199,15 @@ export const CONNECTORS: ConnectorDef[] = [
         help: "Only when ElevenLabs has several numbers: phnum_… or the number itself",
       },
       {
+        key: "dialPrefix",
+        label: "Dial prefix (SIP trunk)",
+        type: "text",
+        optional: true,
+        placeholder: "None",
+        pattern: /^\d{1,8}$/,
+        help: "Only when your SIP provider dials with a prefix and no \"+\" — e.g. 2528 for LIWA: it calls 2528 57 300…",
+      },
+      {
         key: "minMinutes",
         label: "Only for tasks longer than (minutes)",
         type: "text",
