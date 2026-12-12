@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, GitBranch, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
+import { BotCalls } from "@/components/bots/bot-call-rules";
 import { BrandIcon } from "@/components/ui/brand-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -81,7 +82,8 @@ export function ProjectDetailsPanel({
   embedded = false,
 }: {
   projectId: string;
-  bot: { shape: BotShape; color: string };
+  /** The project's chat: its face, and its id for the call rules. */
+  bot: { id?: string; shape: BotShape; color: string };
   onClose?: () => void;
   /** Inside the sandbox panel's Settings surface: fills it, no close button of its own. */
   embedded?: boolean;
@@ -376,6 +378,12 @@ export function ProjectDetailsPanel({
                 />
               </div>
             </Section>
+
+            {bot.id && (
+              <Section title="Phone calls">
+                <BotCalls bot={{ id: bot.id }} />
+              </Section>
+            )}
           </div>
         </>
       )}
