@@ -50,7 +50,9 @@ test("a nonsense stored zoom reads as 100%", () => {
   assert.equal(parseZoom("9"), 1);
   assert.equal(parseZoom("abc"), 1);
   assert.equal(parseZoom("0.1"), 1);
+  assert.equal(parseZoom("2.5"), 1);
   assert.equal(parseZoom("1.5"), 1.5);
+  assert.equal(parseZoom("0.5"), 0.5);
 });
 
 test("storage that refuses to answer does not break the page", () => {
@@ -62,7 +64,8 @@ test("zoom steps like a browser's, and stops at the ends", () => {
   assert.equal(stepZoom(1, "out"), 0.9);
   assert.equal(stepZoom(1.05, "in"), 1.1); // off-step values snap onward
   assert.equal(stepZoom(2, "in"), 2);
-  assert.equal(stepZoom(0.67, "out"), 0.67);
+  assert.equal(stepZoom(0.67, "out"), 0.5);
+  assert.equal(stepZoom(0.5, "out"), 0.5);
   assert.equal(stepZoom(1.5, "reset"), 1);
 });
 
@@ -70,4 +73,14 @@ test("theme resolution", () => {
   assert.equal(resolveTheme("dark", false), "dark");
   assert.equal(resolveTheme("light", true), "light");
   assert.equal(resolveTheme("system", false), "light");
+});
+
+test("the appearance bridge is mounted by the root layout, so every view gets ⌘+ / ⌘− / ⌘0", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
+  assert.match(layout, /<AppearanceBridge \/>/);
+  // Not tied to a view that only some layouts render (the bots view has no status bar).
+  const zoomControl = await readFile(new URL("../components/layout/zoom-control.tsx", import.meta.url), "utf8");
+  const control = zoomControl.slice(zoomControl.indexOf("export function ZoomControl"));
+  assert.doesNotMatch(control, /installAppearanceBridge/);
 });

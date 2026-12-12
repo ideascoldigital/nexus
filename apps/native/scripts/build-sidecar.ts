@@ -332,14 +332,49 @@ const next = require("next");
 const port = parseInt(process.env.PORT || "0", 10);
 const hostname = process.env.HOSTNAME || "127.0.0.1";
 
+// With no port pinned, the last one bound is tried first (D-118). The page's
+// origin includes the port and the webview keeps localStorage per origin, so a
+// new port every launch reset zoom, theme and panel widths each time. Taken
+// (an orphan, a stranger): any free port, as D-83 has it — never a refusal.
+const fs = require("fs");
+const portFile =
+  port === 0 && process.env.NEXUX_DATA_DIR ? path.join(process.env.NEXUX_DATA_DIR, "sidecar-port") : null;
+let preferred = 0;
+try {
+  const last = parseInt(fs.readFileSync(portFile, "utf8").trim(), 10);
+  if (last >= 1024 && last <= 65535) preferred = last;
+} catch {}
+
+function listen(server, p) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(p, hostname);
+  });
+}
+
 (async () => {
   const http = require("http");
   const server = http.createServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, hostname, resolve);
-  });
+  if (preferred) {
+    await listen(server, preferred).catch(() => listen(server, 0));
+  } else {
+    await listen(server, port);
+  }
   const boundPort = server.address().port;
+  if (portFile) {
+    try {
+      fs.writeFileSync(portFile, String(boundPort));
+    } catch {}
+  }
   // Publish it before anything reads PORT. instrumentation builds the instance
   // lock's origin from it, and a lock recording ":0" tells the next launch
   // nothing about where the server it collided with actually is.

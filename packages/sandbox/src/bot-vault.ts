@@ -42,7 +42,7 @@ const tools = [
     inputSchema: {
       type: "object",
       properties: {
-        entry: { type: "string", description: "The entry's name, as vault_list shows it (e.g. facebook.com, Visa •••• 4242)" },
+        entry: { type: "string", description: "The entry's name, as vault_list shows it (e.g. facebook.com (me@example.com), Visa •••• 4242). With two accounts on a site, use the name of the one you are signing into" },
         field: { type: "string", enum: ["password", "number", "expiry", "cvc", "holder", "email", "phone", "address"] },
       },
       required: ["entry", "field"],

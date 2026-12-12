@@ -36,6 +36,7 @@ import {
   syncBotSkills,
   stopBotClaudeRuns,
   stopBotContainer,
+  setBotBrowserColor,
   sleepBotContainer,
   wakeBotContainer,
   botContainerConfig,
@@ -56,11 +57,13 @@ import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
 import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot-workspace";
 import { seedComputer, shareFromComputer } from "@/lib/team-cookies";
+import { drivingPageMove, startPageWatch, type PageMove } from "@/lib/bot-page-watch";
 import {
   findTeammate,
   handoffForClaude,
   handoffRun,
   MAX_HANDOFF_HOPS,
+  owedReply,
   parseHandoffBlocks,
   renderHandoffPrompt,
   renderReplyPrompt,
@@ -200,6 +203,7 @@ export async function startBotSession(botId: string): Promise<BotSession> {
     image: botImageTag(),
     token: claude.token,
     mounts: mountsFor(bot, target.host),
+    timezone: hostTimezone(),
   });
 
   // Its own computer, asleep: wake it, when it is still what this bot would
@@ -264,6 +268,9 @@ async function bootSession(
           env: {
             CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
             VNC_PASSWORD: session.vncPassword ?? "",
+            // The user's clock, not the image's UTC: the desktop, the browser
+            // and every command in it (also part of the fingerprint above).
+            TZ: hostTimezone(),
           },
           // The shared workspace and its browser profile outlive the computer.
           mounts: mountsFor(session.bot, session.dockerHost),
@@ -299,6 +306,10 @@ async function bootSession(
       await sleep(READY_POLL_MS);
     }
 
+    // Its colour on the browser's frame, so each bot's screen is told apart.
+    await setBotBrowserColor(session.containerName, session.bot.color, target).catch((err) =>
+      console.warn("[bots] could not colour the browser:", err instanceof Error ? err.message : err),
+    );
     // The team's sign-ins, before the first task runs.
     bootProgress.set(sessionId, "Signing in like the rest of the team…");
     await seedComputer(session.botId, session.containerName, session.dockerHost).catch((err) =>
@@ -334,7 +345,26 @@ async function bootSession(
  * You are on the computer (its screen is open in the dashboard): that is
  * activity, so the idle reaper leaves it alone. Called as a heartbeat.
  */
-export async function touchBotSession(botId: string): Promise<boolean> {
+/** A new colour for the bot reaches its browser now, when its computer is up. */
+export async function applyBotBrowserColor(botId: string): Promise<void> {
+  const session = await prisma.botSession.findFirst({
+    where: { botId, status: "ready" },
+    include: { bot: { select: { color: true } } },
+  });
+  if (!session) return;
+  await setBotBrowserColor(session.containerName, session.bot.color, { host: session.dockerHost }).catch((err) =>
+    console.warn("[bots] could not colour the browser:", err instanceof Error ? err.message : err),
+  );
+}
+
+export async function touchBotSession(
+  botId: string,
+  opts: { driving?: boolean } = {},
+): Promise<{ alive: boolean; pageMoved: PageMove | null }> {
+  // The user is on the screen themselves: the page watch doesn't wake the bot
+  // under their hands, and says where the browser went so the screen can offer
+  // to hand it back (bot-page-watch.ts).
+  const pageMoved = opts.driving ? drivingPageMove(botId) : null;
   const touched = await prisma.botSession.updateMany({
     where: { botId, status: { in: [...ACTIVE_SESSION_STATUSES] } },
     data: { lastActivityAt: new Date() },
@@ -346,7 +376,7 @@ export async function touchBotSession(botId: string): Promise<boolean> {
     const s = await prisma.botSession.findFirst({ where: { botId, status: "ready" } });
     if (s) void shareSignIns(botId, s.containerName, s.dockerHost);
   }
-  return touched.count > 0;
+  return { alive: touched.count > 0, pageMoved };
 }
 
 const SHARE_EVERY_MS = 30_000;
@@ -776,6 +806,10 @@ async function drain(sessionId: string): Promise<void> {
     aborts.set(run.id, abort);
     // Filled from the reply below, acted on once this iteration is done.
     let restart: { reason: string | null } | null = null;
+    // The reply stopped to ask the user (the marker line, not a choices card).
+    let asked = false;
+    // The page its browser was on when it last looked: what it asked about.
+    let seenUrl: string | null = null;
     const log = createRunLog(run.id);
     // Valid only while this prompt runs.
     const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length ? grantVault({
@@ -835,6 +869,7 @@ async function drain(sessionId: string): Promise<void> {
         cwd: botWorkdir(session.bot.name),
         onLog: log.sink,
         onDraft: (draft) => setRunDraft(run.id, draft),
+        onPage: (url) => void (seenUrl = url),
         timeoutMs: RUN_TIMEOUT_MS,
         signal: abort.signal,
       });
@@ -885,22 +920,34 @@ async function drain(sessionId: string): Promise<void> {
           sourceRunId: run.id,
           text: result.result ?? "",
         }).catch((err) => console.warn("[bots] handoff failed:", err instanceof Error ? err.message : err));
-        // The sender asked for this answer back: hand it over so it can continue.
-        if (incoming?.wantsReply && hop <= MAX_HANDOFF_HOPS) {
+        // The sender asked for this answer back: hand it over so it can
+        // continue — once it is an answer, not a question to the user (that
+        // one waits for the run that finishes after they act).
+        const owed = await prisma.botRun
+          .findMany({
+            where: { botId: session.botId, createdAt: { lt: run.createdAt } },
+            orderBy: { createdAt: "desc" },
+            take: 6,
+            select: { prompt: true, result: true, createdAt: true },
+          })
+          .then((earlier) => owedReply({ prompt: run.prompt, result: result.result ?? null }, earlier, waitsOnUser));
+        const replyHop = owed ? owed.hop + 1 : 0;
+        if (owed && replyHop <= MAX_HANDOFF_HOPS) {
           const shown = splitReply(result.result);
           await enqueueBotPrompt(
-            incoming.fromId,
+            owed.fromId,
             renderReplyPrompt({
               teammateId: session.botId,
               teammateName: session.bot.name,
-              hop,
-              answer: shown.body || shown.choices?.question || "(no text)",
+              hop: replyHop,
+              answer: shown.body || "(no text)",
             }),
           ).catch((err) => console.warn("[bots] reply back failed:", err instanceof Error ? err.message : err));
         }
         // A computer it asked to restart — but not one it asked for in answer
         // to a restart it already got.
         if (!restartedRun(run.prompt)) restart = splitReply(result.result).restart;
+        asked = asksUser(result.result);
         const specs = parseRoutineBlocks(result.result).routines;
         if (specs.length) {
           const changes = await applyRoutineSpecs(session.botId, specs);
@@ -934,6 +981,21 @@ async function drain(sessionId: string): Promise<void> {
     // Anything it signed into (or out of) during the task reaches the team.
     await shareSignIns(session.botId, session.containerName, session.dockerHost);
 
+    // It asked the user and sleeps until they answer: if what it asked for
+    // happens outside the chat (a sign-in approved on their phone), its
+    // browser moves on, and that wakes it.
+    if (asked && !restart) {
+      await startPageWatch({
+        botId: session.botId,
+        sessionId,
+        runId: run.id,
+        container: session.containerName,
+        dockerHost: session.dockerHost,
+        seenUrl,
+        wake: (p) => enqueueBotPrompt(session.botId, p),
+      }).catch((err) => console.warn("[bots] page watch not armed:", err instanceof Error ? err.message : err));
+    }
+
     // The reply asked for a fresh computer (spec 37). Last, once the reply and
     // its files are safely out of the container this deletes. Never in answer
     // to a restart of its own, so a bot that believes a restart will fix
@@ -949,6 +1011,16 @@ async function drain(sessionId: string): Promise<void> {
 }
 
 /** Throttled live log: one DB write per second at most, tail-capped. */
+/** A reply that stops to ask the user (the input-marker line). */
+function asksUser(result: string | null | undefined): boolean {
+  return (result ?? "").split("\n").some((l) => l.trim().startsWith(NEEDS_INPUT_MARKER));
+}
+
+/** It waits on the user: a question to them, or a decision card. */
+function waitsOnUser(result: string | null): boolean {
+  return asksUser(result) || parseChoices(result) !== null;
+}
+
 function createRunLog(runId: string) {
   let full = "";
   let timer: NodeJS.Timeout | null = null;

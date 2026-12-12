@@ -8,7 +8,7 @@ import { z } from "zod";
 import { handoffRun, replyRun } from "@/lib/bot-handoffs";
 import { mailRun } from "@/lib/bot-mail";
 import { validateBotMcpServers, type BotMcpServers } from "@/lib/bot-mcp";
-import { isHandback, isIntro } from "@/lib/bot-prompts";
+import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
 import { restartedRun } from "@/lib/bot-restart";
 import { describeCron, routineRun, splitReply } from "@/lib/bot-routines";
 import { BOT_SHAPES } from "@/lib/bot-shapes";
@@ -269,6 +269,7 @@ export function botPreview(
   if (run.status === "running") return "Working…";
   if (run.status === "queued") {
     if (isHandback(run.prompt)) return "Checking what you did…";
+    if (isPageMoved(run.prompt)) return "Checking its screen…";
     if (isIntro(run.prompt)) return "Getting ready to say hi…";
     const routine = routineRun(run.prompt);
     if (routine) return `Routine · ${routine.name}`;
@@ -370,7 +371,9 @@ export function withEarlierContext(
   const lines = history.map((h) => {
     const asked = isHandback(h.prompt)
       ? "(The user took control of your computer, then handed it back.)"
-      : isIntro(h.prompt)
+      : isPageMoved(h.prompt)
+        ? "(Nexus woke you because your browser moved on while you waited for the user.)"
+        : isIntro(h.prompt)
         ? "(You introduced yourself.)"
         : routineRun(h.prompt)
           ? `(Your routine "${routineRun(h.prompt)!.name}" ran.)`

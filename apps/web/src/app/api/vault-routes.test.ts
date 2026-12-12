@@ -35,7 +35,7 @@ test("vault entries: created sealed, listed without secrets, edited, deleted", a
   const res = await createItem(req("/api/vault", "POST", { type: "login", websites: ["https://www.facebook.com/"], username: "me@example.com", secret: { password: "hunter2" } }));
   assert.equal(res.status, 201);
   const login = await res.json();
-  assert.equal(login.name, "facebook.com");
+  assert.equal(login.name, "facebook.com (me@example.com)");
   assert.deepEqual(login.filled, ["password"]);
   assert.equal(JSON.stringify(login).includes("hunter2"), false);
 
@@ -77,7 +77,7 @@ test("a bot reaches the vault only with a live token, only its entries, only fil
   const token = grantVault({ botId: bot.id, runId: "r1", container: "no-such-container" , dockerHost: null });
   const list = await (await vaultOf(token)).json();
   // Its own login only; secrets are for MCP configs, not for vault_fill.
-  assert.deepEqual(list.map((e: { name: string }) => e.name), ["facebook.com"]);
+  assert.deepEqual(list.map((e: { name: string }) => e.name), ["facebook.com (me@example.com)"]);
   assert.deepEqual(list[0].fields, ["password"]);
   assert.equal(JSON.stringify(list).includes("pw"), false);
 
@@ -91,4 +91,51 @@ test("a bot reaches the vault only with a live token, only its entries, only fil
 
   revokeVault(token);
   assert.equal((await fill({ entry: "facebook.com", field: "password" })).status, 401);
+});
+
+test("two Gmail accounts: both save, each keeps a name of its own, and a site alone can't pick one", async () => {
+  const gmail = (username: string | undefined, password: string) =>
+    createItem(req("/api/vault", "POST", { type: "login", websites: ["https://mail.google.com/"], username, secret: { password } }));
+  const a = await gmail("ana@gmail.com", "pa");
+  const b = await gmail("bo@gmail.com", "pb");
+  assert.equal(a.status, 201);
+  assert.equal(b.status, 201);
+  // The same account twice, or no username twice: saved with a number, never refused.
+  assert.equal((await (await gmail("ana@gmail.com", "pa2")).json()).name, "mail.google.com (ana@gmail.com) 2");
+  assert.equal((await (await gmail(undefined, "p1")).json()).name, "mail.google.com");
+  assert.equal((await (await gmail(undefined, "p2")).json()).name, "mail.google.com 2");
+  // A name the user typed must still be free.
+  await createItem(req("/api/vault", "POST", { type: "card", name: "Work card", secret: { number: "4242 4242 4242 4242", expiry: "12/29", cvc: "123", holder: "A" } }));
+  const typedAgain = await createItem(req("/api/vault", "POST", { type: "card", name: "Work card", secret: { number: "4242 4242 4242 4242", expiry: "12/29", cvc: "123", holder: "A" } }));
+  assert.equal(typedAgain.status, 409);
+
+  // Editing the username moves a name Nexus made; a typed one stays.
+  const ana = await a.json();
+  const moved = await (await patchItem(req(`/api/vault/${ana.id}`, "PATCH", { username: "ana.work@gmail.com" }), p({ itemId: ana.id }))).json();
+  assert.equal(moved.name, "mail.google.com (ana.work@gmail.com)");
+  await patchItem(req(`/api/vault/${ana.id}`, "PATCH", { name: "Ana's Gmail" }), p({ itemId: ana.id }));
+  const kept = await (await patchItem(req(`/api/vault/${ana.id}`, "PATCH", { username: "ana@gmail.com" }), p({ itemId: ana.id }))).json();
+  assert.equal(kept.name, "Ana's Gmail");
+
+});
+
+test("vault_fill by site alone refuses to guess between two accounts", async () => {
+  const bot = await prisma.bot.create({ data: { name: "Mailer" } });
+  for (const [username, password] of [["ana@gmail.com", "pa"], ["bo@gmail.com", "pb"]]) {
+    await createItem(req("/api/vault", "POST", { type: "login", websites: ["mail.google.com"], username, secret: { password } }));
+  }
+  const token = grantVault({ botId: bot.id, runId: "r2", container: "no-such-container", dockerHost: null });
+  const fill = (entry: string) =>
+    botFill(req(`/api/bots/${bot.id}/vault/fill`, "POST", { entry, field: "password" }, { "x-nexux-vault-token": token }), p({ botId: bot.id }));
+  try {
+    const bySite = await fill("mail.google.com");
+    assert.equal(bySite.status, 409);
+    const { error } = await bySite.json();
+    assert.match(error, /"mail\.google\.com \(ana@gmail\.com\)", "mail\.google\.com \(bo@gmail\.com\)"/);
+    // By its name the entry is found (the typing itself fails here: no such computer).
+    const byName = await (await fill("mail.google.com (bo@gmail.com)")).json();
+    assert.doesNotMatch(byName.error ?? "", /No vault entry|Several vault entries/);
+  } finally {
+    revokeVault(token);
+  }
 });

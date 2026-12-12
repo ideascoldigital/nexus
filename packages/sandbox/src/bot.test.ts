@@ -24,6 +24,13 @@ import {
   runBotPrompt,
   renderBotDockerfile,
   renderBotEntrypoint,
+  renderBotNewTabPage,
+  BOT_NEW_TAB_SHORTCUTS,
+  renderBotThemePolicy,
+  BOT_THEME_POLICY,
+  renderBotChromePolicy,
+  BOT_NEW_TAB_PAGE,
+  BOT_CHROME_POLICY,
   renderBotMcpConfig,
   renderBotMcpLoginScript,
   renderBotMcpRegisterScript,
@@ -58,6 +65,39 @@ test("the Dockerfile embeds its files and runs as the non-root bot user", () => 
   );
   assert.equal(byPath["/usr/local/bin/nexux-bot-entrypoint"], renderBotEntrypoint());
   assert.equal(byPath[BOT_MCP_CONFIG], renderBotMcpConfig());
+  assert.equal(byPath[BOT_NEW_TAB_PAGE], renderBotNewTabPage());
+  assert.equal(byPath[BOT_CHROME_POLICY], renderBotChromePolicy());
+});
+
+test("the browser wears the bot's colour, in a policy file of its own", () => {
+  assert.deepEqual(JSON.parse(renderBotThemePolicy("#EC4899")!), { BrowserThemeColor: "#ec4899" });
+  for (const bad of [null, undefined, "", "pink", "#fff", "#ec4899; rm -rf /", "oklch(0.7 0.1 300)"]) {
+    assert.equal(renderBotThemePolicy(bad), null);
+  }
+  // Same folder as the image's policy, but not the same file: the image's stays put.
+  assert.equal(BOT_THEME_POLICY.slice(0, BOT_THEME_POLICY.lastIndexOf("/")), BOT_CHROME_POLICY.slice(0, BOT_CHROME_POLICY.lastIndexOf("/")));
+  assert.notEqual(BOT_THEME_POLICY, BOT_CHROME_POLICY);
+});
+
+test("new tabs open the quiet local page, and so does the first one", () => {
+  assert.deepEqual(JSON.parse(renderBotChromePolicy()), {
+    NewTabPageLocation: `file://${BOT_NEW_TAB_PAGE}`,
+    HomepageLocation: `file://${BOT_NEW_TAB_PAGE}`,
+    BrowserSignin: 0,
+    PromotionalTabsEnabled: false,
+  });
+  assert.match(renderBotEntrypoint(), /--start-maximized chrome:\/\/newtab\/ /);
+  const page = renderBotNewTabPage();
+  // Nothing loads from the network but the shortcuts' icons; links are only links.
+  for (const m of page.matchAll(/(?:src|action)="(https?:[^"]+)"/g)) {
+    assert.match(m[1], /^https:\/\/(www\.google\.com\/s2\/favicons\?|ssl\.gstatic\.com\/images\/branding\/product\/|duckduckgo\.com\/$)/);
+  }
+  assert.match(page, /<form action="https:\/\/duckduckgo\.com\/" method="get"/);
+  for (const s of BOT_NEW_TAB_SHORTCUTS) assert.ok(page.includes(`href="${s.url}"`), s.name);
+  assert.equal(BOT_NEW_TAB_SHORTCUTS[0].name, "DuckDuckGo");
+  assert.match(page, /prefers-color-scheme: dark/);
+  // The Nexus mark: five agents around the core.
+  assert.equal(page.match(/<circle /g)?.length, 6);
 });
 
 test("the entrypoint is valid bash", () => {
@@ -456,6 +496,8 @@ test("a computer carries its fingerprint, and the fingerprint follows image, tok
   assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:2", token: "t", mounts }));
   assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "u", mounts }));
   assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "t", mounts: [] }));
+  assert.equal(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "t", mounts, timezone: "UTC" }));
+  assert.notEqual(fp, botComputerFingerprint({ image: "nexux-bot:1", token: "t", mounts, timezone: "America/Bogota" }));
 });
 
 test("a woken computer starts clean: old markers and X lock go, and a closed browser stays closed", () => {

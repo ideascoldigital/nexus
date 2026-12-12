@@ -32,10 +32,19 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const want = entry.toLowerCase();
   const items = (await prisma.vaultItem.findMany()).filter((i) => botMayUse(i, botId));
+  // By website only when it names one entry: with two accounts on a site, a
+  // guess could type the wrong account's password.
+  const bySite = items.filter((i) => Array.isArray(i.websites) && (i.websites as string[]).some((w) => w.toLowerCase() === want));
   const item =
     items.find((i) => i.name.toLowerCase() === want) ??
     items.find((i) => i.label?.toLowerCase() === want) ??
-    items.find((i) => Array.isArray(i.websites) && (i.websites as string[]).some((w) => w.toLowerCase() === want));
+    (bySite.length === 1 ? bySite[0] : undefined);
+  if (!item && bySite.length > 1) {
+    return NextResponse.json(
+      { error: `Several vault entries are for ${entry}: ${bySite.map((i) => `"${i.name}"`).join(", ")}. Call vault_fill with the name of the account you are signing into.` },
+      { status: 409 },
+    );
+  }
   if (!item) return NextResponse.json({ error: `No vault entry "${entry}" you may use. Call vault_list.` }, { status: 404 });
   const type = item.type as VaultType;
   if (!(FILLABLE[type] ?? []).includes(field)) {

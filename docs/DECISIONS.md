@@ -1084,7 +1084,121 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 
 **Not done:** clicking a system notification doesn't open that chat. The plugin has no click callback on desktop. Notifications come from the open app, so a quit app announces nothing.
 
-## D-112 — Gmail tools send files: attachments on draft and send (2026-12-10)
+## D-112 — A bot waiting on the user wakes when its browser moves on (2026-12-10)
+
+**Context:** a bot asked the user to approve a Google 2-step verification on their phone, then ended its turn. The user approved but forgot to say so in the chat, and the bot slept until they did. Nexus only woke it for a chat message or for a hand-back from the screen, and an approval made on another device is neither.
+
+**Decision:** Nexus watches the browser from the host (`bot-page-watch.ts`), instead of having the bot wait inside its own turn.
+- **When:** a run's reply carries the input-marker line. A choices card or a trailing "?" doesn't count.
+- **What is compared:** the set of open tabs, by origin and path, read from DevTools `/json/list` with `docker exec … curl`. That costs no model tokens and attaches to no tab.
+  - Query and hash are ignored. They churn on their own and can hold one-time codes, so they never reach a prompt either.
+  - A change counts only once two polls (5 s apart) agree, so a redirect chain wakes the bot once.
+- **Wake:** a `[nexux:page-moved]` system prompt, shown in the chat as a line rather than a bubble. It tells the bot to look at the screen and carry on, and that it is not the user's answer to a decision.
+- **Ends when:**
+  - the chat gets a newer run (the user wrote, handed back the screen, a routine fired);
+  - the computer stops;
+  - (it does *not* end when the user takes control — see "While the user drives" below);
+  - 15 minutes pass.
+- **Limit:** after two wakes in a row without a word from the user, it stops watching.
+- **While the user drives** (added the same day, after a sign-in approved on the phone while the user had control went unnoticed): the watch keeps looking but doesn't wake the bot under their hands. The screen's heartbeat comes every 10 s while driving and carries where the page went. The footer then says the page moved on and offers **Give back control**, and handing back wakes the bot as always. If they stop driving without handing back (no heartbeat for 30 s), the move wakes the bot.
+- **Approved before the watch is armed** (added the same day, after a bot on a remote endpoint never woke): the phone gets the prompt as soon as the bot types the password, and the bot spends seconds more writing its question. Then Nexus copies sign-ins over SSH before arming the watch. A quick approval lands in that gap: the first look already shows the inbox, and nothing ever moves. So the run remembers the last `- Page URL:` its Playwright tools reported. If that page is gone when the watch is armed, it stands in for the active tab, and the watch counts that as a move once two polls agree. A watch that can't read the tabs when armed now says so in the log, instead of giving up silently.
+- **Saying so:** the wake prompt asks the bot to open with one short sentence on what it noticed ("I can see you approved the sign-in — carrying on.") before carrying on, so the user isn't left wondering whether it saw.
+- **Prompt:** the system prompt tells the bot to leave the browser on the page and not ask the user to come back and confirm.
+
+**Why not wait inside the turn:**
+- the run stays busy and burns tokens;
+- the "needs your help" notification only fires when the turn ends;
+- a late approval still ends in "tell me when you're done".
+
+**Not done:** the watch lives in memory, so a Nexus restart drops it. Changes outside the browser (a terminal, a desktop app) aren't watched.
+
+## D-113 — A bot's computer takes the host's timezone, and the timezone is part of its fingerprint (2026-12-10)
+
+**Context:** the bot image sets `TZ=UTC` and nothing overrode it. A bot made in Bogotá showed 10:34 PM on its desktop clock at 5:34 PM local time, and its browser and commands disagreed with the user about "today" in the evening.
+
+**Decision:**
+- **Timezone:** `docker run` gets `TZ` from `hostTimezone()`, the Nexus host's timezone, which routines already use. tzdata is in the image, so the desktop clock, `date` and Chromium all follow it. A computer on a remote Docker endpoint gets the user's timezone too, not that machine's.
+- **Fingerprint:** `botComputerFingerprint` includes the timezone. `TZ` is fixed when a container is created, so a sleeping computer from before a timezone change (the user travelled, or any computer made before this change) is replaced on wake instead of waking on the wrong clock. The browser profile, workspace and Claude folder are mounts, so nothing the user cares about is lost.
+- **New tab:** `/etc/chromium/policies/managed/nexux.json` sets `NewTabPageLocation` and `HomepageLocation` to a local `file://` page, and Chromium starts on `chrome://newtab/`, so the address bar stays empty.
+  - The page shows the Nexus mark, the time, the date and the timezone. Inline, no network.
+  - It is not an http(s) URL, so the page watch (D-112) never counts it as a move.
+  - It keeps a way to DuckDuckGo, which is Debian Chromium's default search engine (no one in the project chose it) and was what the new tab showed before. The page has a "Search with DuckDuckGo" box and shortcuts to DuckDuckGo, Google, Gmail, Drive and WhatsApp. The address bar still searches with DuckDuckGo. Only the shortcuts' icons come from the network (Google's favicon service and gstatic's product icons, since favicon services give Gmail and Drive the plain Google "G"), with the shortcut's first letter when an icon doesn't load.
+  - The same policy sets `BrowserSignin: 0` to drop the "Sign in to Chromium?" bubble. That is the browser's own Google account (sync); signing in on websites, Google included, is unaffected.
+
+**Not done:** the page's date follows the container's locale (`C.UTF-8`, so English), not the user's language.
+
+## D-114 — The bot's colour reaches its browser as a policy Nexus writes per computer (2026-12-10)
+
+**Context:** every bot's screen looked the same, so moving between bots gave no cue whose computer was open. Bots already have a colour (their avatar, the user's bubbles).
+
+**Decision:** Nexus writes `{"BrowserThemeColor": "<bot colour>"}` to `/etc/chromium/policies/managed/nexux-theme.json` with `docker exec -u 0`.
+- **When:** when a computer becomes ready (new or woken), and on `PATCH /api/bots/:id` with a colour while it is up.
+- **Live:** Chromium watches its policy folder and repaints within seconds. A colour change needs no browser restart and no new computer, and no tabs are lost. Checked on Chromium 156.
+- **Per computer, not in the image:** the image is shared by every bot. The image's own policy (`nexux.json`, D-113) is a separate file and stays put.
+- **Only root writes it:** the folder is root's, so the bot user (and Claude inside it) can't change browser policies.
+- **Validation:** only `#rrggbb` reaches the file, which is the same rule the bot form enforces. Anything else removes the theme.
+- **Palette:** Chromium builds its own palette from the colour, a dark frame for dark colours and a light one for light colours, so the tabs stay readable.
+
+## D-115 — Updates ask GitHub anonymously first; a saved token is only a fallback (2026-12-10)
+
+**Context:** D-93 sent any saved GitHub credential along with the update check, because the repo was private then. Now the repo is public. A saved token that had died (revoked or expired) made GitHub answer 401 to a request that needed no token at all. The background updater (`self-update.ts`) had no fallback, so an install with a stale credential in Settings stopped updating without any notice. The statusbar route already retried anonymously; the updater didn't.
+
+**Decision:** one helper, `githubFetch` (`lib/github-token.ts`), for every call to the Nexus repo: the update check, the tag commit and the asset download.
+- **Anonymous first.** It sends no token and doesn't even look one up.
+- **Token only when it can help:** a 404 (a private repo hides itself) or a 403/429 (the anonymous limit of 60 calls an hour, e.g. many installs behind one office IP).
+- **A dead token changes nothing:** if the token answers 401, the anonymous answer is the one reported.
+
+**Consequence:** end users never need a GitHub account or credential for Nexus to update. Installs that are already stuck (v0.5.22 and earlier with a dead credential) get unstuck by updating once by hand (`brew upgrade --cask nexus`, or removing the dead credentials).
+
+## D-116 — A vault login is named after its site and its user, and vault_fill won't guess between accounts (2026-12-10)
+
+**Context:** the vault's login form has no name field. A login was named after its first website, and names are unique per type, so a second Gmail account was refused as "There is already a login named mail.google.com". Bots also pick an entry by that name (`vault_fill`), and fall back to matching the website, which with two accounts would have taken the first one without saying so.
+
+**Decision:**
+- **Name:** a login with no typed name is `site (username)`, e.g. `mail.google.com (ana@gmail.com)`, or just the site when there is no username.
+- **Clashes:** a name Nexus made (a login's, or a card's label) never blocks a save. It gets " 2", " 3"… instead, compared ignoring case like `vault_fill`'s lookup. A name the user typed must still be free (409).
+- **Edits:** changing a login's site or username renames it when its name was one Nexus made, including the old bare-site names. A name the user chose stays.
+- **No guessing:** `vault_fill` by site alone answers 409 when several entries share that site, listing their names. That way a bot never types the wrong account's password. By name, or with only one entry for the site, nothing changes.
+
+**Not done:** existing entries keep their old names until their site or username is edited.
+
+## D-117 — The zoom capability covers any port, and a test keeps every capability that way (2026-12-10)
+
+**Context:** in the desktop app neither ⌘+ / ⌘− / ⌘0 nor the zoom presets in Settings changed the zoom. The page owns the number and asks the shell to apply it (`set_zoom`), and the only thing letting it ask was `capabilities/sidecar.json`, scoped to `http://127.0.0.1:3030/*`. D-83 moved the sidecar to an ephemeral port, so that scope matched nothing. Tauri refused every call, and the page swallowed the refusal: Settings and the status bar showed the new percentage, and it was saved for the next launch, but the window never zoomed. The menu shortcuts go through the same page hook, so they died with it. The other capabilities granted to the page (title-bar drag, links, notifications) already used `127.0.0.1:*`, which is why only zoom broke.
+
+**Decision:**
+- `sidecar.json` grants `allow-set-zoom` to `localhost:*` and `127.0.0.1:*`, like the other capabilities. It is still the page's only reach into the app's commands.
+- A parity test fails if any capability's `remote.urls` names a port, and checks that the zoom capability covers the sidecar on any port.
+- Zoom runs from 50% to 200%. The page's `ZOOM_STEPS` and the shell's clamp (`ZOOM_MIN` / `ZOOM_MAX` in lib.rs) share those ends, and a test keeps them equal.
+- A refused `set_zoom` is logged to the console instead of being swallowed.
+
+**Not chosen:** Tauri's `zoomHotkeysEnabled`. It zooms the webview natively, behind the page's back, so Settings and the status bar would show a stale number and nothing would be saved for the next launch.
+
+**Consequence:** capabilities are compiled into the app binary, so the fix only reaches users in a new release.
+
+**Follow-up (2026-12-11):** with the capability fixed, the presets worked but the shortcuts still didn't in the bots view. The page-wide wiring (`installAppearanceBridge`: the menu's `window.__nexuxZoom`, the keydown fallback, restoring the stored zoom at launch, following the OS theme) was mounted by the status bar's zoom control, and the bots view has no status bar. It is now mounted by the root layout (`AppearanceBridge`), and a test keeps it there.
+
+## D-118 — The sidecar tries its last port first, so the page keeps its origin and its localStorage (2026-12-11)
+
+**Context:** since D-83 the sidecar binds any free port, so every launch loads the page from a new origin (`http://127.0.0.1:<port>`). The webview keeps localStorage per origin, so every launch started from scratch: zoom, theme, panel widths, which bots were already seen. The WebKit data folder had 44 origins, one or two per launch.
+
+**Decision:** with no `PORT` pinned, `start.js` remembers the port it bound in `<NEXUX_DATA_DIR>/sidecar-port` and tries it first on the next launch. If that port is taken (an orphan, a stranger), it binds any free port, as before. D-83's guarantee stands: a port never blocks a launch. The shell still learns the port from the `[nexux] listening on` line, so what it navigates to is always its own child. A pinned `PORT` (the Docker image's 3030) is untouched.
+
+**Consequences:** the first launch after updating gets a new origin once more, then keeps it. A launch that falls back to another port loses its preferences for that run and remembers the new port. There is no way to bring back what older origins stored. Verified by running the generated launcher: it remembers the port, reuses it, falls back when it is taken, and respects a pinned one. A parity test pins the behaviour.
+
+## D-119 — A teammate's answer goes back when it is an answer, not while the teammate waits on the user (2026-12-11)
+
+**Context:** a bot asked by a teammate with `reply: true` sent its first reply back at once. When that reply asked the user something ("approve the sign-in on your phone"), the caller got the question as if it were the answer. Then, once the user acted and the bot finished the job (by their word, or woken by the page watch, D-112), nothing went back: the result stayed in the callee's chat.
+
+**Decision:** the reply goes to the caller from the run that answers (`owedReply` in `bot-handoffs.ts`):
+- A reply that waits on the user (an input-marker line or a decision card) does not go back.
+- When a later run finishes without asking, Nexus walks back over the runs before it. If they all asked, back to a teammate request that wants a reply (at most six runs and 24 hours back), the result goes to that teammate, with the request's hop + 1.
+- A run in between that didn't ask means the answer already went, so nothing more is owed.
+- The handoff instructions tell the callee that, if it must ask the user first, its teammate gets the reply it writes after they act.
+
+**Not chosen:** sending the question back as well. The caller would act on a non-answer, and it doesn't need it: the user reads the question in the thread under the caller's message.
+
+## D-120 — Gmail tools send files: attachments on draft and send (2026-12-10)
 
 **Context:** the Nexus chat and the bots could read an email's attachments but not send any. Asked to send a PDF, the chat answered that its Gmail tools couldn't attach files.
 
@@ -1097,7 +1211,7 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 
 **Not done:** the email card a bot shows for review still carries only text.
 
-## D-113 — A bot's files open in the chat, not as a download link (2026-12-10)
+## D-121 — A bot's files open in the chat, not as a download link (2026-12-10)
 
 **Context:** the files a bot hands over (spec 31) were `<a download>` chips. The desktop app's webview ignores download links, so clicking `AUDIT.md` did nothing. The "Download" link under a full-size image had the same problem.
 

@@ -31,8 +31,9 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
 }
 
 /** Heartbeat while you watch or drive the screen — keeps the computer awake. */
-export async function PATCH(_req: NextRequest, { params }: Params) {
+export async function PATCH(req: NextRequest, { params }: Params) {
   const { botId } = await params;
-  const alive = await touchBotSession(botId);
-  return NextResponse.json({ ok: alive }, { status: alive ? 200 : 404 });
+  const body = (await req.json().catch(() => null)) as { driving?: unknown } | null;
+  const { alive, pageMoved } = await touchBotSession(botId, { driving: body?.driving === true });
+  return NextResponse.json({ ok: alive, pageMoved }, { status: alive ? 200 : 404 });
 }

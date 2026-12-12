@@ -16,8 +16,9 @@ mod native_config;
 /// launch refuses to start against its own database.
 struct SidecarChild(Mutex<Option<CommandChild>>);
 
+/// The ends of the page's `ZOOM_STEPS` (apps/web/src/lib/appearance.ts).
 const ZOOM_MIN: f64 = 0.5;
-const ZOOM_MAX: f64 = 3.0;
+const ZOOM_MAX: f64 = 2.0;
 
 /// Set the webview's zoom — a browser's zoom, which scales viewport units and
 /// everything else consistently (CSS `zoom` on the page does not: its `vh`

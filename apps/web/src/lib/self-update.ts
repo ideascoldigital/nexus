@@ -26,7 +26,7 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { promisify } from "util";
 
-import { githubToken } from "@/lib/github-token";
+import { githubFetch } from "@/lib/github-token";
 import { REPO } from "@/lib/repo";
 
 const execFileP = promisify(execFile);
@@ -65,17 +65,10 @@ export async function latestReleaseAssets(): Promise<{
   tag: string;
   assets: ReleaseAsset[];
 }> {
-  const token = await githubToken();
-  const res = await fetch(
-    `https://api.github.com/repos/${REPO}/releases/latest`,
-    {
-      headers: {
-        Accept: "application/vnd.github+json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      cache: "no-store",
-    },
-  );
+  const res = await githubFetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: { Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
   if (!res.ok) throw new Error(`GitHub releases/latest answered ${res.status}`);
   const body = (await res.json()) as {
     tag_name: string;
@@ -98,12 +91,8 @@ export async function latestReleaseAssets(): Promise<{
  * works both private and public.
  */
 export async function downloadAsset(asset: ReleaseAsset): Promise<string> {
-  const token = await githubToken();
-  const res = await fetch(asset.apiUrl, {
-    headers: {
-      Accept: "application/octet-stream",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+  const res = await githubFetch(asset.apiUrl, {
+    headers: { Accept: "application/octet-stream" },
     redirect: "follow",
     cache: "no-store",
   });

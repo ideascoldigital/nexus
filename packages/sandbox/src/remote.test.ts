@@ -6,6 +6,7 @@ import {
   createStreamParser,
   describeEvent,
   finalizeClaudeRun,
+  pageSeen,
   sandboxShellCommand,
   type StreamEvent,
 } from "./remote";
@@ -411,4 +412,28 @@ test("a backgrounded subagent ends with its notification, not with the launch re
     { type: "system", subtype: "task_notification", tool_use_id: id, status: "completed", summary: "Found 2 files" },
   ].flatMap((e) => describeAgentEvent(e, agents));
   assert.deepEqual(lines, ["[agent 01CCCCCCCC] start general-purpose Long job", "[agent 01CCCCCCCC] done Found 2 files"]);
+});
+
+// --- pageSeen ---------------------------------------------------------------
+
+test("pageSeen: the last page a browser tool left the agent on, not a subagent's", () => {
+  const result = (content: unknown, extra: Partial<StreamEvent> = {}): StreamEvent => ({
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id: "t1", content }] },
+    ...extra,
+  });
+  const text = "### Page state\n- Page URL: https://accounts.google.com/v3/signin/challenge/dp?TL=1\n- Page Title: Sign in";
+  assert.equal(pageSeen(result(text)), "https://accounts.google.com/v3/signin/challenge/dp?TL=1");
+  assert.equal(
+    pageSeen(result([{ type: "text", text: "- Page URL: https://a.com/1" }, { type: "image" }, { type: "text", text: "- Page URL: https://a.com/2" }])),
+    "https://a.com/2",
+  );
+  assert.equal(pageSeen(result("no page here")), null);
+  assert.equal(pageSeen(result(text, { parent_tool_use_id: "agent1" })), null);
+  assert.equal(pageSeen({ type: "assistant", message: { content: [{ type: "text", text }] } }), null);
+
+  const seen: string[] = [];
+  const parser = createStreamParser(undefined, undefined, (u) => seen.push(u));
+  parser.handleChunk(JSON.stringify(result(text)) + "\n");
+  assert.deepEqual(seen, ["https://accounts.google.com/v3/signin/challenge/dp?TL=1"]);
 });

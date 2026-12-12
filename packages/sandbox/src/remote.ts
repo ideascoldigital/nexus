@@ -532,6 +532,26 @@ export function describeAgentEvent(event: StreamEvent, agents: AgentMemory): str
   return lines;
 }
 
+/**
+ * The page the agent's browser tool left it looking at: Playwright MCP ends
+ * its results with "- Page URL: …". The last one in an event, or null. A
+ * subagent's tools don't count. Pure.
+ */
+export function pageSeen(event: StreamEvent): string | null {
+  if (event.type !== "user" || event.parent_tool_use_id) return null;
+  let seen: string | null = null;
+  for (const block of event.message?.content ?? []) {
+    if (block.type !== "tool_result" || block.is_error) continue;
+    const parts = typeof block.content === "string" ? [block.content] : Array.isArray(block.content) ? block.content : [];
+    for (const part of parts) {
+      const text = typeof part === "string" ? part : (part as { text?: unknown })?.text;
+      if (typeof text !== "string") continue;
+      for (const m of text.matchAll(/^- Page URL: (\S+)/gm)) seen = m[1];
+    }
+  }
+  return seen;
+}
+
 /** Turns one stream-json event into a readable progress line (or nothing). */
 export function describeEvent(event: StreamEvent): string | null {
   if (event.type === "system" && event.subtype === "init" && !event.parent_tool_use_id) {
@@ -593,7 +613,12 @@ export function buildClaudeCommand(
  * Call `flush()` after the stream ends to process a trailing partial line;
  * `getFinal()` returns the last `result` event seen (the run outcome).
  */
-export function createStreamParser(onLog?: LogSink, onDraft?: (draft: string) => void): {
+export function createStreamParser(
+  onLog?: LogSink,
+  onDraft?: (draft: string) => void,
+  /** Each page a browser tool left the agent on (see pageSeen). */
+  onPage?: (url: string) => void,
+): {
   handleChunk: (chunk: string) => void;
   flush: () => void;
   getFinal: () => StreamEvent | null;
@@ -620,6 +645,10 @@ export function createStreamParser(onLog?: LogSink, onDraft?: (draft: string) =>
     if (onDraft) {
       const next = nextDraft(draft, event);
       if (next !== null) onDraft((draft = next));
+    }
+    if (onPage) {
+      const url = pageSeen(event);
+      if (url) onPage(url);
     }
     const text = [describeEvent(event), ...describeAgentEvent(event, agents)].filter(Boolean).join("\n");
     if (text) onLog?.(text + "\n");

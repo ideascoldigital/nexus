@@ -16,15 +16,22 @@ export function useCanZoom(): boolean {
 }
 
 /**
+ * The page-wide wiring (the desktop menu's zoom hook, ⌘+ / ⌘− / ⌘0, the stored
+ * zoom at launch, theme following the OS). In the root layout: the bots view
+ * has no status bar, and without this there the shortcuts did nothing.
+ */
+export function AppearanceBridge() {
+  useEffect(() => installAppearanceBridge(), []);
+  return null;
+}
+
+/**
  * − 100% + in the status bar, inside the desktop app. Clicking the percentage
- * resets it. Also where
- * the page-wide wiring lives (the desktop menu's zoom hook, theme following
- * the OS), because the status bar is on every page.
+ * resets it.
  */
 export function ZoomControl() {
   const zoom = useZoom();
   const native = useCanZoom();
-  useEffect(() => installAppearanceBridge(), []);
 
   // In a browser, its own ⌘+ / ⌘− is the zoom; a second one here would fight it.
   if (!native) return null;
