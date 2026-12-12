@@ -48,6 +48,7 @@ import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
+import { collectLocalImages } from "@/lib/bot-files";
 import { announceRun } from "@/services/run-announce";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
@@ -235,6 +236,15 @@ async function drain(botId: string): Promise<void> {
       grant.revoke();
     }
 
+    // Images it shows by their path on this Mac (a screenshot it took): the
+    // chat is a web page and cannot load those, so Nexus keeps a copy.
+    if (outcome.ok && outcome.result) {
+      try {
+        outcome.result = collectLocalImages({ botId, runId: run.id, text: outcome.result, home: os.homedir() });
+      } catch (err) {
+        console.warn("[nexus] could not collect images:", err instanceof Error ? err.message : err);
+      }
+    }
     const now = new Date();
     const current = await prisma.botRun.findUnique({ where: { id: run.id }, select: { status: true } });
     if (current?.status !== "running") {
@@ -469,6 +479,7 @@ export function renderNexusSystemPrompt(
     "# How you talk",
     "Reply in the user's language. Short, warm, plain messages; no headings. Never invent ids or paths — get them from the tools.",
     "Code goes in fenced blocks with its language (```ts, ```bash, ```pine…). When you name a file of the project, link it with its absolute path, optionally with a line: [caja.pine](/Users/…/caja.pine:42) — the app opens it in the user's editor.",
+    "To show an image (a screenshot you took, a chart you made), put it in your reply as ![what it shows](/absolute/path.png) — png, jpg, gif, webp or svg; Nexus keeps a copy and shows it in the chat.",
     "When the user has to decide something, ask ONE question with 2 to 5 short options as a block at the very end of your reply:",
     "",
     "```choices",

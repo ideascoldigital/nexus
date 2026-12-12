@@ -4,7 +4,7 @@
 
 export type LocalFileLink = { path: string; line?: number; column?: number };
 
-const LOCAL_ROOT = /^(\/Users\/|\/home\/|\/Volumes\/|\/private\/|\/tmp\/|\/opt\/|~\/)/;
+const LOCAL_ROOT = /^(\/Users\/|\/home\/|\/Volumes\/|\/private\/|\/tmp\/|\/var\/folders\/|\/opt\/|~\/)/;
 
 export function parseLocalFileLink(href: string | null | undefined): LocalFileLink | null {
   if (!href) return null;
