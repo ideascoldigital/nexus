@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import {
   Popover,
   PopoverContent,
@@ -101,17 +102,14 @@ export function GitHubRepoPicker({
       <PopoverContent className="p-0 w-96" align="end">
         {/* Only worth the row when there is a choice to make. */}
         {accounts.length > 1 && (
-          <select
+          <SimpleSelect
+            size="sm"
+            className="rounded-none border-0 border-b border-border text-xs"
+            aria-label="GitHub account"
             value={activeAccountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            className="w-full h-8 border-b border-border bg-transparent px-2 text-xs"
-          >
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </select>
+            onChange={setAccountId}
+            options={accounts.map((a) => ({ value: a.id, label: a.label }))}
+          />
         )}
         <Command>
           <CommandInput placeholder="Search repositories..." />

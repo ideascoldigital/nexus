@@ -1219,3 +1219,53 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Viewer:** a click opens a dialog. Markdown is rendered, text files (txt, csv, json, html as text…) are shown as text, and images are shown as images. Other files say they can't be shown.
 - **Open / Save to Downloads:** `POST /api/bots/:id/files/:run/:name` copies the file into `~/Downloads` (never overwriting: `AUDIT (1).md`). Then it opens the file with the system's app (`open`) or shows it in its folder (`save`). The route takes local JSON requests only (`localRequestRejection`).
 - **What may open:** "Open" is limited to documents, images and media (pdf, Office, md, csv, mp4…). A bot names its files, so anything that could run (`.command`, `.sh`, `.app`, `.exe`, `.html`…) is only saved.
+
+## D-122 — WhatsApp through Simplifybot: messages from bots and to the user, templates chosen on their own (2026-12-11)
+
+**Context:** the user wants bots to work with WhatsApp through their own product, simplifybot.co, and to get messages from Nexus there.
+
+What Simplifybot's public API offers (`https://api.simplifybot.co/api/v1`, header `x-api-key: sbk_…`):
+- It sends only approved templates (`POST /public/messages/template`), which is also WhatsApp's rule outside a 24-hour conversation.
+- It reads contacts, messages, unanswered conversations and templates in Meta's format.
+- It has no free-text send and no per-message push.
+
+The user chose to use the API as it is (2026-12-11). Messaging goes only through WhatsApp; calls go only through ElevenLabs (D-123).
+
+**Decision:**
+- **Catalog app:** `whatsapp`, kind `mcp`. A dependency-free node MCP server (`lib/whatsapp-mcp.ts`) runs as `node -e <script>`. The chat runs it on Nexus's own node; each bot runs it in its own computer. It gets only the key and the API URL.
+- **Templates chosen on their own:** `pickWhatsappTemplate` (`lib/whatsapp-templates.ts`) picks the approved template that can carry the text and fills its `{{n}}` slots. The first slots take the first parts, and the last slot takes the rest.
+  - **Skipped:** templates with a media header, a dynamic or copy-code button, or named slots.
+  - **Preferred:** the user's language, a utility template, as many slots as parts, and the least fixed text.
+  - **Shared code:** the function is self-contained and embedded by source in the bots' server, so both sides choose the same way. It gets a `__name` shim, because a bundler may wrap inner functions.
+- **Tools:**
+  - `whatsapp_send`: plain text, with the template chosen as above.
+  - `whatsapp_send_template`: explicit template.
+  - status, templates, contacts, one contact, a contact's messages, unanswered conversations.
+- **Messages to the user:** "Message me at" (the user's number) turns them on.
+  - When a bot or project chat finishes, needs the user or fails, Nexus sends the bot (and project), what happened and a summary in the template that fits. A field can force a template by name.
+  - Same rules as calls: each event can be turned off, there is a minimum task length (2 minutes by default), and messages are at least 2 minutes apart, which keeps them under Simplifybot's 10 templates an hour to one contact.
+  - "Send test message" checks the setup.
+- **Where it is set up:** Settings → Channels, and also "Apps for bots", sharing the same saved settings.
+- **Bug fixed along the way:** `connectorServers` re-checked the saved values with only the secrets kept, so any plain field was dropped. A Slack app's Team ID, for example, made the Slack server never load.
+
+## D-123 — Phone calls when a bot finishes: one ElevenLabs agent per bot, set up by Nexus (2026-12-11)
+
+**Context:** the user wants a call when a task ends, and wants Nexus to set it up, not follow steps in ElevenLabs by hand. ElevenLabs can create agents (`POST /v1/convai/agents/create`), list the numbers imported for them (`GET /v1/convai/phone-numbers`), and place calls (`/v1/convai/twilio/outbound-call`, `/v1/convai/sip-trunk/outbound-call`). Calls are phone only: a WhatsApp number already on Simplifybot can't also be imported into ElevenLabs, and messaging goes through WhatsApp (D-122).
+
+**Decision:**
+- **Settings:** "Calls (ElevenLabs)" is a catalog entry of a new kind, `alert`. It is stored and sealed like an app, set up in Settings → Channels, and never offered to bots. The user gives:
+  - the API key and their number;
+  - optionally the language (`es` by default), a voice and the number to call from;
+  - which events call, and the minimum task length (2 minutes by default);
+  - which bots call.
+- **One agent per bot, made by Nexus:**
+  - It is named "Nexus · <bot>". It speaks as that bot in the chosen language (TTS `eleven_flash_v2_5`, the chosen voice if any).
+  - It opens with what happened (`{{nexus_event_es}}: {{nexus_summary}}`) and answers only from what it was given. For anything else it sends the user back to the Nexus chat.
+  - Its ids are kept in the connector's own state (the `_agents` key; `_` keys survive an edit of the settings).
+- **Keeping agents in sync:** saving or changing the bots makes the chosen bots' agents and updates any whose bot name, language or voice changed. It removes the agents of bots no longer chosen and checks the number. A problem comes back as a warning; the settings are saved either way. With "All bots", each agent is made on that bot's first call. Disconnecting deletes the agents Nexus made.
+- **Language and voice:** the language is a dropdown of the languages the agents speak with flash v2.5. The voice list follows the language. First the account's own voices that speak it (`GET /v1/voices`), then ElevenLabs' public library in that language (`GET /v1/shared-voices?language=…`, most used first). An accent filter is built from the voices themselves: Colombian, Mexican, and so on. Picking a library voice adds it to the account (`POST /v1/voices/add/{owner}/{voice}`) so agents can use it, and its own sample plays. Voices are read with the key just typed or the saved one. A ▶ button plays the chosen voice saying a line in that language (`POST /v1/text-to-speech/{voice}`, a few characters of the user's quota). Both routes accept local JSON requests only and carry the key in the body, never in a URL.
+- **Number to call from:** the chosen one, else the first Twilio or SIP-trunk number. The endpoint follows the number's provider.
+- **When a call happens:** after every bot or project-chat run, `announceRun` calls (`callForRun`) and messages (`messageForRun`), each on its own rules. Calls are at least 3 minutes apart. Neither ever touches the run.
+- **Test call:** a button places one right away. It accepts local JSON requests only, because it rings a phone and costs money.
+
+**Not done:** the call can't act on the bot (no "answer it by voice"). The agent only tells the user what happened.

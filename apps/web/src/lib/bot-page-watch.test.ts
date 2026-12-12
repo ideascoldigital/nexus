@@ -105,13 +105,17 @@ async function watchFake(botId: string, opts: { tabs?: { url: string; title: str
   return { browser, woke };
 }
 const settle = () => new Promise((r) => setTimeout(r, 60));
+/** Until the watch has woken the bot n times (a loaded machine polls late), at most 2 s. */
+async function woken(woke: string[], n: number) {
+  for (let t = 0; t < 200 && woke.length < n; t++) await new Promise((r) => setTimeout(r, 10));
+}
 
 test("no one driving: the page moving on wakes the bot once, saying where it went", async () => {
   const { browser, woke } = await watchFake("b1");
   await settle();
   assert.equal(woke.length, 0);
   browser.tabs = [page("https://myaccount.google.com/", "Cuenta")];
-  await settle();
+  await woken(woke, 1);
   assert.equal(woke.length, 1);
   assert.match(woke[0]!, /- now: https:\/\/myaccount\.google\.com \(Cuenta\)/);
   assert.match(woke[0]!, /start your reply with one short sentence/);
@@ -120,7 +124,7 @@ test("no one driving: the page moving on wakes the bot once, saying where it wen
 
 test("approved while the bot was still writing its question: it wakes all the same", async () => {
   const { woke } = await watchFake("b4", { tabs: [page("https://mail.google.com/mail/u/0/#inbox", "Inbox")], seenUrl: challenge });
-  await settle();
+  await woken(woke, 1);
   assert.equal(woke.length, 1);
   assert.match(woke[0]!, /- now: https:\/\/mail\.google\.com\/mail\/u\/0 \(Inbox\)/);
   stopPageWatch("b4");
@@ -131,6 +135,7 @@ test("while the user drives it doesn't wake the bot, and tells the screen where 
   assert.equal(drivingPageMove("b2"), null);
   browser.tabs = [page("https://myaccount.google.com/")];
   await settle();
+  for (let t = 0; t < 200 && !drivingPageMove("b2"); t++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(woke.length, 0);
   assert.deepEqual(drivingPageMove("b2"), {
     from: "https://accounts.google.com/v3/signin/challenge/dp",
@@ -149,7 +154,7 @@ test("they stop driving without handing back: what moved meanwhile wakes the bot
   await settle();
   assert.equal(woke.length, 0);
   t.mock.timers.tick(31_000); // past the driving grace, no heartbeat since
-  await settle();
+  await woken(woke, 1);
   assert.equal(woke.length, 1);
   stopPageWatch("b3");
 });

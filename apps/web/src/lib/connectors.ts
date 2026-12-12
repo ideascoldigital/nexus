@@ -10,6 +10,8 @@
 import type { BotMcpServers } from "@/lib/bot-mcp";
 import type { GoogleApp } from "@/lib/gmail";
 import { normalizeDbUri } from "@/lib/db-uri";
+import { AGENT_LANGUAGES, CALLS_CONNECTOR_ID, digits } from "@/lib/elevenlabs-calls";
+import { renderWhatsappMcpScript, SIMPLIFYBOT_API_URL } from "@/lib/whatsapp-mcp";
 
 export type ConnectorCategory = "Communication" | "Productivity" | "Developer" | "Data" | "Sales" | "Payments" | "Search";
 
@@ -27,7 +29,11 @@ export type ConnectorField = {
   key: string;
   label: string;
   /** secret: a token, never sent back to the browser. toggle: on/off. */
-  type: "text" | "secret" | "toggle";
+  type: "text" | "secret" | "toggle" | "select";
+  /** For a select: the choices (the value is stored). */
+  options?: { value: string; label: string }[];
+  /** For a select: choices read at runtime instead (the voices of the ElevenLabs account). */
+  optionsFrom?: "elevenlabs-voices";
   placeholder?: string;
   optional?: boolean;
   /** For a toggle: on unless the user turns it off. */
@@ -45,12 +51,18 @@ export type ConnectorDef = {
   category: ConnectorCategory;
   /** One line under the name: what bots can do with it. */
   tagline: string;
-  /** Built into Nexus with its own setup (Gmail, Calendar), or an MCP server built from the fields. */
-  kind: "native" | "mcp";
+  /**
+   * Built into Nexus with its own setup (Gmail, Calendar), an MCP server built
+   * from the fields, or a setting Nexus itself uses (calls when a bot
+   * finishes): stored and shown like an app, never handed to a bot.
+   */
+  kind: "native" | "mcp" | "alert";
   /** How to get what the fields ask for, step by step. */
   steps?: { text: string; url?: string; label?: string }[];
   fields: ConnectorField[];
   server?: (v: Record<string, string>) => Record<string, unknown>;
+  /** A check across fields, after each one passed its own. */
+  validate?: (v: Record<string, string>) => string | null;
 };
 
 const on = (v: string | undefined) => v === "true";
@@ -87,6 +99,118 @@ export const CONNECTORS: ConnectorDef[] = [
     tagline: "Read your spreadsheets, add rows and update cells",
     kind: "native",
     fields: [],
+  },
+  {
+    id: "whatsapp",
+    name: "WhatsApp (Simplifybot)",
+    category: "Communication",
+    tagline: "Bots send WhatsApp messages and read conversations, and Nexus messages you — through simplifybot.co",
+    kind: "mcp",
+    steps: [
+      { text: "In Simplifybot, open Settings → API keys and create a key", url: "https://simplifybot.co", label: "simplifybot.co" },
+      { text: "Give it templates:read, messages:send, contacts:read, conversations:read and whatsapp:read" },
+      { text: "Bots write plain text; WhatsApp only delivers Meta-approved templates, so Nexus picks the approved one that fits (a utility template whose body is just {{1}} fits anything)" },
+    ],
+    fields: [
+      { key: "token", label: "API key", type: "secret", placeholder: "sbk_…", pattern: /^sbk_/ },
+      {
+        key: "apiUrl",
+        label: "API URL",
+        type: "text",
+        optional: true,
+        placeholder: SIMPLIFYBOT_API_URL,
+        help: "Leave empty for simplifybot.co",
+        pattern: /^https:\/\/\S+$/,
+      },
+      {
+        key: "notifyTo",
+        label: "Message me at",
+        type: "text",
+        optional: true,
+        placeholder: "+57 300 123 4567",
+        normalize: (v) => `+${digits(v)}`,
+        pattern: /^\+\d{8,15}$/,
+        help: "Your WhatsApp: Nexus writes to you when a bot finishes, needs you or fails. Empty: no messages",
+      },
+      { key: "notifyLanguage", label: "Language of the messages", type: "text", optional: true, placeholder: "es", pattern: /^[a-z]{2}(_[A-Z]{2})?$/ },
+      {
+        key: "notifyTemplate",
+        label: "Template for them",
+        type: "text",
+        optional: true,
+        placeholder: "Chosen for you",
+        help: "Nexus picks the approved template that fits; name one only to force it",
+      },
+      {
+        key: "minMinutes",
+        label: "Only for tasks longer than (minutes)",
+        type: "text",
+        optional: true,
+        placeholder: "2",
+        pattern: /^\d{1,3}$/,
+      },
+      { key: "onFinished", label: "Message me when a task finishes", type: "toggle", defaultOn: true },
+      { key: "onNeedsInput", label: "… when a bot needs my help", type: "toggle", defaultOn: true },
+      { key: "onFailed", label: "… when a task fails", type: "toggle", defaultOn: true },
+    ],
+    server: (v) => ({
+      command: "node",
+      args: ["-e", renderWhatsappMcpScript()],
+      env: { SIMPLIFYBOT_API_KEY: v.token, ...(v.apiUrl ? { SIMPLIFYBOT_API_URL: v.apiUrl } : {}) },
+    }),
+  },
+  {
+    id: CALLS_CONNECTOR_ID,
+    name: "Calls (ElevenLabs)",
+    category: "Communication",
+    tagline: "A voice agent calls your phone when a bot finishes, needs you or fails",
+    kind: "alert",
+    steps: [
+      { text: "In ElevenLabs, import a phone number to call from (Twilio or a SIP trunk) under Agents → Phone Numbers", url: "https://elevenlabs.io/app/agents/phone-numbers", label: "Phone Numbers" },
+      { text: "Create an API key with access to Agents (ElevenLabs Agents: write) and Voices (read)", url: "https://elevenlabs.io/app/settings/api-keys", label: "API keys" },
+      { text: "Paste it and your number. Nexus makes one voice agent per bot you choose below and calls from that number — nothing else to set up" },
+    ],
+    fields: [
+      { key: "apiKey", label: "ElevenLabs API key", type: "secret", placeholder: "sk_…" },
+      {
+        key: "toNumber",
+        label: "Your phone number",
+        type: "text",
+        placeholder: "+57 300 123 4567",
+        normalize: (v) => `+${digits(v)}`,
+        pattern: /^\+\d{8,15}$/,
+      },
+      { key: "language", label: "Language", type: "select", optional: true, options: AGENT_LANGUAGES, placeholder: "Español", help: "What the agents speak" },
+      {
+        key: "voiceId",
+        label: "Voice",
+        type: "select",
+        optional: true,
+        optionsFrom: "elevenlabs-voices",
+        placeholder: "ElevenLabs' default voice",
+        help: "Your voices and ElevenLabs' library in the language above — filter by accent, ▶ to hear one. A library voice is added to your account",
+      },
+      {
+        key: "phoneNumberId",
+        label: "Call from (phone number ID)",
+        type: "text",
+        optional: true,
+        placeholder: "The first number in ElevenLabs",
+        help: "Only when ElevenLabs has several numbers: phnum_… or the number itself",
+      },
+      {
+        key: "minMinutes",
+        label: "Only for tasks longer than (minutes)",
+        type: "text",
+        optional: true,
+        placeholder: "2",
+        pattern: /^\d{1,3}$/,
+        help: "Quick replies are read in the chat. 0 calls for every one. Calls are at least 3 minutes apart.",
+      },
+      { key: "onFinished", label: "When a task finishes", type: "toggle", defaultOn: true },
+      { key: "onNeedsInput", label: "When a bot needs your help", type: "toggle", defaultOn: true },
+      { key: "onFailed", label: "When a task fails", type: "toggle", defaultOn: true },
+    ],
   },
   {
     id: "slack",
@@ -251,6 +375,9 @@ export function googleAppOf(connectorId: string): GoogleApp | null {
   return ({ gmail: "gmail", "google-calendar": "calendar", "google-drive": "drive", "google-sheets": "sheets" } as const)[connectorId as "gmail"] ?? null;
 }
 
+/** The apps a bot or chat can use or ask for: everything but Nexus's own settings (calls). */
+export const APP_CONNECTORS: ConnectorDef[] = CONNECTORS.filter((c) => c.kind !== "alert");
+
 export function connectorById(id: string): ConnectorDef | undefined {
   return CONNECTORS.find((c) => c.id === id);
 }
@@ -279,11 +406,16 @@ export function validateConnectorValues(
     }
     if (v.length > 4000 || /[\r\n]/.test(v)) return { ok: false, error: `${f.label} doesn't look right` };
     if (f.normalize) v = f.normalize(v);
+    if (f.type === "select" && f.options && !f.options.some((o) => o.value === v)) {
+      return { ok: false, error: `${f.label} must be one of the choices` };
+    }
     if (f.pattern && !f.pattern.test(v)) {
       return { ok: false, error: `${f.label} doesn't look right${f.placeholder ? ` — expected something like ${f.placeholder}` : ""}` };
     }
     values[f.key] = v;
   }
+  const problem = def.validate?.(values);
+  if (problem) return { ok: false, error: problem };
   return { ok: true, values };
 }
 
@@ -305,7 +437,9 @@ export function connectorServers(rows: { id: string; values: Record<string, stri
   for (const r of rows) {
     const def = connectorById(r.id);
     if (!def?.server) continue;
-    const checked = validateConnectorValues(def, {}, r.values);
+    // What was saved, checked again as if typed: plain fields (a Slack team
+    // id, an API URL) are not "kept" like secrets, so they go in as input.
+    const checked = validateConnectorValues(def, r.values, r.values);
     if (checked.ok) out[def.id] = def.server(checked.values);
   }
   return out;
