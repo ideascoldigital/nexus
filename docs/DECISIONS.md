@@ -1267,5 +1267,6 @@ The user chose to use the API as it is (2026-12-11). Messaging goes only through
 - **Number to call from:** the chosen one, else the first Twilio or SIP-trunk number. The endpoint follows the number's provider.
 - **When a call happens:** after every bot or project-chat run, `announceRun` calls (`callForRun`) and messages (`messageForRun`), each on its own rules. Calls are at least 3 minutes apart. Neither ever touches the run.
 - **Test call:** a button places one right away. It accepts local JSON requests only, because it rings a phone and costs money.
+- **SIP trunks that dial their own way:** an optional dial prefix goes before country + number, with no "+" (Twilio ignores it). Tested with LIWA (Colombia): prefix `2528`, UDP only (its proxy has no TCP), G.711 (PCMU/PCMA), no media encryption, digest auth. The ElevenLabs number must be `57…` with no "+", because LIWA passes it through as the caller ID.
 
 **Not done:** the call can't act on the bot (no "answer it by voice"). The agent only tells the user what happened.
