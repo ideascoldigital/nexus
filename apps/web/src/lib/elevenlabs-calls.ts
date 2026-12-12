@@ -62,23 +62,94 @@ export function voiceSampleText(language: string): string {
   return "Hi, I'm your Nexus bot. I finished the task; let me tell you how it went.";
 }
 
-/** A voice in the account, as the settings list it. */
-export type ElevenVoice = { id: string; name: string; description: string };
+/** A voice as the settings list it: one of the account's, or one from ElevenLabs' public library. */
+export type ElevenVoice = {
+  id: string;
+  name: string;
+  description: string;
+  /** Library voices: who shares it (to add it to the account) and a sample in the language. */
+  ownerId?: string;
+  accent?: string;
+  previewUrl?: string;
+};
 
-/** ElevenLabs' voice list → what the picker shows: name, then gender, accent and age when known. */
-export function voiceChoices(raw: unknown): ElevenVoice[] {
-  const list = (raw as { voices?: unknown[] } | null)?.voices ?? [];
-  return list
-    .map((v) => v as { voice_id?: string; name?: string; category?: string; labels?: Record<string, string> })
-    .filter((v) => v.voice_id && v.name)
-    .map((v) => ({
-      id: v.voice_id!,
-      name: v.name!,
-      description: [v.labels?.gender, v.labels?.accent, v.labels?.age, v.category === "cloned" || v.category === "generated" ? "yours" : ""]
-        .filter(Boolean)
-        .join(" · "),
-    }))
+/** "pt-br" → "pt": the library and the labels use the bare language. */
+export const baseLanguage = (language: string) => language.toLowerCase().split("-")[0]!;
+
+type RawVoice = {
+  voice_id?: string;
+  name?: string;
+  category?: string;
+  labels?: Record<string, string>;
+  verified_languages?: { language?: string; accent?: string; locale?: string; preview_url?: string }[];
+};
+
+/**
+ * The account's voices → what the picker shows, those that speak the language
+ * first-class (verified for it, or labelled with it). When none is, all of
+ * them: the multilingual model speaks any language with any voice.
+ */
+export function voiceChoices(raw: unknown, language?: string): ElevenVoice[] {
+  const list = ((raw as { voices?: unknown[] } | null)?.voices ?? []) as RawVoice[];
+  const lang = language ? baseLanguage(language) : null;
+  const speaks = (v: RawVoice) =>
+    !lang ||
+    (v.verified_languages ?? []).some((l) => (l.language ?? "").toLowerCase() === lang) ||
+    (v.labels?.language ?? "").toLowerCase() === lang;
+  const all = list.filter((v) => v.voice_id && v.name);
+  const fitting = all.filter(speaks);
+  return (fitting.length ? fitting : all)
+    .map((v) => {
+      const verified = (v.verified_languages ?? []).find((l) => (l.language ?? "").toLowerCase() === lang);
+      return {
+        id: v.voice_id!,
+        name: v.name!,
+        accent: verified?.accent ?? v.labels?.accent,
+        description: [
+          v.labels?.gender,
+          verified?.accent ?? v.labels?.accent,
+          v.labels?.age,
+          v.category === "cloned" || v.category === "generated" || v.category === "professional" ? "yours" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** ElevenLabs' public library, in one language → picker entries with their accent and a sample in that language. */
+export function libraryChoices(raw: unknown, language: string): ElevenVoice[] {
+  const lang = baseLanguage(language);
+  const list = ((raw as { voices?: unknown[] } | null)?.voices ?? []) as (RawVoice & {
+    public_owner_id?: string;
+    accent?: string;
+    gender?: string;
+    age?: string;
+    preview_url?: string;
+    language?: string;
+  })[];
+  return list
+    .filter((v) => v.voice_id && v.name && v.public_owner_id)
+    .map((v) => {
+      const verified = (v.verified_languages ?? []).find((l) => (l.language ?? "").toLowerCase() === lang);
+      const accent = (verified?.accent ?? v.accent ?? "").toLowerCase() || undefined;
+      return {
+        id: v.voice_id!,
+        name: v.name!.trim(),
+        ownerId: v.public_owner_id!,
+        accent,
+        previewUrl: verified?.preview_url ?? v.preview_url,
+        description: ["library", v.gender, accent, v.age].filter(Boolean).join(" · "),
+      };
+    });
+}
+
+/** The accents a list of voices has, most common first — the picker's accent filter. */
+export function voiceAccents(voices: ElevenVoice[]): string[] {
+  const count = new Map<string, number>();
+  for (const v of voices) if (v.accent) count.set(v.accent, (count.get(v.accent) ?? 0) + 1);
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([a]) => a);
 }
 
 export type CallEvent = "finished" | "needs_input" | "failed";

@@ -188,7 +188,7 @@ export const CONNECTORS: ConnectorDef[] = [
         optional: true,
         optionsFrom: "elevenlabs-voices",
         placeholder: "ElevenLabs' default voice",
-        help: "The voices in your ElevenLabs account. ▶ plays it in the language above",
+        help: "Your voices and ElevenLabs' library in the language above — filter by accent, ▶ to hear one. A library voice is added to your account",
       },
       {
         key: "phoneNumberId",

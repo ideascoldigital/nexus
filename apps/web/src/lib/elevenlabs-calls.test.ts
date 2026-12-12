@@ -11,6 +11,9 @@ import {
   pickPhoneNumber,
   readAgents,
   shouldAnnounce,
+  baseLanguage,
+  libraryChoices,
+  voiceAccents,
   voiceChoices,
   voiceSampleText,
 } from "./elevenlabs-calls";
@@ -106,22 +109,38 @@ test("the agents map survives bad state", () => {
   assert.deepEqual(readAgents({ _agents: '{"b1":{"agentId":"agent_1","sig":"s"}}' }), { b1: { agentId: "agent_1", sig: "s" } });
 });
 
-test("the voice picker: name first, then what is known about it; mine marked", () => {
+test("the account's voices: those that speak the language, else all; mine marked", () => {
   const raw = {
     voices: [
-      { voice_id: "v2", name: "Sarah", category: "premade", labels: { gender: "female", accent: "american", age: "young" } },
-      { voice_id: "v1", name: "Ana", category: "cloned", labels: {} },
+      { voice_id: "v2", name: "Sarah", category: "premade", labels: { gender: "female", accent: "american", age: "young" }, verified_languages: [{ language: "en" }] },
+      { voice_id: "v1", name: "Ana", category: "cloned", labels: {}, verified_languages: [{ language: "es", accent: "colombian" }] },
       { name: "no id" },
     ],
   };
-  assert.deepEqual(voiceChoices(raw), [
-    { id: "v1", name: "Ana", description: "yours" },
-    { id: "v2", name: "Sarah", description: "female · american · young" },
-  ]);
+  assert.deepEqual(voiceChoices(raw, "es"), [{ id: "v1", name: "Ana", accent: "colombian", description: "colombian · yours" }]);
+  // No voice verified for Japanese: all of them (the multilingual model speaks it with any).
+  assert.deepEqual(voiceChoices(raw, "ja").map((v) => v.id), ["v1", "v2"]);
   assert.deepEqual(voiceChoices(null), []);
   assert.match(voiceSampleText("es"), /^Hola/);
   assert.match(voiceSampleText("pt-br"), /^Olá/);
   assert.match(voiceSampleText("ja"), /^Hi/);
+});
+
+test("the public library in the language: accent and sample in that language; accents most common first", () => {
+  const raw = {
+    voices: [
+      { voice_id: "s1", public_owner_id: "o1", name: " Camila ", gender: "female", accent: "latin american", preview_url: "https://x/en.mp3", verified_languages: [{ language: "es", accent: "Colombian", preview_url: "https://x/co.mp3" }] },
+      { voice_id: "s2", public_owner_id: "o2", name: "Andrés", gender: "male", age: "middle_aged", verified_languages: [{ language: "es", accent: "colombian" }], preview_url: "https://x/2.mp3" },
+      { voice_id: "s3", public_owner_id: "o3", name: "Lupita", accent: "mexican" },
+      { voice_id: "s4", name: "no owner" },
+    ],
+  };
+  const lib = libraryChoices(raw, "es");
+  assert.deepEqual(lib[0], { id: "s1", name: "Camila", ownerId: "o1", accent: "colombian", previewUrl: "https://x/co.mp3", description: "library · female · colombian" });
+  assert.equal(lib[1]!.previewUrl, "https://x/2.mp3");
+  assert.equal(lib.length, 3);
+  assert.deepEqual(voiceAccents(lib), ["colombian", "mexican"]);
+  assert.equal(baseLanguage("pt-br"), "pt");
 });
 
 test("the language is one of the choices", () => {

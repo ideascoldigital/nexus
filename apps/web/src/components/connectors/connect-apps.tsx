@@ -5,7 +5,7 @@
 // to connect it: the steps to get a token, the fields, which bots may use it.
 // Gmail and Google Calendar have their own setup (specs 34, 36) and show it here.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Play, Search, Send, Trash2 } from "lucide-react";
 import {
@@ -47,10 +47,12 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { GoogleAccounts } from "@/components/vault/google-accounts";
 import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { voiceAccents } from "@/lib/elevenlabs-calls";
 import { APP_CONNECTORS, CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
 import {
   disconnectConnector,
+  addElevenVoice,
   elevenVoiceSample,
   listConnectors,
   listElevenVoices,
@@ -493,8 +495,10 @@ export function McpSetup({
 }
 
 /**
- * Calls (ElevenLabs): the voices of the account, read with the key just typed
- * (or the saved one), and ▶ to hear the chosen one say a line in the language.
+ * Calls (ElevenLabs): the voices for the chosen language — the account's own,
+ * then ElevenLabs' public library in that language — with an accent filter
+ * (Colombian, Mexican…) and ▶ to hear one. Picking a library voice adds it to
+ * the user's ElevenLabs voices, so the agents can speak with it.
  */
 function VoiceSelect({
   value,
@@ -512,24 +516,51 @@ function VoiceSelect({
   placeholder?: string;
 }) {
   const { toast } = useToast();
-  const usable = apiKey.trim().length > 10 || hasSavedKey;
+  const qc = useQueryClient();
+  const key = apiKey.trim();
+  const usable = key.length > 10 || hasSavedKey;
   const voices = useQuery({
-    queryKey: ["elevenlabs-voices", apiKey.trim() || "saved"],
-    queryFn: () => listElevenVoices(apiKey.trim() || undefined),
+    queryKey: ["elevenlabs-voices", key || "saved", language],
+    queryFn: () => listElevenVoices(language, key || undefined),
     enabled: usable,
     staleTime: 5 * 60_000,
     retry: false,
   });
+  const all = useMemo(() => [...(voices.data?.mine ?? []), ...(voices.data?.library ?? [])], [voices.data]);
+  const accents = useMemo(() => voiceAccents(all), [all]);
+  const [accent, setAccent] = useState("");
+  const shown = accent ? all.filter((v) => v.accent === accent) : all;
   const [playing, setPlaying] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const picked = all.find((v) => v.id === value);
+
+  const pick = async (id: string) => {
+    const v = all.find((x) => x.id === id);
+    if (!v?.ownerId) return onChange(id);
+    // A library voice: it has to be in the account before an agent can use it.
+    setAdding(true);
+    try {
+      const added = await addElevenVoice({ ownerId: v.ownerId, voiceId: v.id, name: v.name }, key || undefined);
+      onChange(added);
+      await qc.invalidateQueries({ queryKey: ["elevenlabs-voices"] });
+      toast({ title: `${v.name} added to your ElevenLabs voices` });
+    } catch (err) {
+      toast({ title: "Couldn't add that voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+    } finally {
+      setAdding(false);
+    }
+  };
   const play = async () => {
     if (!value) return;
     setPlaying(true);
+    let url: string | null = null;
     try {
-      const blob = await elevenVoiceSample(value, language, apiKey.trim() || undefined);
-      const url = URL.createObjectURL(blob);
+      // Library voices bring their own sample; the account's speak a line in the language.
+      const blob = picked?.previewUrl ? null : await elevenVoiceSample(value, language, key || undefined);
+      url = blob ? URL.createObjectURL(blob) : picked!.previewUrl!;
       const audio = new Audio(url);
       audio.onended = () => {
-        URL.revokeObjectURL(url);
+        if (blob) URL.revokeObjectURL(url!);
         setPlaying(false);
       };
       await audio.play();
@@ -538,22 +569,42 @@ function VoiceSelect({
       toast({ title: "Couldn't play the voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
     }
   };
+  const empty = !usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—");
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
+      {accents.length > 1 && (
+        <SimpleSelect
+          size="sm"
+          className="w-auto min-w-48"
+          aria-label="Accent"
+          value={accent}
+          onChange={setAccent}
+          emptyLabel={`Every accent (${all.length})`}
+          options={accents.map((a) => ({ value: a, label: `${a[0]!.toUpperCase()}${a.slice(1)} (${all.filter((v) => v.accent === a).length})` }))}
+        />
+      )}
       <div className="flex gap-2">
         <SimpleSelect
           value={value}
-          onChange={onChange}
-          disabled={!usable || voices.isLoading}
-          emptyLabel={!usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—")}
+          onChange={(v) => void pick(v)}
+          disabled={!usable || voices.isLoading || adding}
+          emptyLabel={adding ? "Adding the voice…" : empty}
           options={[
-            // A saved voice that the list doesn't have (yet): still shown.
-            ...(value && !voices.data?.some((v) => v.id === value) ? [{ value, label: value }] : []),
-            ...(voices.data ?? []).map((v) => ({ value: v.id, label: v.name, description: v.description || undefined })),
+            // A saved voice that the list doesn't have (another language): still shown.
+            ...(value && !all.some((v) => v.id === value) ? [{ value, label: value }] : []),
+            ...shown.map((v) => ({ value: v.id, label: v.name, description: v.description || undefined })),
           ]}
         />
-        <Button type="button" size="sm" variant="secondary" className="h-9 w-9 shrink-0" disabled={!value || playing} onClick={() => void play()} title="Hear this voice">
-          {playing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="h-9 w-9 shrink-0"
+          disabled={!value || playing || adding}
+          onClick={() => void play()}
+          title="Hear this voice"
+        >
+          {playing || adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
         </Button>
       </div>
       {voices.error && <span className="block text-[12px] text-destructive">{voices.error instanceof Error ? voices.error.message : "Couldn't read the voices"}</span>}

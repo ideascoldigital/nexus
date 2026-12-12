@@ -30,8 +30,19 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     seen.push({ method: init?.method ?? "GET", url, key: h.get("xi-api-key"), body });
     if (url.endsWith("/v1/convai/phone-numbers")) return json(200, phones);
     if (url.endsWith("/v1/voices")) {
-      return h.get("xi-api-key") === "sk_bad" ? json(401, { detail: { message: "Invalid API key" } }) : json(200, { voices: [{ voice_id: "v1", name: "Ana", labels: { gender: "female" } }] });
+      return h.get("xi-api-key") === "sk_bad"
+        ? json(401, { detail: { message: "Invalid API key" } })
+        : json(200, { voices: [{ voice_id: "v1", name: "Ana", labels: { gender: "female" }, verified_languages: [{ language: "es" }] }] });
     }
+    if (url.includes("/v1/shared-voices?")) {
+      return json(200, {
+        voices: [
+          { voice_id: "v1", public_owner_id: "o0", name: "Ana" },
+          { voice_id: "s1", public_owner_id: "o1", name: "Camila", verified_languages: [{ language: "es", accent: "colombian", preview_url: "https://x/co.mp3" }] },
+        ],
+      });
+    }
+    if (url.includes("/v1/voices/add/")) return json(200, { voice_id: "added_1" });
     if (url.includes("/v1/text-to-speech/")) return new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: 200, headers: { "content-type": "audio/mpeg" } });
     if (url.endsWith("/v1/convai/agents/create")) return json(200, { agent_id: `agent_${++agentCount}` });
     if (url.includes("/v1/convai/agents/")) return json(200, {});
@@ -183,9 +194,20 @@ test("WhatsApp messages the user on a long task, in the approved template that f
 });
 
 test("the voice picker reads the account's voices with the key just typed, and plays a line in the language", async () => {
-  const listed = await voicesRoute(req("/v", "POST", { apiKey: "sk_new" }), params("elevenlabs-calls"));
-  assert.deepEqual(await listed.json(), { voices: [{ id: "v1", name: "Ana", description: "female" }] });
+  const listed = await voicesRoute(req("/v", "POST", { apiKey: "sk_new", language: "es" }), params("elevenlabs-calls"));
+  const body = await listed.json();
+  assert.deepEqual(body.mine, [{ id: "v1", name: "Ana", description: "female" }]);
+  // The library in Spanish, without the voices already in the account.
+  assert.deepEqual(body.library.map((v: { id: string; accent?: string }) => [v.id, v.accent]), [["s1", "colombian"]]);
+  assert.match(seen.find((s) => s.url.includes("/shared-voices?"))!.url, /language=es&page_size=100/);
   assert.equal(seen.at(-1)!.key, "sk_new");
+  // Picking it adds it to the account.
+  const added = await voicesRoute(req("/v", "POST", { apiKey: "sk_new", add: { ownerId: "o1", voiceId: "s1", name: "Camila" } }), params("elevenlabs-calls"));
+  assert.deepEqual(await added.json(), { voiceId: "added_1" });
+  const add = seen.find((s) => s.url.includes("/voices/add/"))!;
+  assert.match(add.url, /\/v1\/voices\/add\/o1\/s1$/);
+  assert.deepEqual(add.body, { new_name: "Camila" });
+  assert.equal((await voicesRoute(req("/v", "POST", { language: "klingon" }), params("elevenlabs-calls"))).status, 400);
   const bad = await voicesRoute(req("/v", "POST", { apiKey: "sk_bad" }), params("elevenlabs-calls"));
   assert.equal(bad.status, 502);
   assert.match((await bad.json()).error, /Invalid API key/);

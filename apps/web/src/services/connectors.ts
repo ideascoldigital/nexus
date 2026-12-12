@@ -30,11 +30,21 @@ export const disconnectConnector = (id: string) => call<{ ok: true }>(`/api/conn
 export const testConnector = (id: string) =>
   call<{ ok: true; conversationId?: string | null; template?: string; text?: string }>(`/api/connectors/${id}/test`, { method: "POST", body: "{}" });
 
-export type ElevenVoice = { id: string; name: string; description: string };
+export type ElevenVoice = { id: string; name: string; description: string; ownerId?: string; accent?: string; previewUrl?: string };
 
-/** Calls: the voices in the ElevenLabs account (the key just typed, else the saved one). */
-export const listElevenVoices = (apiKey?: string) =>
-  call<{ voices: ElevenVoice[] }>(`/api/connectors/elevenlabs-calls/voices`, { method: "POST", body: JSON.stringify({ apiKey: apiKey || undefined }) }).then((r) => r.voices);
+/** Calls: the account's voices and the public library's, in a language (the key just typed, else the saved one). */
+export const listElevenVoices = (language: string, apiKey?: string) =>
+  call<{ mine: ElevenVoice[]; library: ElevenVoice[] }>(`/api/connectors/elevenlabs-calls/voices`, {
+    method: "POST",
+    body: JSON.stringify({ language, apiKey: apiKey || undefined }),
+  });
+
+/** Calls: add a library voice to the ElevenLabs account; its id there. */
+export const addElevenVoice = (v: { ownerId: string; voiceId: string; name: string }, apiKey?: string) =>
+  call<{ voiceId: string }>(`/api/connectors/elevenlabs-calls/voices`, {
+    method: "POST",
+    body: JSON.stringify({ add: v, apiKey: apiKey || undefined }),
+  }).then((r) => r.voiceId);
 
 /** Calls: a voice saying a line in the language, as audio to play. */
 export async function elevenVoiceSample(voiceId: string, language: string, apiKey?: string): Promise<Blob> {

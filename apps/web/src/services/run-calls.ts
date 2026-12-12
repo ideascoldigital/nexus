@@ -12,6 +12,8 @@ import { notificationSummary } from "@/lib/bot-notifications";
 import {
   AGENT_TTS_MODEL,
   agentSignature,
+  baseLanguage,
+  libraryChoices,
   agentSpec,
   callRequest,
   CALLS_CONNECTOR_ID,
@@ -214,11 +216,41 @@ async function keyFor(typed?: string): Promise<string | null> {
   return (await connectorConfig(CALLS_CONNECTOR_ID))?.values.apiKey ?? null;
 }
 
-/** The voices of the ElevenLabs account, for the settings' picker. */
-export async function listVoices(typedKey?: string, base?: string): Promise<ElevenVoice[]> {
+/**
+ * The voices for the settings' picker, in the chosen language: the account's
+ * own that speak it, and ElevenLabs' public library in that language (with
+ * their accents — Colombian, Mexican… — and a sample each), most used first.
+ */
+export async function listVoices(
+  typedKey: string | undefined,
+  language: string,
+  base?: string,
+): Promise<{ mine: ElevenVoice[]; library: ElevenVoice[] }> {
   const key = await keyFor(typedKey);
   if (!key) throw new ElevenLabsError("Paste your ElevenLabs API key first.");
-  return voiceChoices(await eleven<unknown>(key, "/v1/voices", {}, base));
+  const lang = baseLanguage(language);
+  const [mine, shared] = await Promise.all([
+    eleven<unknown>(key, "/v1/voices", {}, base),
+    eleven<unknown>(key, `/v1/shared-voices?language=${encodeURIComponent(lang)}&page_size=100&sort=usage_character_count_1y`, {}, base).catch(
+      () => ({ voices: [] }),
+    ),
+  ]);
+  const own = voiceChoices(mine, language);
+  const ownIds = new Set(own.map((v) => v.id));
+  return { mine: own, library: libraryChoices(shared, language).filter((v) => !ownIds.has(v.id)) };
+}
+
+/** A library voice the user picked: added to their ElevenLabs voices, so agents can speak with it. */
+export async function addLibraryVoice(ownerId: string, voiceId: string, name: string, typedKey?: string, base?: string): Promise<string> {
+  const key = await keyFor(typedKey);
+  if (!key) throw new ElevenLabsError("Paste your ElevenLabs API key first.");
+  const added = await eleven<{ voice_id: string }>(
+    key,
+    `/v1/voices/add/${encodeURIComponent(ownerId)}/${encodeURIComponent(voiceId)}`,
+    { method: "POST", body: { new_name: name.slice(0, 100) } },
+    base,
+  );
+  return added.voice_id;
 }
 
 /** A few seconds of a voice saying a line in the language, as mp3, to hear it before choosing. */
