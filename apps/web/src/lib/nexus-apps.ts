@@ -13,7 +13,7 @@
 
 import type { GoogleApp } from "@/lib/gmail";
 import type { BotMcpServers } from "@/lib/bot-mcp";
-import { CONNECTORS, googleAppOf } from "@/lib/connectors";
+import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
 
 /** What a local MCP server keeps of the environment, besides its own variables. */
 export const HOST_MCP_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"] as const;
@@ -44,7 +44,9 @@ export function hostMcpServer(server: Record<string, unknown>, node: string = pr
   return {
     type: "stdio",
     command: node,
-    args: ["-e", CLEAN_ENV_LAUNCHER, JSON.stringify(Object.keys(env)), server.command, ...args],
+    // A server that is a node script (WhatsApp) runs on Nexus's own node, not
+    // whichever one the PATH finds.
+    args: ["-e", CLEAN_ENV_LAUNCHER, JSON.stringify(Object.keys(env)), server.command === "node" ? node : server.command, ...args],
     env,
   };
 }
@@ -68,7 +70,7 @@ export function splitCatalog(mcpIds: string[], google: Record<GoogleApp, string[
     return app ? google[app].length > 0 : mcpIds.includes(id);
   };
   return {
-    connected: CONNECTORS.filter((c) => has(c.id)).map((c) => ({ id: c.id, name: c.name })),
-    connectable: CONNECTORS.filter((c) => !has(c.id)).map((c) => ({ id: c.id, name: c.name, tagline: c.tagline })),
+    connected: APP_CONNECTORS.filter((c) => has(c.id)).map((c) => ({ id: c.id, name: c.name })),
+    connectable: APP_CONNECTORS.filter((c) => !has(c.id)).map((c) => ({ id: c.id, name: c.name, tagline: c.tagline })),
   };
 }

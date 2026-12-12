@@ -33,7 +33,7 @@ export type ConnectorStatus = {
   updatedAt: string | null;
 };
 
-const storedValues = (config: unknown): Record<string, string> => {
+export const storedValues = (config: unknown): Record<string, string> => {
   const out: Record<string, string> = {};
   if (config && typeof config === "object" && !Array.isArray(config)) {
     for (const [k, v] of Object.entries(config)) if (typeof v === "string") out[k] = v;
@@ -71,7 +71,7 @@ export class ConnectorError extends Error {
 /** Connect an app, or change what it was connected with. */
 export async function saveConnector(id: string, input: Record<string, unknown>, botIds?: string[] | null): Promise<void> {
   const def = connectorById(id);
-  if (!def || def.kind !== "mcp") throw new ConnectorError("Unknown connector", 404);
+  if (!def || def.kind === "native") throw new ConnectorError("Unknown connector", 404);
   const row = await prisma.connector.findUnique({ where: { id } });
   const checked = validateConnectorValues(def, input, row ? storedValues(row.config) : {});
   if (!checked.ok) throw new ConnectorError(checked.error);

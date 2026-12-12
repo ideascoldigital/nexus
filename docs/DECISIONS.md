@@ -1219,3 +1219,42 @@ Two layout details fell out of resizing: the inbox header wraps its buttons inst
 - **Viewer:** a click opens a dialog. Markdown is rendered, text files (txt, csv, json, html as text…) are shown as text, and images are shown as images. Other files say they can't be shown.
 - **Open / Save to Downloads:** `POST /api/bots/:id/files/:run/:name` copies the file into `~/Downloads` (never overwriting: `AUDIT (1).md`). Then it opens the file with the system's app (`open`) or shows it in its folder (`save`). The route takes local JSON requests only (`localRequestRejection`).
 - **What may open:** "Open" is limited to documents, images and media (pdf, Office, md, csv, mp4…). A bot names its files, so anything that could run (`.command`, `.sh`, `.app`, `.exe`, `.html`…) is only saved.
+
+## D-122 — WhatsApp through Simplifybot: a catalog app on its public API, as it is (2026-12-11)
+
+**Context:** the user wants bots to work with WhatsApp through their own product, simplifybot.co. Its public API (`https://api.simplifybot.co/api/v1`, header `x-api-key: sbk_…`) sends only approved templates (`POST /public/messages/template`). It reads contacts, their messages, unanswered conversations and templates. Free text and media go only through the dashboard's JWT routes. Nothing pushes incoming messages out per message, and Nexus has no public URL to receive them anyway.
+
+**Decision:**
+- **Catalog app:** WhatsApp is a regular catalog app (`whatsapp`, kind `mcp`).
+- **MCP server:** a dependency-free node server that Nexus renders (`lib/whatsapp-mcp.ts`). It runs as `node -e <script>`, the same way for the chat (on Nexus's own node) and in a bot's computer, with the key in its environment.
+- **Tools:**
+  - status
+  - templates
+  - contacts
+  - one contact
+  - a contact's messages
+  - unanswered conversations
+  - send an approved template, to one of phone, contact or conversation, with parameters and an optional header file from a public https link
+- **Scope:** the user chose to use the API as it is and not change Simplifybot (2026-12-11). Free-text replies inside the 24-hour window and incoming messages need a `POST /public/messages` and a per-message event on Simplifybot's side first.
+- **Bug fixed along the way:** `connectorServers` re-checked the saved values with only the secrets kept, so any plain field was dropped. A Slack app's Team ID, for example, made the Slack server never load. It now re-checks what was saved as input.
+
+## D-123 — A voice call when a bot finishes: ElevenLabs Agents, by phone or WhatsApp (2026-12-11)
+
+**Context:** the user wants a call when a task ends. The ElevenLabs Agents API can place one with a voice agent:
+- by phone, through a Twilio number imported into ElevenLabs (`POST /v1/convai/twilio/outbound-call`);
+- by WhatsApp, from a WhatsApp Business number imported into ElevenLabs (`POST /v1/convai/whatsapp/outbound-call`). Meta asks the user once for call permission, with an approved template.
+
+**Decision:**
+- **Settings:** "Calls (ElevenLabs)" is a catalog entry of a new kind, `alert`. It is stored, sealed and shown like an app, with the same form. It is never offered to a bot or chat as an app (`APP_CONNECTORS`), and no bot receives its key.
+- **Fields:**
+  - API key and agent ID
+  - Phone or WhatsApp, and the ids each channel needs (checked on save)
+  - which events call: finished, needs help, failed
+  - a minimum task length (2 minutes by default)
+- **Which bots:** the existing "which bots" list picks whose tasks call.
+- **When a call happens:** after every bot or project-chat run ends, `callForRun` checks `shouldCall`. A quick reply is read in the chat, so it doesn't call. Calls are at least 3 minutes apart.
+- **What the agent receives:** dynamic variables `nexus_bot`, `nexus_project`, `nexus_event`, `nexus_event_es` and `nexus_summary` (the run's reply or error as one line, up to 600 characters). The agent's first message is written in ElevenLabs with those variables. Nexus doesn't override the prompt or first message, so the agent's security settings need no changes.
+- **Failures:** a failed call is logged and never touches the run.
+- **Test call:** a "Test call" button places one right away. It accepts local JSON requests only, because it rings a phone and costs money.
+
+**Not done:** the call can't act on the bot (no "answer it by voice"). The agent only tells the user what happened.

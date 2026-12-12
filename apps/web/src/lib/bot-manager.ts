@@ -51,7 +51,8 @@ import { deliverAttachments } from "@/lib/bot-uploads";
 import { botSkillFiles } from "@/services/bot-skill-store";
 import { withSkillCommand } from "@/lib/bot-skills";
 import { connectorServersFor } from "@/services/connector-store";
-import { CONNECTORS, googleAppOf } from "@/lib/connectors";
+import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
+import { callForRun } from "@/services/run-calls";
 import { probeColumns } from "@/lib/docker-endpoints";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
@@ -719,7 +720,7 @@ async function drain(sessionId: string): Promise<void> {
       sheets: sheets.map((a) => a.email),
       // Catalog apps it lacks, which it can ask for with a connect card. The
       // Google apps go through Nexus, so only when this computer reaches it.
-      connectable: CONNECTORS.filter((c) =>
+      connectable: APP_CONNECTORS.filter((c) =>
         c.kind === "mcp"
           ? !mcpServers?.[c.id]
           : nexusReachable && !{ gmail, calendar, drive, sheets }[googleAppOf(c.id) ?? "gmail"].length,
@@ -980,6 +981,8 @@ async function drain(sessionId: string): Promise<void> {
     }
     // Anything it signed into (or out of) during the task reaches the team.
     await shareSignIns(session.botId, session.containerName, session.dockerHost);
+    // A long task that ended: the user may want a call about it (ElevenLabs).
+    void callForRun(run.id);
 
     // It asked the user and sleeps until they answer: if what it asked for
     // happens outside the chat (a sign-in approved on their phone), its

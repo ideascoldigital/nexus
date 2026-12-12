@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Search, Trash2 } from "lucide-react";
 import {
   siAirtable,
   siAnthropic,
@@ -35,6 +35,8 @@ import {
   siStripe,
   siSupabase,
   siTelegram,
+  siWhatsapp,
+  siElevenlabs,
 } from "simple-icons";
 
 import { Button } from "@/components/ui/button";
@@ -46,7 +48,7 @@ import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
-import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, type ConnectorStatus } from "@/services/connectors";
+import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, testConnectorCall, type ConnectorStatus } from "@/services/connectors";
 import { openExternal } from "@/services/updates";
 
 const ICONS: Record<string, { path: string; hex: string }> = {
@@ -54,6 +56,8 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   "google-calendar": siGooglecalendar,
   "google-drive": siGoogledrive,
   "google-sheets": siGooglesheets,
+  whatsapp: siWhatsapp,
+  "elevenlabs-calls": siElevenlabs,
   slack: { path: BRAND_PATHS.slack, hex: "4A154B" },
   telegram: siTelegram,
   gitlab: siGitlab,
@@ -299,6 +303,11 @@ export function McpSetup({
     onSuccess: refresh,
     onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
+  const test = useMutation({
+    mutationFn: () => testConnectorCall(def.id),
+    onSuccess: () => toast({ title: "Calling you now", description: "ElevenLabs accepted the call." }),
+    onError: (err) => toast({ title: "The call didn't go out", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+  });
   const remove = useMutation({
     mutationFn: () => disconnectConnector(def.id),
     onSuccess: () => {
@@ -372,6 +381,7 @@ export function McpSetup({
 
       <BotAccess
         value={botIds}
+        label={def.kind === "alert" ? "Bots whose tasks call you" : undefined}
         onChange={(v) => {
           setBotIds(v);
           if (connected) access.mutate(v);
@@ -385,7 +395,17 @@ export function McpSetup({
             Disconnect
           </Button>
         ) : (
-          <span className="text-[11.5px] text-muted-foreground">Stored encrypted on this Mac. It goes into the computers of the bots you allow, while they work — prefer read-only tokens.</span>
+          <span className="text-[11.5px] text-muted-foreground">
+            {def.kind === "alert"
+              ? "Stored encrypted on this Mac. Only Nexus uses it, to place the calls; bots never see it."
+              : "Stored encrypted on this Mac. It goes into the computers of the bots you allow, while they work — prefer read-only tokens."}
+          </span>
+        )}
+        {def.kind === "alert" && connected && (
+          <Button size="sm" variant="secondary" className="ml-auto" disabled={test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PhoneCall className="h-3.5 w-3.5" />}
+            Test call
+          </Button>
         )}
         <Button size="sm" disabled={missing || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
