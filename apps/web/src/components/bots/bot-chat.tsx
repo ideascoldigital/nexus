@@ -341,7 +341,7 @@ export function BotChat({
   const slash = slashQuery(prompt);
   const slashMenu =
     slash !== null && slashDismissed !== prompt
-      ? slashOptions(slash, (skills.data ?? []).filter((s) => s.loaded), skillsHere)
+      ? slashOptions(slash, (skills.data ?? []).filter((s) => s.loaded), skillsHere, nexus)
       : [];
   const slashActive = slashSel.q === slash ? slashSel.i : 0;
   const setSlashActive = (next: number | ((i: number) => number)) =>
@@ -353,6 +353,11 @@ export function BotChat({
       setPickedSkill(null);
       files.clear();
       clearChat.mutate();
+    } else if (o.kind === "compact") {
+      // Claude Code's own /compact, on this chat's session (D-124).
+      setPrompt("");
+      setPickedSkill(null);
+      send.mutate("/compact");
     } else if (o.kind === "skills") {
       setPrompt("");
       setSkillsOpen(true);

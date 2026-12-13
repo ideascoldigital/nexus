@@ -237,3 +237,28 @@ test("a chat that outgrew Claude's context is told apart, and starts over from i
   assert.ok(text.length < 4_000);
   assert.ok(text.endsWith("¿y ahora?"));
 });
+
+test("/compact alone is the command; how full the chat is comes from its own last message", async () => {
+  const { isCompactCommand, contextUse, shouldCompact } = await import("./nexus-assistant");
+  assert.equal(isCompactCommand(" /compact "), true);
+  assert.equal(isCompactCommand("/COMPACT"), true);
+  assert.equal(isCompactCommand("/compact the logs"), false);
+  assert.equal(isCompactCommand("compact"), false);
+
+  const usage = (input: number, parent: string | null = null) =>
+    JSON.stringify({
+      type: "assistant",
+      parent_tool_use_id: parent,
+      message: { usage: { input_tokens: input, cache_read_input_tokens: 100_000, cache_creation_input_tokens: 5_000, output_tokens: 1_000 } },
+    });
+  const result = (window?: number) =>
+    JSON.stringify({ type: "result", result: "ok", modelUsage: window ? { "claude-x": { contextWindow: window } } : {} });
+  // The chat's last message counts; a subagent's does not.
+  const out = [usage(10), usage(60_000), usage(900_000, "toolu_1"), result(200_000)].join("\n");
+  assert.deepEqual(contextUse(out), { used: 166_000, window: 200_000 });
+  assert.equal(shouldCompact(contextUse(out)), true);
+  assert.deepEqual(contextUse([usage(10), result()].join("\n")), { used: 106_010, window: 200_000 });
+  assert.equal(shouldCompact({ used: 166_000, window: 1_000_000 }), false);
+  assert.equal(contextUse("not json\n" + result(200_000)), null);
+  assert.equal(shouldCompact(null), false);
+});

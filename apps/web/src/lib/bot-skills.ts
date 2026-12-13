@@ -8,7 +8,7 @@ export type SlashOption = {
   /** What goes after the slash. */
   command: string;
   description: string;
-  kind: "skills" | "clear" | "skill";
+  kind: "skills" | "clear" | "compact" | "skill";
 };
 
 /** A slash command being typed: "/" then a word, alone, at the very start. */
@@ -20,15 +20,20 @@ export function slashQuery(input: string): string | null {
 /**
  * The menu for what is typed so far: /skills, /clear, then the bot's skills,
  * best match first. `withSkills: false` (a chat with no skills) leaves only /clear.
+ * `withCompact`: the Nexus chat, which can compact its Claude Code session.
  */
 export function slashOptions(
   query: string,
   skills: { name: string; description?: string | null }[],
   withSkills = true,
+  withCompact = false,
 ): SlashOption[] {
   const all: SlashOption[] = [
     ...(withSkills ? [{ command: "skills", description: "Load or install skills", kind: "skills" as const }] : []),
     { command: "clear", description: "Clear the conversation and start a new session", kind: "clear" },
+    ...(withCompact
+      ? [{ command: "compact", description: "Summarize the conversation so far, to free up its memory", kind: "compact" as const }]
+      : []),
     ...(withSkills ? skills : []).map((s) => ({
       command: s.name,
       description: s.description?.trim() || "Use this skill for the message",

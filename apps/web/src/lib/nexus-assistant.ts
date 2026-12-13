@@ -230,11 +230,25 @@ async function drain(botId: string): Promise<void> {
           effort: run.bot.effort,
           ...o,
         });
-      outcome = await ask({ prompt, resume: run.session.claudeSessionId });
+      if (isCompactCommand(run.prompt)) {
+        // "/compact" in the chat: Claude Code's own, on this chat's session.
+        outcome = run.session.claudeSessionId
+          ? await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true })
+          : { ok: true, result: "" };
+        if (outcome.ok) outcome.result = COMPACTED_NOTE;
+      } else {
+        outcome = await ask({ prompt, resume: run.session.claudeSessionId });
+      }
       // The chat outgrew what Claude can read at once: every message after
       // would fail the same way. Compact it and ask again; if even that does
       // not fit, a new conversation that starts from the latest messages.
-      if (!outcome.ok && !outcome.canceled && run.session.claudeSessionId && isPromptTooLong(outcome.error)) {
+      if (
+        !outcome.ok &&
+        !outcome.canceled &&
+        !isCompactCommand(run.prompt) &&
+        run.session.claudeSessionId &&
+        isPromptTooLong(outcome.error)
+      ) {
         const compacted = await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true });
         outcome =
           compacted.ok && compacted.sessionId
@@ -294,6 +308,27 @@ async function drain(botId: string): Promise<void> {
     announceRun(run.id);
     if (outcome.sessionId) {
       await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: outcome.sessionId } });
+      // Nearly full: compact now, before the next message no longer fits.
+      if (outcome.ok && shouldCompact(outcome.context)) {
+        const compacted = await runClaude({
+          runId: run.id,
+          botId,
+          prompt: "/compact",
+          compact: true,
+          teammates,
+          resume: outcome.sessionId,
+          token: grant.token,
+          project: run.bot.project,
+          claudeCredentialId: run.bot.claudeCredentialId,
+          model: run.bot.model,
+          effort: run.bot.effort,
+        }).catch((err: unknown): RunOutcome => ({ ok: false, error: String(err) }));
+        if (compacted.ok && compacted.sessionId) {
+          await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: compacted.sessionId } });
+        } else if (!compacted.ok) {
+          console.warn("[nexus] could not compact the chat:", compacted.error);
+        }
+      }
     }
     if (outcome.ok) await handOff({ botId, botName: run.bot.name, runId: run.id, incoming, answer, result: outcome.result ?? "" });
     // The chat just made its project: from now on it is that project's chat.
@@ -428,7 +463,58 @@ type RunOutcome = {
   sessionId?: string;
   costUsd?: number;
   canceled?: boolean;
+  /** How full the conversation is after this message, in tokens. */
+  context?: ContextUse | null;
 };
+
+export type ContextUse = { used: number; window: number };
+
+/** The chat says "/compact", alone. */
+export function isCompactCommand(prompt: string): boolean {
+  return /^\/compact\s*$/i.test(prompt.trim());
+}
+
+const COMPACTED_NOTE = "Conversation compacted: what came before is now a summary, so there is room to keep going.";
+
+/** Past this share of the model's context, the chat is compacted after the message. */
+const COMPACT_AT = 0.8;
+const DEFAULT_CONTEXT_WINDOW = 200_000;
+
+export function shouldCompact(use: ContextUse | null | undefined): boolean {
+  return Boolean(use && use.window > 0 && use.used / use.window >= COMPACT_AT);
+}
+
+/**
+ * How full the conversation is, from Claude Code's stream: the last message
+ * of the chat itself (not a subagent's) counts every token it read, and the
+ * result says how large the model's window is. Pure, for tests.
+ */
+export function contextUse(stdout: string): ContextUse | null {
+  let used: number | null = null;
+  let window = 0;
+  for (const line of stdout.split("\n")) {
+    if (!line.includes('"usage"') && !line.includes('"modelUsage"')) continue;
+    let j: {
+      type?: string;
+      parent_tool_use_id?: string | null;
+      message?: { usage?: Record<string, number> };
+      modelUsage?: Record<string, { contextWindow?: number }>;
+    };
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (j.type === "assistant" && !j.parent_tool_use_id && j.message?.usage) {
+      const u = j.message.usage;
+      used =
+        (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
+    } else if (j.type === "result" && j.modelUsage) {
+      for (const m of Object.values(j.modelUsage)) window = Math.max(window, m.contextWindow ?? 0);
+    }
+  }
+  return used === null ? null : { used, window: window || DEFAULT_CONTEXT_WINDOW };
+}
 
 /** The instructions the Nexus chat runs with. Pure, for tests. */
 export function renderNexusSystemPrompt(
@@ -786,7 +872,7 @@ async function runClaude(opts: {
       if (log) flushLog();
       // Nexus's own SIGTERM on a time limit is not the user's stop.
       if (stopping.delete(opts.runId) || (!timedOut && (signal === "SIGTERM" || signal === "SIGKILL"))) canceled = true;
-      const outcome = parseClaudeOutput(out, err, code, canceled);
+      const outcome = { ...parseClaudeOutput(out, err, code, canceled), context: contextUse(out) };
       resolve(timedOut && !outcome.ok && !outcome.canceled ? { ...outcome, error: timeoutMessage(timedOut) } : outcome);
     };
     finishers.set(opts.runId, () => finish(null, null));

@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Eraser, Loader2, Search, Sparkles, Wand2 } from "lucide-react";
+import { Download, Eraser, Loader2, Minimize2, Search, Sparkles, Wand2 } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -64,6 +64,8 @@ export function SlashMenu({
             <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
           ) : o.kind === "clear" ? (
             <Eraser className="h-4 w-4 shrink-0 text-muted-foreground" />
+          ) : o.kind === "compact" ? (
+            <Minimize2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           ) : (
             <Wand2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           )}
