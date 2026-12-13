@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="https://github.com/ideascoldigital/nexus/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ideascoldigital/nexus?display_name=tag&sort=semver" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" /></a>
 </p>
 
 ![The Nexus inbox: bots on the left grouped by the team they came from, the chat in the middle, the bot's routines and computer on the right](docs/images/bots-team-inbox.png)
@@ -241,4 +241,28 @@ conventions and the PR checklist.
 
 ## License
 
-[MIT](LICENSE) © Ideascol
+[AGPL-3.0](LICENSE) © Ideascol.
+
+Run it, read it, change it, pass it on. Installing Nexus on your own machine and
+using it for anything — personal, commercial, whatever you like — asks nothing
+of you. The obligation starts only if you run a **modified** Nexus as a network
+service for other people: then you have to offer those people its source
+(AGPL §13). That is the whole point of the choice — nobody takes Nexus, closes
+it and resells it as their own product or their own SaaS.
+
+Releases up to and including **v0.5.28** went out under the MIT license and stay
+MIT ([LICENSE-MIT](LICENSE-MIT)); v0.5.29 onwards is AGPL-3.0. Contributions
+come in under the [CLA](CLA.md): you keep the copyright on what you write, and
+Ideascol gets the right to ship it under other terms too.
+
+### No warranty — you are the operator
+
+Nexus is provided **as is, without warranty of any kind**, and Ideascol accepts
+no liability for what it does on your machine (AGPL §§15–16). That is not
+boilerplate here. Nexus runs bots that act on your behalf: they open your
+accounts with your sign-ins, send messages as you, run commands, and spend money
+on the APIs you connect. **You are the one operating them**, which means you are
+responsible for what they send, what they spend, what they delete, and for
+staying inside the law and the terms of the services you point them at. Try
+things on an account you can afford to break before you point one at a real
+inbox or a real phone number.

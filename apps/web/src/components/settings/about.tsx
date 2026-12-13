@@ -10,7 +10,7 @@
 // describes that host and not the laptop looking at it.
 
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Check, ExternalLink, GitBranch, Loader2, RefreshCw, Scale } from "lucide-react";
+import { AppWindow, Check, ExternalLink, GitBranch, Loader2, RefreshCw, Scale, ShieldAlert } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 
@@ -81,7 +81,13 @@ export function AboutSection() {
           {data.image ? `Serving from ${data.image}` : "This machine serves the pages you are reading"}
         </Line>
         <Line label="License" value={data.license} href={`${REPO_URL}/blob/main/LICENSE`} hrefLabel="Read it">
-          Source available, and yours to run
+          Yours to run and change; serving a modified Nexus to others means offering them its source
+        </Line>
+        {/* The AGPL asks a network operator to put the source within reach of
+            the people using it. The repository line above is that link, and
+            this is the sentence that goes with it. */}
+        <Line label="Warranty" value="None" href={`${REPO_URL}#no-warranty--you-are-the-operator`} hrefLabel="What that means">
+          The bots act with your sign-ins and your money — you are the one operating them
         </Line>
         <Line label="Repository" value={REPO} href={REPO_URL} hrefLabel="Open">
           Issues, releases and the code itself
@@ -149,6 +155,8 @@ function Line({ label, value, href, hrefLabel, children }: LineProps) {
       <GitBranch className="h-3.5 w-3.5" />
     ) : label === "Running as" ? (
       <AppWindow className="h-3.5 w-3.5" />
+    ) : label === "Warranty" ? (
+      <ShieldAlert className="h-3.5 w-3.5" />
     ) : null;
 
   return (

@@ -2,7 +2,7 @@
   "name": "nexux",
   "version": "0.5.28",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ideascoldigital/nexus.git"

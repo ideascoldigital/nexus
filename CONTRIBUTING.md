@@ -52,6 +52,13 @@ pnpm dev:native   # Tauri desktop shell in dev mode
   `docs/DECISIONS.md`; changing a module's shape → touch its
   `ARCHITECTURE.md`.
 
+## Licence and the CLA
+
+Nexus is AGPL-3.0. Your first pull request needs one line agreeing to the
+[CLA](CLA.md): you keep the copyright on what you write, and Ideascol gets the
+right to ship it under other terms too, which is what pays for the project. One
+agreement covers everything you send afterwards.
+
 ## Pull requests
 
 - One concern per PR; keep them reviewable.
