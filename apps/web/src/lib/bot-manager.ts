@@ -25,11 +25,13 @@ import {
   botCalendarMcpServer,
   botDriveMcpServer,
   botSheetsMcpServer,
+  botCallsMcpServer,
   botGmailMcpServer,
   botVaultMcpServer,
   writeBotCalendarScript,
   writeBotDriveScript,
   writeBotSheetsScript,
+  writeBotCallsScript,
   writeBotGmailScript,
   writeBotVaultScripts,
   writeBotMcpConfig,
@@ -51,7 +53,9 @@ import { deliverAttachments } from "@/lib/bot-uploads";
 import { botSkillFiles } from "@/services/bot-skill-store";
 import { withSkillCommand } from "@/lib/bot-skills";
 import { connectorServersFor } from "@/services/connector-store";
-import { CONNECTORS, googleAppOf } from "@/lib/connectors";
+import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
+import { announceRun } from "@/services/run-announce";
+import { botCallSettings } from "@/services/run-calls";
 import { probeColumns } from "@/lib/docker-endpoints";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
@@ -694,6 +698,8 @@ async function drain(sessionId: string): Promise<void> {
           })
         : Promise.resolve([]);
     const [gmail, calendar, drive, sheets] = await Promise.all([googleFor("gmail"), googleFor("calendar"), googleFor("drive"), googleFor("sheets")]);
+    // Phone calls (D-123): the call tool, when calls are set up and this bot may call.
+    const canCall = nexusReachable && (await botCallSettings(session.botId).then((c) => c.allowed).catch(() => false));
     const systemPrompt = renderBotSystemPrompt({
       name: session.bot.name,
       role: session.bot.role,
@@ -719,7 +725,7 @@ async function drain(sessionId: string): Promise<void> {
       sheets: sheets.map((a) => a.email),
       // Catalog apps it lacks, which it can ask for with a connect card. The
       // Google apps go through Nexus, so only when this computer reaches it.
-      connectable: CONNECTORS.filter((c) =>
+      connectable: APP_CONNECTORS.filter((c) =>
         c.kind === "mcp"
           ? !mcpServers?.[c.id]
           : nexusReachable && !{ gmail, calendar, drive, sheets }[googleAppOf(c.id) ?? "gmail"].length,
@@ -812,7 +818,7 @@ async function drain(sessionId: string): Promise<void> {
     let seenUrl: string | null = null;
     const log = createRunLog(run.id);
     // Valid only while this prompt runs.
-    const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length ? grantVault({
+    const vaultToken = fillable.length || gmail.length || calendar.length || drive.length || sheets.length || canCall ? grantVault({
           botId: session.botId,
           runId: run.id,
           container: session.containerName,
@@ -849,6 +855,10 @@ async function drain(sessionId: string): Promise<void> {
         if (vaultToken && sheets.length) {
           await writeBotSheetsScript(session.containerName, { host: session.dockerHost });
           servers.sheets = botSheetsMcpServer({ nexusUrl, botId: session.botId, token: vaultToken });
+        }
+        if (vaultToken && canCall) {
+          await writeBotCallsScript(session.containerName, { host: session.dockerHost });
+          servers.calls = botCallsMcpServer({ nexusUrl, botId: session.botId, token: vaultToken });
         }
         const any = Object.keys(servers).length > 0;
         await writeBotMcpConfig(session.containerName, any ? servers : null, {
@@ -980,6 +990,8 @@ async function drain(sessionId: string): Promise<void> {
     }
     // Anything it signed into (or out of) during the task reaches the team.
     await shareSignIns(session.botId, session.containerName, session.dockerHost);
+    // A long task that ended: the user may want a call or a WhatsApp about it.
+    announceRun(run.id);
 
     // It asked the user and sleeps until they answer: if what it asked for
     // happens outside the chat (a sign-in approved on their phone), its

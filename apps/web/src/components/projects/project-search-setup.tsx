@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -306,18 +307,14 @@ export function ProjectSearchSetup({ projectId }: Props) {
                 placeholder="Ask about your code, docs or features..."
                 className="flex-1"
               />
-              <select
-                value={k}
-                onChange={(e) => setK(Number(e.target.value))}
-                title="Results per category"
-                className="rounded-md border border-border bg-background px-2 text-xs text-foreground"
-              >
-                {[4, 8, 12, 20, 30, 50].map((n) => (
-                  <option key={n} value={n}>
-                    {n} / cat
-                  </option>
-                ))}
-              </select>
+              <SimpleSelect
+                size="sm"
+                className="w-auto text-xs"
+                aria-label="Results per category"
+                value={String(k)}
+                onChange={(v) => setK(Number(v))}
+                options={[4, 8, 12, 20, 30, 50].map((n) => ({ value: String(n), label: `${n} / cat` }))}
+              />
               <Button
                 type="submit"
                 size="sm"

@@ -8,7 +8,7 @@ test("the catalog: unique ids, valid MCP names, and every server is one a bot ca
   const ids = CONNECTORS.map((c) => c.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const c of CONNECTORS) {
-    if (c.kind === "native") continue;
+    if (c.kind !== "mcp") continue;
     assert.ok(!(RESERVED_MCP_NAMES as readonly string[]).includes(c.id), c.id);
     const sample = Object.fromEntries(c.fields.map((f) => [f.key, f.type === "toggle" ? "true" : (f.placeholder ?? "x")]));
     const server = c.server!(sample);
@@ -47,4 +47,9 @@ test("servers: read-only flags follow the toggle; broken rows and Gmail give non
   assert.deepEqual(servers.mongodb!.args, ["-y", "mongodb-mcp-server", "--readOnly"]);
   assert.deepEqual(servers.mongodb!.env, { MDB_MCP_CONNECTION_STRING: "mongodb://x" });
   assert.deepEqual(servers.github!.headers, { Authorization: "Bearer github_pat_1" });
+});
+
+test("servers keep the plain fields that were saved, not only the secrets", () => {
+  const servers = connectorServers([{ id: "slack", values: { token: "xoxb-1", teamId: "T0123" } }]);
+  assert.deepEqual(servers.slack!.env, { SLACK_BOT_TOKEN: "xoxb-1", SLACK_TEAM_ID: "T0123" });
 });

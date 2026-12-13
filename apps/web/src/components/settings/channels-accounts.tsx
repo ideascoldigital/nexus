@@ -3,19 +3,23 @@
 // Connect apps → Communications and Accounts (spec 39), in the same look as
 // "Apps for bots": a list of apps with Connected / Connect, and one app's page
 // with a back link. Communications are Telegram and Slack (where Nexus
-// notifies you and takes replies); Accounts are GitHub, GitLab and ClickUp
-// (where it reads issues and repositories).
+// notifies you and takes replies), WhatsApp through Simplifybot, and calls
+// through ElevenLabs — those two are catalog connectors (D-122, D-123), set
+// up with the same form as in "Apps for bots". Accounts are GitHub, GitLab
+// and ClickUp (where it reads issues and repositories).
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Loader2 } from "lucide-react";
 
 import { ClickUpAccountsSection } from "@/components/clickup/clickup-accounts-section";
-import { AppIcon } from "@/components/connectors/connect-apps";
+import { AppIcon, McpSetup } from "@/components/connectors/connect-apps";
 import { GitHubAccountsSection } from "@/components/github/github-accounts-section";
 import { GitLabServersSection } from "@/components/gitlab/gitlab-servers-section";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { connectorById } from "@/lib/connectors";
+import { listConnectors } from "@/services/connectors";
 import { getSlackStatus, getTelegramBot } from "@/services/sandbox";
 
 type Setting = { key: string; value: string };
@@ -30,6 +34,8 @@ export type App = {
   tagline: string;
   steps?: string[];
   fields?: KeyField[];
+  /** A catalog connector (lib/connectors), set up with its own form. */
+  connector?: boolean;
 };
 
 const COMMUNICATIONS: App[] = [
@@ -62,6 +68,18 @@ const COMMUNICATIONS: App[] = [
       { key: "slack_channel_id", label: "Default channel", help: "A name (#deploys) or an id", placeholder: "#nexux-notifications", secret: false },
     ],
   },
+  {
+    id: "whatsapp",
+    name: "WhatsApp (Simplifybot)",
+    tagline: "Bots send and read WhatsApp, and Nexus messages you — through simplifybot.co",
+    connector: true,
+  },
+  {
+    id: "elevenlabs-calls",
+    name: "Calls (ElevenLabs)",
+    tagline: "A voice agent calls your phone when a bot finishes, needs you or fails",
+    connector: true,
+  },
 ];
 
 const ACCOUNTS: App[] = [
@@ -74,6 +92,7 @@ export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accoun
   const apps = kind === "communications" ? COMMUNICATIONS : ACCOUNTS;
   const [openId, setOpenId] = useState<string | null>(null);
   const status = useAppStatus();
+  const connectors = useQuery({ queryKey: ["connectors"], queryFn: listConnectors });
   const open = apps.find((a) => a.id === openId);
 
   if (open) {
@@ -93,7 +112,14 @@ export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accoun
             <span className="text-[12.5px] font-medium text-emerald-500">{status[open.id]?.as ?? "Connected"}</span>
           )}
         </div>
-        {open.fields ? (
+        {open.connector ? (
+          <McpSetup
+            key={connectors.data?.find((c) => c.id === open.id)?.updatedAt ?? "new"}
+            def={connectorById(open.id)!}
+            status={connectors.data?.find((c) => c.id === open.id)}
+            onDisconnected={() => setOpenId(null)}
+          />
+        ) : open.fields ? (
           <KeysForm app={open} />
         ) : open.id === "github" ? (
           <GitHubAccountsSection bare />
@@ -145,6 +171,11 @@ function useAppStatus(): Record<string, { connected: boolean; as: string | null 
   const github = useQuery({ queryKey: ["github-accounts", "count"], queryFn: count("/api/github/accounts"), staleTime: 30_000 });
   const gitlab = useQuery({ queryKey: ["gitlab-accounts", "count"], queryFn: count("/api/gitlab/accounts"), staleTime: 30_000 });
   const clickup = useQuery({ queryKey: ["clickup-accounts", "count"], queryFn: count("/api/clickup/accounts"), staleTime: 30_000 });
+  const connectors = useQuery({ queryKey: ["connectors"], queryFn: listConnectors });
+  const connector = (id: string) => {
+    const c = connectors.data?.find((x) => x.id === id);
+    return c ? { connected: c.connected, as: null } : undefined;
+  };
   const n = (v: number | undefined, one: string) =>
     v ? { connected: true, as: v === 1 ? `1 ${one}` : `${v} ${one}s` } : { connected: false, as: null };
   return {
@@ -155,6 +186,8 @@ function useAppStatus(): Record<string, { connected: boolean; as: string | null 
     github: n(github.data, "account"),
     gitlab: n(gitlab.data, "server"),
     clickup: n(clickup.data, "account"),
+    whatsapp: connector("whatsapp"),
+    "elevenlabs-calls": connector("elevenlabs-calls"),
   };
 }
 

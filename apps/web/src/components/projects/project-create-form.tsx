@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -747,26 +748,20 @@ export function ProjectCreateForm({
                 {(() => {
                   const options = credentialsForUrl(repo.repoUrl);
                   return (
-                    <select
+                    <SimpleSelect
+                      size="sm"
+                      className="text-xs text-muted-foreground"
+                      aria-label="Git credential this repository is cloned with"
                       value={repo.gitCredentialId ?? ""}
-                      onChange={(e) =>
-                        updateRepo(repo._key, "gitCredentialId", e.target.value)
-                      }
+                      onChange={(v) => updateRepo(repo._key, "gitCredentialId", v)}
                       disabled={options.length === 0}
-                      className="h-7 w-full rounded-md border border-input bg-transparent px-2 text-xs text-muted-foreground disabled:opacity-60"
-                      title="Git credential this repository is cloned with"
-                    >
-                      <option value="">
-                        {options.length === 0
+                      emptyLabel={
+                        options.length === 0
                           ? "No git credentials saved — add one in Settings → Git"
-                          : `Automatic (${credentialLabel(options[0])})`}
-                      </option>
-                      {options.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {credentialLabel(c)}
-                        </option>
-                      ))}
-                    </select>
+                          : `Automatic (${credentialLabel(options[0])})`
+                      }
+                      options={options.map((c) => ({ value: c.id, label: credentialLabel(c) }))}
+                    />
                   );
                 })()}
                 {repo.isMain && (

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -438,21 +439,13 @@ export function TerminalPicker({
                   <Label htmlFor="custom-shell" className="mt-2">
                     Shell
                   </Label>
-                  <select
+                  <SimpleSelect
                     id="custom-shell"
                     value={customShellId ?? ""}
-                    onChange={(e) =>
-                      setCustomShellId(e.target.value || undefined)
-                    }
-                    className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                  >
-                    <option value="">Default</option>
-                    {shells.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setCustomShellId(v || undefined)}
+                    emptyLabel="Default"
+                    options={shells.map((s) => ({ value: s.id, label: s.label }))}
+                  />
                   <p className="text-[11px] text-muted-foreground">
                     A WSL shell reads the path from inside the distro — a
                     Windows path is translated (E:\… → /mnt/e/…).

@@ -95,6 +95,92 @@ export async function collectBotFiles(opts: {
   return rewriteOutboxRefs(opts.text, done);
 }
 
+/** An image in a reply: `![alt](target)` or `![alt](<target with spaces>)`. */
+const IMAGE_LINK = /!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))\s*(?:"[^"]*")?\s*\)/g;
+
+/** Where files on this computer live; not Nexus's own URLs (/api/…). */
+const LOCAL_ROOT = /^\/(Users|home|Volumes|private|tmp|var|opt)\//;
+
+/**
+ * The file on this computer an image target names — `/Users/me/shot.png`,
+ * `/private/tmp/…`, `~/shot.png`, `file:///…` — or null. Only images:
+ * anything else stays a link, which the chat opens in the editor.
+ */
+export function localImagePath(url: string, home: string): string | null {
+  let raw = url.trim();
+  if (raw.startsWith("file://")) raw = raw.slice("file://".length);
+  try {
+    raw = decodeURI(raw);
+  } catch {
+    return null;
+  }
+  if (raw.startsWith("~/")) raw = path.join(home, raw.slice(2));
+  if (!LOCAL_ROOT.test(raw) || raw.includes("\0") || !IMAGE_EXT.test(raw)) return null;
+  return path.normalize(raw);
+}
+
+/** A name the file route serves: plain characters, no leading dot. */
+function servedName(file: string): string {
+  const ext = path.extname(file).toLowerCase();
+  const stem = path.basename(file, path.extname(file)).replace(/[^\w.\- ()]+/g, "-").replace(/^[.\s-]+/, "").slice(0, 80);
+  return `${stem || "image"}${ext}`;
+}
+
+/**
+ * A bot that works on this computer (the Nexus chat) shows an image by its
+ * path here, which the chat — a web page — cannot load. Copy each one into
+ * Nexus's folder for the run and point the reply at that copy, so it shows
+ * now and later (screenshots often live in a temp folder that goes away).
+ * A file that is missing, too big or not a regular file becomes the
+ * "#missing-file" note.
+ */
+export function collectLocalImages(opts: {
+  botId: string;
+  runId: string;
+  text: string;
+  home: string;
+  /** Where the copies go; the run's folder by default (tests pass their own). */
+  dir?: string;
+}): string {
+  const found = new Map<string, string>();
+  for (const m of opts.text.matchAll(IMAGE_LINK)) {
+    const url = (m[1] ?? m[2])!;
+    const file = localImagePath(url, opts.home);
+    if (file && !found.has(url)) found.set(url, file);
+    if (found.size >= MAX_FILES_PER_REPLY) break;
+  }
+  if (found.size === 0) return opts.text;
+  const dir = opts.dir ?? botFilesDir(opts.botId, opts.runId);
+  const done = new Map<string, string | null>();
+  const copied = new Map<string, string>();
+  for (const [url, file] of found) {
+    try {
+      const st = fs.statSync(file);
+      if (!st.isFile() || st.size > MAX_FILE_BYTES) {
+        done.set(url, null);
+        continue;
+      }
+      let name = copied.get(file);
+      if (!name) {
+        fs.mkdirSync(dir, { recursive: true });
+        const target = freeFilePath(dir, servedName(file));
+        fs.copyFileSync(file, target);
+        name = path.basename(target);
+        copied.set(file, name);
+      }
+      done.set(url, botFileUrl(opts.botId, opts.runId, name));
+    } catch {
+      done.set(url, null);
+    }
+  }
+  return opts.text.replace(IMAGE_LINK, (whole, angled: string | undefined, bare: string | undefined) => {
+    const url = (angled ?? bare)!;
+    if (!done.has(url)) return whole;
+    const to = done.get(url) ?? "#missing-file";
+    return angled ? whole.replace(`<${url}>`, to) : whole.replace(url, to);
+  });
+}
+
 /** A bot is deleted: its files go with it. */
 export function removeBotFiles(botId: string): void {
   fs.rmSync(botFilesDir(botId), { recursive: true, force: true });

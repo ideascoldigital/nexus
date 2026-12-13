@@ -48,6 +48,8 @@ import { loadProjectSkills } from "@/services/project-skill-store";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
 import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
+import { collectLocalImages } from "@/lib/bot-files";
+import { announceRun } from "@/services/run-announce";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 
@@ -72,7 +74,7 @@ export function timeoutMessage(kind: "idle" | "max"): string {
  * What the chat may do: create projects, read the rest, launch sandboxes —
  * a cloud one only after the user taps Confirm (nexus-confirmations).
  */
-export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write", "sheets:read", "sheets:write"];
+export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write", "sheets:read", "sheets:write", "calls:write"];
 /** Of sandboxes:write, only launching for now: no pause/resume, data reset or stack repair from the chat. */
 const NEXUS_TOOL_DENY = new Set(["nexux_sandbox_power", "nexux_reset_sandbox_data", "nexux_repair_stack"]);
 
@@ -216,24 +218,64 @@ async function drain(botId: string): Promise<void> {
     const started = Date.now();
     let outcome: RunOutcome;
     try {
-      outcome = await runClaude({
-        runId: run.id,
-        botId,
-        prompt,
-        teammates,
-        resume: run.session.claudeSessionId,
-        token: grant.token,
-        project: run.bot.project,
-        claudeCredentialId: run.bot.claudeCredentialId,
-        model: run.bot.model,
-        effort: run.bot.effort,
-      });
+      const ask = (o: { prompt: string; resume: string | null; compact?: boolean }) =>
+        runClaude({
+          runId: run.id,
+          botId,
+          teammates,
+          token: grant.token,
+          project: run.bot.project,
+          claudeCredentialId: run.bot.claudeCredentialId,
+          model: run.bot.model,
+          effort: run.bot.effort,
+          ...o,
+        });
+      if (isCompactCommand(run.prompt)) {
+        // "/compact" in the chat: Claude Code's own, on this chat's session.
+        outcome = run.session.claudeSessionId
+          ? await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true })
+          : { ok: true, result: "" };
+        if (outcome.ok) outcome.result = COMPACTED_NOTE;
+      } else {
+        outcome = await ask({ prompt, resume: run.session.claudeSessionId });
+      }
+      // The chat outgrew what Claude can read at once: every message after
+      // would fail the same way. Compact it and ask again; if even that does
+      // not fit, a new conversation that starts from the latest messages.
+      if (
+        !outcome.ok &&
+        !outcome.canceled &&
+        !isCompactCommand(run.prompt) &&
+        run.session.claudeSessionId &&
+        isPromptTooLong(outcome.error)
+      ) {
+        const compacted = await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true });
+        outcome =
+          compacted.ok && compacted.sessionId
+            ? await ask({ prompt, resume: compacted.sessionId })
+            : compacted;
+        // Only when it still does not fit: another failure is that message's own.
+        const stillTooLong = !compacted.ok || isPromptTooLong(outcome.error);
+        if (!outcome.ok && !outcome.canceled && stillTooLong) {
+          const recap = await recentExchanges(run.session.id, run.id);
+          outcome = await ask({ prompt: withRecap(prompt, recap), resume: null });
+        }
+      }
     } catch (err) {
       outcome = { ok: false, error: err instanceof Error ? err.message : String(err) };
     } finally {
       grant.revoke();
     }
 
+    // Images it shows by their path on this Mac (a screenshot it took): the
+    // chat is a web page and cannot load those, so Nexus keeps a copy.
+    if (outcome.ok && outcome.result) {
+      try {
+        outcome.result = collectLocalImages({ botId, runId: run.id, text: outcome.result, home: os.homedir() });
+      } catch (err) {
+        console.warn("[nexus] could not collect images:", err instanceof Error ? err.message : err);
+      }
+    }
     const now = new Date();
     const current = await prisma.botRun.findUnique({ where: { id: run.id }, select: { status: true } });
     if (current?.status !== "running") {
@@ -262,8 +304,31 @@ async function drain(botId: string): Promise<void> {
           },
     });
     clearRunDraft(run.id);
+    // A long task that ended: the user may want a call or a WhatsApp about it.
+    announceRun(run.id);
     if (outcome.sessionId) {
       await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: outcome.sessionId } });
+      // Nearly full: compact now, before the next message no longer fits.
+      if (outcome.ok && shouldCompact(outcome.context)) {
+        const compacted = await runClaude({
+          runId: run.id,
+          botId,
+          prompt: "/compact",
+          compact: true,
+          teammates,
+          resume: outcome.sessionId,
+          token: grant.token,
+          project: run.bot.project,
+          claudeCredentialId: run.bot.claudeCredentialId,
+          model: run.bot.model,
+          effort: run.bot.effort,
+        }).catch((err: unknown): RunOutcome => ({ ok: false, error: String(err) }));
+        if (compacted.ok && compacted.sessionId) {
+          await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: compacted.sessionId } });
+        } else if (!compacted.ok) {
+          console.warn("[nexus] could not compact the chat:", compacted.error);
+        }
+      }
     }
     if (outcome.ok) await handOff({ botId, botName: run.bot.name, runId: run.id, incoming, answer, result: outcome.result ?? "" });
     // The chat just made its project: from now on it is that project's chat.
@@ -398,7 +463,58 @@ type RunOutcome = {
   sessionId?: string;
   costUsd?: number;
   canceled?: boolean;
+  /** How full the conversation is after this message, in tokens. */
+  context?: ContextUse | null;
 };
+
+export type ContextUse = { used: number; window: number };
+
+/** The chat says "/compact", alone. */
+export function isCompactCommand(prompt: string): boolean {
+  return /^\/compact\s*$/i.test(prompt.trim());
+}
+
+const COMPACTED_NOTE = "Conversation compacted: what came before is now a summary, so there is room to keep going.";
+
+/** Past this share of the model's context, the chat is compacted after the message. */
+const COMPACT_AT = 0.8;
+const DEFAULT_CONTEXT_WINDOW = 200_000;
+
+export function shouldCompact(use: ContextUse | null | undefined): boolean {
+  return Boolean(use && use.window > 0 && use.used / use.window >= COMPACT_AT);
+}
+
+/**
+ * How full the conversation is, from Claude Code's stream: the last message
+ * of the chat itself (not a subagent's) counts every token it read, and the
+ * result says how large the model's window is. Pure, for tests.
+ */
+export function contextUse(stdout: string): ContextUse | null {
+  let used: number | null = null;
+  let window = 0;
+  for (const line of stdout.split("\n")) {
+    if (!line.includes('"usage"') && !line.includes('"modelUsage"')) continue;
+    let j: {
+      type?: string;
+      parent_tool_use_id?: string | null;
+      message?: { usage?: Record<string, number> };
+      modelUsage?: Record<string, { contextWindow?: number }>;
+    };
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (j.type === "assistant" && !j.parent_tool_use_id && j.message?.usage) {
+      const u = j.message.usage;
+      used =
+        (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
+    } else if (j.type === "result" && j.modelUsage) {
+      for (const m of Object.values(j.modelUsage)) window = Math.max(window, m.contextWindow ?? 0);
+    }
+  }
+  return used === null ? null : { used, window: window || DEFAULT_CONTEXT_WINDOW };
+}
 
 /** The instructions the Nexus chat runs with. Pure, for tests. */
 export function renderNexusSystemPrompt(
@@ -466,6 +582,7 @@ export function renderNexusSystemPrompt(
     "# How you talk",
     "Reply in the user's language. Short, warm, plain messages; no headings. Never invent ids or paths — get them from the tools.",
     "Code goes in fenced blocks with its language (```ts, ```bash, ```pine…). When you name a file of the project, link it with its absolute path, optionally with a line: [caja.pine](/Users/…/caja.pine:42) — the app opens it in the user's editor.",
+    "To show an image (a screenshot you took, a chart you made), put it in your reply as ![what it shows](/absolute/path.png) — png, jpg, gif, webp or svg; Nexus keeps a copy and shows it in the chat.",
     "When the user has to decide something, ask ONE question with 2 to 5 short options as a block at the very end of your reply:",
     "",
     "```choices",
@@ -604,12 +721,47 @@ export function nexusClaudeArgs(opts: {
   ];
 }
 
+/** Claude Code's answer when the conversation no longer fits its context. */
+export function isPromptTooLong(error: string | undefined): boolean {
+  return /prompt is too long|context (window|length) exceeded|exceeds? the (maximum )?context/i.test(error ?? "");
+}
+
+/** The last messages of a chat, for a conversation that has to start over. */
+async function recentExchanges(sessionId: string, exceptRunId: string): Promise<{ prompt: string; result: string | null }[]> {
+  const runs = await prisma.botRun.findMany({
+    where: { sessionId, id: { not: exceptRunId }, status: "completed" },
+    orderBy: { createdAt: "desc" },
+    take: RECAP_MESSAGES,
+    select: { prompt: true, result: true },
+  });
+  return runs.reverse();
+}
+
+const RECAP_MESSAGES = 12;
+const RECAP_CHARS = 1_500;
+
+/** The message, after what was said last, when the old conversation is gone. Pure, for tests. */
+export function withRecap(prompt: string, recap: { prompt: string; result: string | null }[]): string {
+  if (recap.length === 0) return prompt;
+  const cut = (t: string) => (t.length > RECAP_CHARS ? `${t.slice(0, RECAP_CHARS)}…` : t);
+  return [
+    "(This chat grew too long to continue as it was, so this is a new conversation. The latest messages, for context — do not answer them again:)",
+    "",
+    ...recap.flatMap((r) => [`User: ${cut(r.prompt)}`, `You: ${cut(r.result ?? "")}`, ""]),
+    "(The user's new message:)",
+    "",
+    prompt,
+  ].join("\n");
+}
+
 async function runClaude(opts: {
   runId: string;
   botId: string;
   prompt: string;
   teammates: NexusTeammate[];
   resume: string | null;
+  /** Claude Code's own /compact on the resumed session, nothing else. */
+  compact?: boolean;
   token: string;
   project: { id: string; name: string } | null;
   claudeCredentialId: string | null;
@@ -655,10 +807,10 @@ async function runClaude(opts: {
 
   // The project's skills: in the instructions every time, and "/name" asks for one.
   const skills = opts.project ? await loadProjectSkills(opts.project.id) : [];
-  const prompt = nexusSkillCommand(opts.prompt, skills.map((x) => x.name));
+  const prompt = opts.compact ? opts.prompt : nexusSkillCommand(opts.prompt, skills.map((x) => x.name));
 
   // Attachments go inside the message: the chat has no file tools to open them.
-  const message = nexusMessage(opts.botId, prompt);
+  const message = opts.compact ? { text: prompt, blocks: null } : nexusMessage(opts.botId, prompt);
   const args = nexusClaudeArgs({
     prompt: message.blocks ? null : message.text,
     systemPrompt: [
@@ -720,7 +872,7 @@ async function runClaude(opts: {
       if (log) flushLog();
       // Nexus's own SIGTERM on a time limit is not the user's stop.
       if (stopping.delete(opts.runId) || (!timedOut && (signal === "SIGTERM" || signal === "SIGKILL"))) canceled = true;
-      const outcome = parseClaudeOutput(out, err, code, canceled);
+      const outcome = { ...parseClaudeOutput(out, err, code, canceled), context: contextUse(out) };
       resolve(timedOut && !outcome.ok && !outcome.canceled ? { ...outcome, error: timeoutMessage(timedOut) } : outcome);
     };
     finishers.set(opts.runId, () => finish(null, null));

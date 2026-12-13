@@ -5,9 +5,9 @@
 // to connect it: the steps to get a token, the fields, which bots may use it.
 // Gmail and Google Calendar have their own setup (specs 34, 36) and show it here.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, PhoneCall, Play, Search, Send, Trash2 } from "lucide-react";
 import {
   siAirtable,
   siAnthropic,
@@ -35,18 +35,33 @@ import {
   siStripe,
   siSupabase,
   siTelegram,
+  siWhatsapp,
+  siElevenlabs,
 } from "simple-icons";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { BRAND_PATHS } from "@/components/ui/brand-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { GoogleAccounts } from "@/components/vault/google-accounts";
 import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
+import { voiceAccents } from "@/lib/elevenlabs-calls";
+import { APP_CONNECTORS, CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
-import { disconnectConnector, listConnectors, saveConnector, setConnectorBots, type ConnectorStatus } from "@/services/connectors";
+import {
+  disconnectConnector,
+  addElevenVoice,
+  elevenVoiceSample,
+  listConnectors,
+  listElevenVoices,
+  saveConnector,
+  setConnectorBots,
+  testConnector,
+  type ConnectorStatus,
+  type SaveResult,
+} from "@/services/connectors";
 import { openExternal } from "@/services/updates";
 
 const ICONS: Record<string, { path: string; hex: string }> = {
@@ -54,6 +69,8 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   "google-calendar": siGooglecalendar,
   "google-drive": siGoogledrive,
   "google-sheets": siGooglesheets,
+  whatsapp: siWhatsapp,
+  "elevenlabs-calls": siElevenlabs,
   slack: { path: BRAND_PATHS.slack, hex: "4A154B" },
   telegram: siTelegram,
   gitlab: siGitlab,
@@ -124,7 +141,7 @@ export function ConnectApps({ className }: { className?: string }) {
 function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined; onOpen: (id: string) => void }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "All" | "Connected">("All");
-  const connected = CONNECTORS.filter((c) => statuses?.find((s) => s.id === c.id)?.connected);
+  const connected = APP_CONNECTORS.filter((c) => statuses?.find((s) => s.id === c.id)?.connected);
   const q = query.trim().toLowerCase();
   const matches = (c: ConnectorDef) => !q || `${c.name} ${c.tagline} ${c.category}`.toLowerCase().includes(q);
 
@@ -132,12 +149,12 @@ function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined
     category === "Connected"
       ? [{ title: "Connected", items: connected.filter(matches) }]
       : category !== "All"
-        ? [{ title: category, items: CONNECTORS.filter((c) => c.category === category && matches(c)) }]
+        ? [{ title: category, items: APP_CONNECTORS.filter((c) => c.category === category && matches(c)) }]
         : q
-          ? [{ title: "Results", items: CONNECTORS.filter(matches) }]
+          ? [{ title: "Results", items: APP_CONNECTORS.filter(matches) }]
           : [
               ...(connected.length ? [{ title: "Connected", items: connected }] : []),
-              ...CONNECTOR_CATEGORIES.map((cat) => ({ title: cat, items: CONNECTORS.filter((c) => c.category === cat) })),
+              ...CONNECTOR_CATEGORIES.map((cat) => ({ title: cat, items: APP_CONNECTORS.filter((c) => c.category === cat) })),
             ];
 
   return (
@@ -285,19 +302,51 @@ export function McpSetup({
   const [confirm, setConfirm] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["connectors"] });
 
+  // Calls: what Nexus did in ElevenLabs (agents made, the number it calls from), or what stopped it.
+  const reportCalls = (r: SaveResult) => {
+    if (r.warning) toast({ title: "Saved, but ElevenLabs isn't ready", description: r.warning, variant: "destructive" });
+    else if (r.calls && (r.calls.made || r.calls.removed)) {
+      const parts = [r.calls.made && `${r.calls.made} voice agent${r.calls.made === 1 ? "" : "s"} made`, r.calls.removed && `${r.calls.removed} removed`];
+      toast({ title: "ElevenLabs updated", description: `${parts.filter(Boolean).join(", ")}. Calls come from ${r.calls.from}.` });
+    }
+  };
   const save = useMutation({
     mutationFn: () => saveConnector(def.id, values, botIds),
-    onSuccess: () => {
+    onSuccess: (r) => {
       refresh();
-      toast({ title: connected ? `${def.name} updated` : `${def.name} connected`, description: "Bots get it on their next message." });
+      toast({
+        title: connected ? `${def.name} updated` : `${def.name} connected`,
+        description: def.kind === "alert" ? (r.calls ? `Calls come from ${r.calls.from}.` : undefined) : "Bots get it on their next message.",
+      });
+      reportCalls(r);
       onSaved?.();
     },
     onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const access = useMutation({
     mutationFn: (ids: string[] | null) => setConnectorBots(def.id, ids),
-    onSuccess: refresh,
+    onSuccess: (r) => {
+      refresh();
+      reportCalls(r);
+    },
     onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+  });
+  // Calls ring the user; WhatsApp messages them — once they gave their number.
+  const testable = connected && (def.kind === "alert" || (def.id === "whatsapp" && Boolean(status?.values.notifyTo)));
+  const test = useMutation({
+    mutationFn: () => testConnector(def.id),
+    onSuccess: (r) =>
+      toast(
+        def.kind === "alert"
+          ? { title: "Calling you now", description: "ElevenLabs accepted the call." }
+          : { title: "Message sent", description: `With the template ${r.template}: ${r.text}` },
+      ),
+    onError: (err) =>
+      toast({
+        title: def.kind === "alert" ? "The call didn't go out" : "The message didn't go out",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
   });
   const remove = useMutation({
     mutationFn: () => disconnectConnector(def.id),
@@ -339,7 +388,30 @@ export function McpSetup({
 
       <div className="space-y-3">
         {def.fields.map((f) =>
-          f.type === "toggle" ? (
+          f.type === "select" ? (
+            <label key={f.key} className="block space-y-1">
+              <span className="block text-[12.5px] font-medium">{f.label}</span>
+              {f.optionsFrom === "elevenlabs-voices" ? (
+                <VoiceSelect
+                  value={String(values[f.key] ?? "")}
+                  onChange={(v) => setValues({ ...values, [f.key]: v })}
+                  apiKey={String(values.apiKey ?? "")}
+                  hasSavedKey={Boolean(status?.secretsSet.includes("apiKey"))}
+                  language={String(values.language || "es")}
+                  placeholder={f.placeholder}
+                />
+              ) : (
+                <SimpleSelect
+                  // Nothing saved yet: the first choice is the default (Español for the calls).
+                  value={String(values[f.key] || f.options?.[0]?.value || "")}
+                  onChange={(v) => setValues({ ...values, [f.key]: v })}
+                  options={f.options ?? []}
+                  placeholder={f.placeholder}
+                />
+              )}
+              {f.help && <span className="block text-[12px] text-muted-foreground">{f.help}</span>}
+            </label>
+          ) : f.type === "toggle" ? (
             <label key={f.key} className="flex cursor-pointer items-start gap-2.5">
               <input
                 type="checkbox"
@@ -372,6 +444,7 @@ export function McpSetup({
 
       <BotAccess
         value={botIds}
+        label={def.kind === "alert" ? "Bots whose tasks call you" : undefined}
         onChange={(v) => {
           setBotIds(v);
           if (connected) access.mutate(v);
@@ -385,7 +458,23 @@ export function McpSetup({
             Disconnect
           </Button>
         ) : (
-          <span className="text-[11.5px] text-muted-foreground">Stored encrypted on this Mac. It goes into the computers of the bots you allow, while they work — prefer read-only tokens.</span>
+          <span className="text-[11.5px] text-muted-foreground">
+            {def.kind === "alert"
+              ? "Stored encrypted on this Mac. Only Nexus uses it: it makes a voice agent per chosen bot in your ElevenLabs and places the calls. Bots never see it."
+              : "Stored encrypted on this Mac. It goes into the computers of the bots you allow, while they work — prefer read-only tokens."}
+          </span>
+        )}
+        {testable && (
+          <Button size="sm" variant="secondary" className="ml-auto" disabled={test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : def.kind === "alert" ? (
+              <PhoneCall className="h-3.5 w-3.5" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            {def.kind === "alert" ? "Test call" : "Send test message"}
+          </Button>
         )}
         <Button size="sm" disabled={missing || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -401,6 +490,124 @@ export function McpSetup({
         confirmLabel="Disconnect"
         onConfirm={() => remove.mutate()}
       />
+    </div>
+  );
+}
+
+/**
+ * Calls (ElevenLabs): the voices for the chosen language — the account's own,
+ * then ElevenLabs' public library in that language — with an accent filter
+ * (Colombian, Mexican…) and ▶ to hear one. Picking a library voice adds it to
+ * the user's ElevenLabs voices, so the agents can speak with it.
+ */
+function VoiceSelect({
+  value,
+  onChange,
+  apiKey,
+  hasSavedKey,
+  language,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  apiKey: string;
+  hasSavedKey: boolean;
+  language: string;
+  placeholder?: string;
+}) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const key = apiKey.trim();
+  const usable = key.length > 10 || hasSavedKey;
+  const voices = useQuery({
+    queryKey: ["elevenlabs-voices", key || "saved", language],
+    queryFn: () => listElevenVoices(language, key || undefined),
+    enabled: usable,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const all = useMemo(() => [...(voices.data?.mine ?? []), ...(voices.data?.library ?? [])], [voices.data]);
+  const accents = useMemo(() => voiceAccents(all), [all]);
+  const [accent, setAccent] = useState("");
+  const shown = accent ? all.filter((v) => v.accent === accent) : all;
+  const [playing, setPlaying] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const picked = all.find((v) => v.id === value);
+
+  const pick = async (id: string) => {
+    const v = all.find((x) => x.id === id);
+    if (!v?.ownerId) return onChange(id);
+    // A library voice: it has to be in the account before an agent can use it.
+    setAdding(true);
+    try {
+      const added = await addElevenVoice({ ownerId: v.ownerId, voiceId: v.id, name: v.name }, key || undefined);
+      onChange(added);
+      await qc.invalidateQueries({ queryKey: ["elevenlabs-voices"] });
+      toast({ title: `${v.name} added to your ElevenLabs voices` });
+    } catch (err) {
+      toast({ title: "Couldn't add that voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+    } finally {
+      setAdding(false);
+    }
+  };
+  const play = async () => {
+    if (!value) return;
+    setPlaying(true);
+    let url: string | null = null;
+    try {
+      // Library voices bring their own sample; the account's speak a line in the language.
+      const blob = picked?.previewUrl ? null : await elevenVoiceSample(value, language, key || undefined);
+      url = blob ? URL.createObjectURL(blob) : picked!.previewUrl!;
+      const audio = new Audio(url);
+      audio.onended = () => {
+        if (blob) URL.revokeObjectURL(url!);
+        setPlaying(false);
+      };
+      await audio.play();
+    } catch (err) {
+      setPlaying(false);
+      toast({ title: "Couldn't play the voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+    }
+  };
+  const empty = !usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—");
+  return (
+    <div className="space-y-1.5">
+      {accents.length > 1 && (
+        <SimpleSelect
+          size="sm"
+          className="w-auto min-w-48"
+          aria-label="Accent"
+          value={accent}
+          onChange={setAccent}
+          emptyLabel={`Every accent (${all.length})`}
+          options={accents.map((a) => ({ value: a, label: `${a[0]!.toUpperCase()}${a.slice(1)} (${all.filter((v) => v.accent === a).length})` }))}
+        />
+      )}
+      <div className="flex gap-2">
+        <SimpleSelect
+          value={value}
+          onChange={(v) => void pick(v)}
+          disabled={!usable || voices.isLoading || adding}
+          emptyLabel={adding ? "Adding the voice…" : empty}
+          options={[
+            // A saved voice that the list doesn't have (another language): still shown.
+            ...(value && !all.some((v) => v.id === value) ? [{ value, label: value }] : []),
+            ...shown.map((v) => ({ value: v.id, label: v.name, description: v.description || undefined })),
+          ]}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="h-9 w-9 shrink-0"
+          disabled={!value || playing || adding}
+          onClick={() => void play()}
+          title="Hear this voice"
+        >
+          {playing || adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+        </Button>
+      </div>
+      {voices.error && <span className="block text-[12px] text-destructive">{voices.error instanceof Error ? voices.error.message : "Couldn't read the voices"}</span>}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ChevronLeft, ChevronRight, Download, FileWarning } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileWarning, ImageIcon } from "lucide-react";
 
 import { BotFileChip, BotFileSaveButton } from "@/components/ui/bot-file-chip";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -170,6 +170,24 @@ function MissingImage({ alt }: { alt?: string }) {
   );
 }
 
+/**
+ * An image named by its path on this Mac, which the page cannot load (an
+ * older reply, from before Nexus copied them): a link that opens it instead
+ * of a broken picture.
+ */
+function LocalImageLink({ src, alt }: { src: string; alt?: string }) {
+  const name = alt || parseLocalFileLink(src)?.path.split("/").pop() || "Image";
+  return (
+    <LocalFileAnchor
+      href={src}
+      className="my-1 inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/60 px-2 py-1 text-[12px] text-sky-300 hover:bg-muted/50"
+    >
+      <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">{name}</span>
+    </LocalFileAnchor>
+  );
+}
+
 function Thumb({
   image,
   onOpen,
@@ -202,6 +220,7 @@ function ZoomableImage({ src, alt }: { src?: string; alt?: string }) {
   const [open, setOpen] = useState<number | null>(null);
   if (!src) return null;
   if (src === "#missing-file") return <MissingImage alt={alt} />;
+  if (parseLocalFileLink(src)) return <LocalImageLink src={src} alt={alt} />;
   const image = { src, alt: alt ?? "" };
   return (
     <>
@@ -225,12 +244,14 @@ function ImageRow({ node }: { node: HastNode }) {
       src: String(k.properties?.src ?? ""),
       alt: String(k.properties?.alt ?? ""),
     }));
-  const images = all.filter((im) => im.src && im.src !== "#missing-file");
+  const images = all.filter((im) => im.src && im.src !== "#missing-file" && !parseLocalFileLink(im.src));
   return (
     <div className="my-2 flex gap-2 overflow-x-auto pb-1">
       {all.map((im, i) =>
         !im.src || im.src === "#missing-file" ? (
           <MissingImage key={i} alt={im.alt} />
+        ) : parseLocalFileLink(im.src) ? (
+          <LocalImageLink key={i} src={im.src} alt={im.alt} />
         ) : (
           <Thumb
             key={im.src}

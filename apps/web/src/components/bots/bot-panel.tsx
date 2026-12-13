@@ -26,6 +26,7 @@ import { DockerEndpointPicker } from "@/components/projects/docker-endpoint-pick
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { useToast } from "@/hooks/use-toast";
+import { BotCalls } from "@/components/bots/bot-call-rules";
 import { PANEL_DEFAULT_WIDTH, clampPanelWidth } from "@/lib/bot-layout";
 import { parseBotMcpJson } from "@/lib/bot-mcp";
 import { promptLabel } from "@/lib/bot-routines";
@@ -447,6 +448,9 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
           />
         </Section>
       </div>
+      <Section title="Phone calls">
+        <BotCalls bot={bot} />
+      </Section>
       {/* Renders nothing unless an endpoint exists, so one machine sees no choice. */}
       <DockerEndpointPicker
         value={form.dockerEndpointId ?? null}

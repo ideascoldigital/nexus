@@ -265,3 +265,25 @@ export const setBotSkills = (botId: string, skillIds: string[]) =>
 /** Install a skills.sh skill into the library and load it on the bot. */
 export const installBotSkill = (botId: string, registryId: string) =>
   call<{ skills: BotSkill[] }>(`/api/bots/${botId}/skills`, { method: "POST", body: JSON.stringify({ registryId }) });
+
+/** A bot's phone calls (D-123): whether calls are set up for it, and its own rules. */
+export type BotCallRules = {
+  auto: "default" | "custom" | "off";
+  onFinished?: boolean;
+  onNeedsInput?: boolean;
+  onFailed?: boolean;
+  minMinutes?: number;
+};
+export type BotCallSettings = {
+  connected: boolean;
+  allowed: boolean;
+  rules: BotCallRules;
+  general: { onFinished: boolean; onNeedsInput: boolean; onFailed: boolean; minMinutes: number };
+};
+export const getBotCallSettings = (id: string) => call<BotCallSettings>(`/api/bots/${id}/call-rules`);
+export const saveBotCallRules = (id: string, rules: BotCallRules) =>
+  call<BotCallSettings>(`/api/bots/${id}/call-rules`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(rules),
+  });

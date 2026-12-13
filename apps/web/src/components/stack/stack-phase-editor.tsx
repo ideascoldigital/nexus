@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -104,47 +105,30 @@ export function StackPhaseEditor({ node, onChange }: Props) {
             className="space-y-1.5 rounded-md border border-border/40 bg-secondary/20 p-2"
           >
             <div className="flex items-center gap-1">
-              <select
+              <SimpleSelect
+                size="sm"
+                className="flex-1 text-[11px]"
                 aria-label="Phase role"
-                className="h-7 min-w-0 flex-1 rounded border bg-background px-1 text-[11px]"
                 value={phase.role}
-                onChange={(e) => {
-                  const role = e.target.value as PhaseRole;
+                onChange={(v) => {
+                  const role = v as PhaseRole;
                   patch(i, {
                     role,
                     // Install and build cannot be anything but host steps.
-                    ...(HOST_ONLY_ROLES.includes(role)
-                      ? { exec: "host" as ExecKind }
-                      : {}),
+                    ...(HOST_ONLY_ROLES.includes(role) ? { exec: "host" as ExecKind } : {}),
                   });
                 }}
-              >
-                {ROLES.map((r) => (
-                  <option key={r.value} value={r.value} title={r.hint}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Phase execution"
-                className="h-7 min-w-0 flex-1 rounded border bg-background px-1 text-[11px] disabled:opacity-50"
+                options={ROLES.map((r) => ({ value: r.value, label: r.label, description: r.hint }))}
+              />
+              <SimpleSelect
+                size="sm"
+                className="flex-1 text-[11px]"
+                aria-label={hostOnly ? "Phase execution — install and build always run on the host" : "Phase execution"}
                 value={phase.exec}
                 disabled={hostOnly}
-                title={
-                  hostOnly
-                    ? "Install and build prepare the checkout — they always run on the host"
-                    : undefined
-                }
-                onChange={(e) =>
-                  patch(i, { exec: e.target.value as ExecKind })
-                }
-              >
-                {EXECS.map((x) => (
-                  <option key={x.value} value={x.value} title={x.hint}>
-                    {x.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => patch(i, { exec: v as ExecKind })}
+                options={EXECS.map((x) => ({ value: x.value, label: x.label, description: x.hint }))}
+              />
               <Button
                 size="sm"
                 variant="ghost"

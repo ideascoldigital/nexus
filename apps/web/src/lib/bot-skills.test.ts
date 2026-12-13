@@ -24,6 +24,11 @@ test("slashOptions: a chat without skills still has /clear", () => {
   assert.deepEqual(slashOptions("", [{ name: "pdf" }], false).map((o) => o.command), ["clear"]);
 });
 
+test("slashOptions: the Nexus chat also has /compact, right after /clear", () => {
+  assert.deepEqual(slashOptions("", [{ name: "pdf" }], true, true).map((o) => o.command), ["skills", "clear", "compact", "pdf"]);
+  assert.deepEqual(slashOptions("comp", [], false, true).map((o) => o.command), ["compact"]);
+});
+
 test("skillCommand: a loaded skill's name, case aside; anything else is not one", () => {
   assert.deepEqual(skillCommand("/PDF  make\nit nice", ["pdf"]), { skill: "pdf", rest: "make\nit nice" });
   assert.deepEqual(skillCommand("/pdf", ["pdf"]), { skill: "pdf", rest: "" });

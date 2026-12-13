@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -224,23 +225,19 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
                 and getting it wrong looks like a broken repository. */}
             <div className="grid gap-1.5">
               <Label className="text-xs">Git credential</Label>
-              <select
+              <SimpleSelect
+                size="sm"
+                className="text-xs"
                 value={gitCredentialId}
-                onChange={(e) => setGitCredentialId(e.target.value)}
+                onChange={setGitCredentialId}
                 disabled={addCredentials.length === 0}
-                className="h-8 rounded-md border border-input bg-transparent px-2 text-xs disabled:opacity-60"
-              >
-                <option value="">
-                  {addCredentials.length === 0
+                emptyLabel={
+                  addCredentials.length === 0
                     ? "No git credentials saved — add one in Settings → Git"
-                    : `Automatic (${credentialLabel(addCredentials[0])})`}
-                </option>
-                {addCredentials.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {credentialLabel(c)}
-                  </option>
-                ))}
-              </select>
+                    : `Automatic (${credentialLabel(addCredentials[0])})`
+                }
+                options={addCredentials.map((c) => ({ value: c.id, label: credentialLabel(c) }))}
+              />
             </div>
           </div>
           {mutation.isError && (
@@ -413,26 +410,16 @@ function RepoRow({
         {gitCredentials.length > 0 && (
           <div className="flex items-center gap-1.5 text-[11px]">
             <KeyRound className="h-3 w-3 shrink-0 text-muted-foreground" />
-            <select
+            <SimpleSelect
+              size="sm"
+              className="w-auto max-w-[280px] border-transparent bg-transparent text-xs text-muted-foreground hover:text-foreground dark:bg-transparent"
+              aria-label="Git credential this repository is cloned and pulled with"
               value={repo.gitCredentialId ?? ""}
-              onChange={(e) =>
-                setCredentialMutation.mutate(e.target.value || null)
-              }
+              onChange={(v) => setCredentialMutation.mutate(v || null)}
               disabled={setCredentialMutation.isPending}
-              className="bg-transparent text-muted-foreground hover:text-foreground outline-none cursor-pointer max-w-[280px] truncate"
-              title="Git credential this repository is cloned and pulled with"
-            >
-              <option value="">
-                {defaultCredentialName
-                  ? `Automatic (${defaultCredentialName})`
-                  : "Automatic"}
-              </option>
-              {gitCredentials.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {credentialLabel(c)}
-                </option>
-              ))}
-            </select>
+              emptyLabel={defaultCredentialName ? `Automatic (${defaultCredentialName})` : "Automatic"}
+              options={gitCredentials.map((c) => ({ value: c.id, label: credentialLabel(c) }))}
+            />
             {setCredentialMutation.isPending && (
               <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
             )}

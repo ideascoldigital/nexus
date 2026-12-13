@@ -318,13 +318,21 @@ function RefHint({ name }: { name: string }) {
 }
 
 /** Which bots may use the entry: every bot, or the ones picked. */
-export function BotAccess({ value, onChange }: { value: string[] | null; onChange: (v: string[] | null) => void }) {
+export function BotAccess({
+  value,
+  onChange,
+  label = "Bots that can use it",
+}: {
+  value: string[] | null;
+  onChange: (v: string[] | null) => void;
+  label?: string;
+}) {
   const { data: bots } = useQuery({ queryKey: ["bots"], queryFn: getBots });
   if (!bots?.length) return null;
   const all = value === null;
   return (
     <div className="space-y-1.5">
-      <span className="block text-[12.5px] font-medium">Bots that can use it</span>
+      <span className="block text-[12.5px] font-medium">{label}</span>
       <div className="flex flex-wrap gap-1.5">
         <Chip active={all} onClick={() => onChange(null)}>
           All bots
