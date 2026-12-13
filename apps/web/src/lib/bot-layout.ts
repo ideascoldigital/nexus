@@ -16,6 +16,10 @@ export const BOTS_KEYS = {
   inbox: "nexux:bots-inbox",
   /** How wide the inbox is when it is not collapsed, in CSS pixels. */
   inboxWidth: "nexux:bots-inbox-width",
+  /** Which teams the viewer has folded shut in the inbox, by id. */
+  teamsClosed: "nexux:bots-teams-closed",
+  /** The order the viewer dragged the teams into, by id. */
+  teamOrder: "nexux:bots-team-order",
   /** Where each bot keeps its computer anchored, if anywhere. */
   dock: "nexux:bots-dock",
   /** How wide that anchored computer is, in CSS pixels. */

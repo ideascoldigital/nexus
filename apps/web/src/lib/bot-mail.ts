@@ -34,7 +34,39 @@ export type MailState = Record<
   | { status: "sent"; runId: string; mode: MailMode }
   /** Done by Nexus through the Gmail connector (spec 34), as it went out. */
   | { status: "delivered"; mode: MailMode; mail: MailDraft; at: string }
+  /**
+   * Approved as part of a batch and waiting its turn (spec 43). One approval can
+   * cover a dozen emails, so they leave one at a time: `at` is when this one is
+   * due, and the minute tick hands it over then. Still editable? No: it was
+   * approved as read. Discard still takes it back, until it leaves.
+   */
+  | { status: "scheduled"; mode: MailMode; mail: MailDraft; at: string }
 >;
+
+/** The batch's emails that are due, oldest first — what the tick hands over. */
+export function dueScheduled(
+  state: MailState,
+  now: Date = new Date(),
+): { index: number; mode: MailMode; mail: MailDraft; at: string }[] {
+  const due = [];
+  for (const [key, entry] of Object.entries(state)) {
+    if (entry?.status !== "scheduled") continue;
+    const at = Date.parse(entry.at);
+    if (Number.isFinite(at) && at <= now.getTime()) {
+      due.push({ index: Number(key), mode: entry.mode, mail: entry.mail, at: entry.at });
+    }
+  }
+  return due.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.index - b.index);
+}
+
+/** How many of a run's cards are still waiting their turn, for the chat's line. */
+export function stillScheduled(state: MailState): { count: number; lastAt: string | null } {
+  const ats = Object.values(state)
+    .filter((e) => e?.status === "scheduled")
+    .map((e) => (e as { at: string }).at)
+    .sort();
+  return { count: ats.length, lastAt: ats[ats.length - 1] ?? null };
+}
 
 const BLOCK = new RegExp("```" + MAIL_FENCE + "[ \\t]*\\n([\\s\\S]*?)\\n?```", "g");
 

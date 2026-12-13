@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { after, beforeEach, test } from "node:test";
+
+// Env setup must stay above every other import — the route modules reach
+// @nexux/db, whose client is built (and migrated) at module load.
+// setActiveWorkspace must be in place before the route modules load: looking at
+// a folder resolves `{workspace}` in the store's title, which reads the cookie.
+import { testDbDir } from "./workspace-routes.test-setup";
+import { prisma } from "@nexux/db";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { NextRequest } from "next/server";
+
+import { DELETE as deleteTeam, GET as getTeam, PATCH as patchTeam } from "./teams/[teamId]/route";
+import { POST as installRoute } from "./teams/install/route";
+import { createMcpContext } from "@/lib/mcp-context";
+
+after(async () => {
+  await prisma.$disconnect();
+  fs.rmSync(testDbDir, { recursive: true, force: true });
+});
+
+const def = {
+  name: "Ventas",
+  tagline: "",
+  needs: { channels: ["messaging"], apps: [], optional: [] },
+  bots: [{ name: "Mateo", kind: "computer", instructions: "", skills: [], sources: [], routines: [], channel: "messaging" }],
+  channels: [
+    { id: "messaging", approval: "per_message", limits: { max_touches: 4, per_prospect_per_day: 1, hours: "08:00-12:00" }, stop_if: { replies_in_last: 15, equals: 0 } },
+  ],
+  sources: [{ id: "maps", kind: "browse", limits: { new_rows_per_day: 60 } }],
+  first_tasks: [],
+};
+
+let teamId = "";
+
+beforeEach(async () => {
+  await prisma.botTeam.deleteMany({});
+  const team = await prisma.botTeam.create({
+    data: { name: "Ventas", tagline: "", slug: "ventas", channelId: "whatsapp-web", def: def as unknown as object },
+  });
+  teamId = team.id;
+});
+
+const patch = (body: unknown, id = teamId) =>
+  patchTeam(new Request("http://localhost/t", { method: "PATCH", body: JSON.stringify(body) }), {
+    params: Promise.resolve({ teamId: id }),
+  });
+
+const read = (id = teamId) => getTeam(new Request("http://localhost/t"), { params: Promise.resolve({ teamId: id }) });
+
+test("saving an edit answers exactly what reading the sheet answers", async () => {
+  // They drifted once: `today` was added to the GET alone, so the sheet that
+  // had just saved an edit re-rendered against a detail with no counters.
+  const before = await (await read()).json();
+  const after_ = await (await patch({ channelId: "messaging", stopAfter: 20 })).json();
+  assert.deepEqual(Object.keys(after_).sort(), Object.keys(before).sort());
+  assert.ok(Array.isArray(after_.today), "the counters travel with it");
+});
+
+test("the shared numbers can be changed, and the change is what is read back", async () => {
+  const res = await patch({ sourceId: "maps", newRowsPerDay: 120 });
+  assert.equal(res.status, 200);
+
+  const after_ = await (await patch({ channelId: "messaging", maxTouches: 6, hours: "09:00-18:00" })).json();
+  assert.equal(after_.limits.channels[0].limits.max_touches, 6);
+  assert.equal(after_.limits.channels[0].limits.hours, "09:00-18:00");
+  assert.equal(after_.limits.sources[0].limits.new_rows_per_day, 120, "the earlier edit is still there");
+
+  const reread = await (await read()).json();
+  assert.deepEqual(reread.limits, after_.limits);
+});
+
+test("the gate refuses what the sheet does not offer", async () => {
+  // Not merely absent from the UI: refused here, where a bot could also ask.
+  const off = await patch({ channelId: "messaging", stopAfter: 0 });
+  assert.equal(off.status, 400);
+  assert.match((await off.json()).error, /cannot be switched off/i);
+
+  const approval = await patch({ approval: "none" });
+  assert.equal(approval.status, 400, "approval is not an editable field at all");
+
+  const night = await patch({ channelId: "messaging", hours: "22:00-02:00" });
+  assert.equal(night.status, 400);
+
+  const missing = await patch({ channelId: "messaging", maxTouches: 2 }, "nope");
+  assert.equal(missing.status, 404);
+
+  const unchanged = await (await read()).json();
+  assert.equal(unchanged.limits.channels[0].stop_if.replies_in_last, 15);
+  assert.equal(unchanged.limits.channels[0].limits.hours, "08:00-12:00");
+});
+
+test("an edit leaves the bots alone: the sheet never writes what a bot owns", async () => {
+  const bot = await prisma.bot.create({
+    data: { name: "Mateo", role: "Prepara los mensajes", instructions: "Sé breve", teamId },
+  });
+  await patch({ channelId: "messaging", maxTouches: 7 });
+  const after_ = await prisma.bot.findUnique({ where: { id: bot.id } });
+  assert.equal(after_?.role, "Prepara los mensajes");
+  assert.equal(after_?.instructions, "Sé breve");
+});
+
+// ---- Looking at a folder before installing it (spec 43) -------------------------
+
+const TEAM_MD = `---
+name: Ventas colegios
+tagline: Encuentra colegios y prepara los mensajes
+needs:
+  channels: [messaging]
+  apps: [google-sheets]
+store:
+  kind: sheet
+  name: "Ventas — {workspace}"
+  tabs:
+    - name: Leads
+      columns: [empresa, telefono]
+    - name: Toques
+      columns: [fecha, lead]
+channels:
+  - id: messaging
+    limits:
+      max_touches: 4
+      per_prospect_per_day: 1
+      hours: "08:00-12:00"
+    stop_if:
+      replies_in_last: 15
+      equals: 0
+sources:
+  - id: maps
+    kind: browse
+    limits:
+      new_rows_per_day: 60
+bots:
+  - name: Lucía
+    role: Busca colegios
+    skills: [lead-research]
+    routines:
+      - name: Buscar colegios
+        cron: "0 9 * * 1-5"
+        prompt: Busca veinte colegios
+  - name: Ana
+    kind: assistant
+    role: Revisa el tono
+---
+Lo que mide este equipo.
+`;
+
+async function teamFolder(extra: Record<string, string> = {}): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "nexux-install-"));
+  const files = { "TEAM.md": TEAM_MD, "skills/lead-research/SKILL.md": "---\nname: lead-research\n---\nCómo buscar.\n", ...extra };
+  for (const [path, body] of Object.entries(files)) {
+    const full = join(dir, path);
+    await mkdir(join(full, ".."), { recursive: true });
+    await writeFile(full, body);
+  }
+  return dir;
+}
+
+const install = (body: unknown) =>
+  installRoute(new Request("http://localhost/i", { method: "POST", body: JSON.stringify(body) }) as NextRequest);
+
+test("looking at a folder says what it would write, and writes nothing", async () => {
+  const dir = await teamFolder();
+  const before = await prisma.bot.count();
+  const res = await install({ dir, dryRun: true });
+  assert.equal(res.status, 200);
+  const p = await res.json();
+
+  assert.equal(p.team, "Ventas colegios");
+  assert.deepEqual(
+    p.bots.map((b: { name: string; needsComputer: boolean }) => [b.name, b.needsComputer]),
+    [["Lucía", true], ["Ana", false]],
+    "an assistant is marked as needing no computer, since that is what it costs",
+  );
+  assert.deepEqual(p.skills, ["lead-research"]);
+  assert.deepEqual(
+    p.store,
+    { name: "Ventas — Personal", tabs: ["Leads", "Toques"] },
+    "the title reads as it will read: `{workspace}` is our placeholder, not something to show them",
+  );
+  assert.equal(p.routines.length, 1);
+  assert.equal(p.routines[0].bot, "Lucía");
+  assert.match(p.routines[0].when, /9:00/, "the schedule is readable, not a cron string");
+  assert.deepEqual(p.limits, { newRowsPerDay: 60, maxTouches: 4, perProspectPerDay: 1, hours: "08:00-12:00", stopAfter: 15 });
+  assert.deepEqual(p.needs.channels, ["messaging"]);
+
+  assert.equal(await prisma.bot.count(), before, "looking is not installing");
+  assert.equal(await prisma.botTeam.count(), 1, "and no second team appeared");
+});
+
+test("a skill the team names but does not carry is a warning, not a refusal", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nexux-install-"));
+  await writeFile(join(dir, "TEAM.md"), TEAM_MD);
+  const p = await (await install({ dir, dryRun: true })).json();
+  assert.deepEqual(p.skills, [], "it carries none");
+  assert.ok(p.warnings.length > 0, "and says so, rather than installing silently");
+});
+
+test("a folder with no TEAM.md is refused before anything is read", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nexux-install-"));
+  const res = await install({ dir, dryRun: true });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /TEAM\.md/);
+});
+
+test("the chat that built a team joins it and takes its name (D-127)", async () => {
+  const chat = await prisma.bot.create({
+    data: {
+      workspaceId: process.env.NEXUX_TEST_WORKSPACE!,
+      kind: "nexus",
+      name: "New team",
+      role: "New team",
+      color: "#6366f1",
+      shape: "hexagon",
+    },
+  });
+  const ctx = createMcpContext({ botId: chat.id });
+  const done = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string; team: string };
+  const after = await prisma.bot.findUnique({ where: { id: chat.id } });
+  // It was "New team", loose at the top, with its one job done.
+  assert.equal(after?.teamId, done.teamId);
+  assert.equal(after?.name, done.team);
+  await prisma.bot.deleteMany({ where: { teamId: done.teamId } });
+});
+
+test("a team built outside a chat leaves no orphan behind", async () => {
+  const ctx = createMcpContext({});
+  const done = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+  const members = await prisma.bot.findMany({ where: { teamId: done.teamId } });
+  assert.ok(members.length > 0);
+  assert.ok(members.every((b) => b.kind !== "nexus"), "no chat joined a team it did not build");
+  await prisma.bot.deleteMany({ where: { teamId: done.teamId } });
+});
+
+test("a team's own chat changes its numbers without naming it, and reads back what stuck", async () => {
+  const chat = await prisma.bot.create({
+    data: {
+      workspaceId: process.env.NEXUX_TEST_WORKSPACE!,
+      kind: "nexus",
+      name: "New team",
+      role: "New team",
+      color: "#6366f1",
+      shape: "hexagon",
+    },
+  });
+  const ctx = createMcpContext({ botId: chat.id });
+  const done = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+
+  const out = await ctx.updateTeam({ newRowsPerDay: 80 });
+  assert.ok(
+    out.applied.some((line) => /new rows a day/.test(line) && /80/.test(line)),
+    `expected the change read back, got ${JSON.stringify(out.applied)}`,
+  );
+  const fresh = await prisma.botTeam.findUnique({ where: { id: done.teamId } });
+  const def = fresh!.def as { sources?: { limits?: { new_rows_per_day?: number } }[] };
+  assert.equal(def.sources?.[0]?.limits?.new_rows_per_day, 80);
+
+  // The same gate the sheet goes through: the breaker moves but has a floor,
+  // and asking for it in words does not get past what a click cannot.
+  await assert.rejects(() => ctx.updateTeam({ stopAfter: 0 }), /breaker cannot be switched off/i);
+  await prisma.bot.deleteMany({ where: { teamId: done.teamId } });
+});
+
+test("a chat that looks after one team cannot change another", async () => {
+  const chat = await prisma.bot.create({
+    data: {
+      workspaceId: process.env.NEXUX_TEST_WORKSPACE!,
+      kind: "nexus",
+      name: "New team",
+      role: "New team",
+      color: "#6366f1",
+      shape: "hexagon",
+    },
+  });
+  const ctx = createMcpContext({ botId: chat.id });
+  const mine = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+  const other = (await createMcpContext({}).installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+
+  await assert.rejects(() => ctx.updateTeam({ teamId: other.teamId, maxTouches: 2 }), /cannot change another/i);
+  await prisma.bot.deleteMany({ where: { teamId: { in: [mine.teamId, other.teamId] } } });
+});
+
+const del = (query = "", id = teamId) =>
+  deleteTeam(new Request(`http://localhost/api/teams/${id}${query}`, { method: "DELETE" }), {
+    params: Promise.resolve({ teamId: id }),
+  });
+
+test("deleting a team leaves its bots behind, ungrouped", async () => {
+  const chat = await prisma.bot.create({
+    data: {
+      workspaceId: process.env.NEXUX_TEST_WORKSPACE!,
+      kind: "nexus",
+      name: "New team",
+      role: "New team",
+      color: "#6366f1",
+      shape: "hexagon",
+    },
+  });
+  const ctx = createMcpContext({ botId: chat.id });
+  const done = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+  const before = await prisma.bot.count({ where: { teamId: done.teamId } });
+  assert.ok(before > 0, "the install put bots in the team");
+
+  const out = await (await del("", done.teamId)).json();
+  assert.equal(out.botsDeleted, 0);
+  assert.equal(await prisma.botTeam.count({ where: { id: done.teamId } }), 0);
+  // They are still there, and the grouping they lost took nothing with it.
+  assert.equal(await prisma.bot.count({ where: { id: chat.id } }), 1);
+  assert.equal((await prisma.bot.findUnique({ where: { id: chat.id } }))!.teamId, null);
+  await prisma.bot.delete({ where: { id: chat.id } });
+});
+
+test("deleting a team with ?bots=delete takes its bots, its chat included", async () => {
+  const chat = await prisma.bot.create({
+    data: {
+      workspaceId: process.env.NEXUX_TEST_WORKSPACE!,
+      kind: "nexus",
+      name: "New team",
+      role: "New team",
+      color: "#6366f1",
+      shape: "hexagon",
+    },
+  });
+  const ctx = createMcpContext({ botId: chat.id });
+  const done = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+  const members = await prisma.bot.count({ where: { teamId: done.teamId } });
+
+  const out = await (await del("?bots=delete", done.teamId)).json();
+  assert.equal(out.botsDeleted, members, "every member of the team went");
+  assert.equal(await prisma.botTeam.count({ where: { id: done.teamId } }), 0);
+  // The chat that looked after it joined the team on install, so it goes too:
+  // leaving it behind is leaving a chat whose whole subject is gone.
+  assert.equal(await prisma.bot.count({ where: { id: chat.id } }), 0);
+});
+
+test("deleting a team that is already gone is a 404, not a silent ok", async () => {
+  const res = await del("?bots=delete", "nope");
+  assert.equal(res.status, 404);
+});

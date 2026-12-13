@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
+import { TeamSheet } from "@/components/bots/team-sheet";
+import { getTeams } from "@/services/teams-api";
 import { ComputerCard, computerState } from "@/components/bots/bot-computer";
 import { RoutineDialog } from "@/components/bots/bot-routine-dialog";
 import { Button } from "@/components/ui/button";
@@ -63,6 +65,7 @@ export function BotPanel({
   onShowScreen,
   onClose,
   onOpenComputer,
+  onOpenBot,
   onDeleted,
 }: {
   bot: BotListItem;
@@ -80,9 +83,20 @@ export function BotPanel({
   onClose: () => void;
   /** Show the big screen; with `true`, take control of it at the same time. */
   onOpenComputer: (takeControl?: boolean) => void;
+  /** Open another bot in the inbox, for the team sheet's links. */
+  onOpenBot: (botId: string) => void;
   onDeleted: () => void;
 }) {
   const [tab, setTab] = useState<"activity" | "settings">("activity");
+  // The team's detail sheet (spec 43), opened from the chip under the name.
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const { data: teams } = useQuery({
+    queryKey: ["teams"],
+    queryFn: getTeams,
+    staleTime: 60_000,
+    enabled: Boolean(bot.teamId),
+  });
+  const teamName = teams?.find((s) => s.id === bot.teamId)?.name ?? null;
   const running = feed?.runs.find((r) => r.status === "running") ?? null;
   const queued = feed?.runs.filter((r) => r.status === "queued") ?? [];
   const asleep = computerState(feed) === "asleep";
@@ -97,6 +111,17 @@ export function BotPanel({
         label="Resize the panel"
         onResize={(x) => onWidth(clampPanelWidth(window.innerWidth - x))}
         onReset={() => onWidth(PANEL_DEFAULT_WIDTH)}
+      />
+      <TeamSheet
+        teamId={sheetFor}
+        onClose={() => setSheetFor(null)}
+        // Where you sign a browser channel in is a bot's own screen, so the link
+        // goes to the screen when it is this bot, and to the bot when it is not.
+        onPickBot={(id) => {
+          setSheetFor(null);
+          if (id === bot.id) onOpenComputer();
+          else onOpenBot(id);
+        }}
       />
       <div data-tauri-drag-region className="titlebar-only absolute inset-x-0 top-0 h-10" />
       <div className="absolute top-3 right-3 flex items-center gap-1">
@@ -130,6 +155,17 @@ export function BotPanel({
           <h2 className="text-[16px] font-medium">{bot.name}</h2>
           {bot.role && <p className="text-[12px] text-muted-foreground">{bot.role}</p>}
         </div>
+        {/* Where the shared settings live (spec 43). Only a bot that came from a
+            team has one, so most panels show nothing here. */}
+        {bot.teamId && (
+          <button
+            type="button"
+            onClick={() => setSheetFor(bot.teamId)}
+            className="rounded-full bg-card px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            from the team {teamName ?? "…"}
+          </button>
+        )}
         <div className="flex gap-1">
           {(["activity", "settings"] as const).map((t) => (
             <button

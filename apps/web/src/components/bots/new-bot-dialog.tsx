@@ -46,10 +46,13 @@ export function NewBotDialog({
   const [dockerEndpointId, setDockerEndpointId] = useState<string | null>(null);
 
   const create = useMutation({
-    mutationFn: () =>
-      kind === "nexus"
-        ? createBot({ kind, name: name.trim() || "New project", shape, color })
-        : createBot({ name: name.trim(), shape, color, dockerEndpointId }),
+    mutationFn: (intent?: "team") =>
+      intent === "team"
+        ? // No name: the route names it, and an empty one is refused by the schema.
+          createBot({ kind: "nexus", intent, shape: "hexagon", color: "#6366f1" })
+        : kind === "nexus"
+          ? createBot({ kind, name: name.trim() || "New project", shape, color })
+          : createBot({ name: name.trim(), shape, color, dockerEndpointId }),
     onSuccess: (bot) => {
       qc.invalidateQueries({ queryKey: ["bots"] });
       onCreated(bot.id);
@@ -87,7 +90,7 @@ export function NewBotDialog({
           className="flex flex-col items-center gap-5 px-4 pt-5 pb-6"
           onSubmit={(e) => {
             e.preventDefault();
-            if (canCreate && !create.isPending) create.mutate();
+            if (canCreate && !create.isPending) create.mutate(undefined);
           }}
         >
           <div className="grid w-full grid-cols-2 gap-2">
@@ -112,6 +115,17 @@ export function NewBotDialog({
               </button>
             ))}
           </div>
+          {/* A team is built by talking (spec 43), so it needs no fields of its
+              own here: one quiet line, and Nexus asks the rest. */}
+          <button
+            type="button"
+            disabled={create.isPending}
+            onClick={() => create.mutate("team")}
+            className="-mt-2.5 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+          >
+            Several of them, working together? <span className="underline underline-offset-2">Build a team</span>
+          </button>
+
           <div className="relative">
             {/* Re-keyed per roll so the new face pops in. */}
             <div key={rolls} className="animate-in duration-300 zoom-in-75 fade-in">
@@ -178,7 +192,7 @@ export function NewBotDialog({
           <Button
             className="rounded-full px-4"
             disabled={!canCreate || create.isPending}
-            onClick={() => create.mutate()}
+            onClick={() => create.mutate(undefined)}
           >
             {create.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Create

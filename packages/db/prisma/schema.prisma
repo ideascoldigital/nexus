@@ -23,6 +23,7 @@ model Workspace {
   skills      Skill[]
   credentials CloudCredential[]
   bots        Bot[]
+  teams       BotTeam[]
 }
 
 model Project {
@@ -1208,7 +1209,7 @@ model TaskSchedule {
 // Claude subscription token) that is deleted when the session ends.
 model Bot {
   id                 String    @id @default(cuid())
-  // Which workspace's team it is on (D-87), like Project/Agent/Skill before
+  // Which workspace it is on (D-87), like Project/Agent/Skill before
   // it. "ws-default" is the seeded workspace every bot created before this
   // belongs to.
   workspaceId        String    @default("ws-default")
@@ -1234,8 +1235,15 @@ model Bot {
   // on that machine, so moving a bot gives it a fresh computer.
   dockerEndpointId   String?
   // Spec 39: "bot" (a teammate with a computer) or "nexus" (the Nexus chat:
-  // runs on this machine with only Nexus's own tools, no computer).
+  // runs on this machine with only Nexus's own tools, no computer). Spec 43
+  // adds "assistant": a teammate of a team that answers at once with no computer
+  // of its own, which is the "nexus" shape with an ordinary role.
   kind               String    @default("bot")
+  // The team this bot came from (spec 43), written at install or capture. It is
+  // the ONLY thing that groups bots, and the grouping is derived from it: the
+  // inbox shows headings only when there are two groups or more. Null for a bot
+  // created by hand, which is most of them.
+  teamId              String?
   // The project a Nexus chat (or, later, a teammate) belongs to. Null on the
   // "New project" chat until it creates one.
   projectId          String?
@@ -1248,8 +1256,10 @@ model Bot {
   routines       BotRoutine[]
   skills         BotSkill[]
   dockerEndpoint DockerEndpoint? @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
+  team           BotTeam?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId])
+  @@index([teamId])
 }
 
 // BotSession - one lifetime of a bot's ephemeral computer (one container).
@@ -1292,6 +1302,7 @@ model BotRun {
   result     String? // Claude's final message
   needsInput Boolean   @default(false) // the reply ends asking the user for something
   mailState  String? // JSON: what the user did with each email card in the reply (sent / discarded), by index
+  touchState String? // JSON: the same for a team's touch cards (spec 43), by index
   error      String?
   costUsd    Float?
   durationMs Int?
@@ -1339,6 +1350,50 @@ model BotRoutine {
 // to diff two of them, and a single overwritten row can only ever say what is
 // true now. Red validations are not recorded — a lock is a statement that
 // something booted, and there is nothing to reproduce about a failure.
+// What a team's bots share (spec 43): the channel they write on, the spreadsheet
+// they keep, the limits they spend and the breaker that stops them. Nobody
+// creates this by hand — installing or capturing a team does, and it goes when
+// its last bot does. The detail sheet in the UI only reads it; everything a bot
+// owns stays on the bot.
+model BotTeam {
+  id          String    @id @default(cuid())
+  workspaceId String    @default("ws-default")
+  name        String
+  tagline     String    @default("")
+  // The folder it came from, so a re-export keeps the same name.
+  slug        String
+  // A channel id from apps/web bot-channels; null until one is picked.
+  channelId   String?
+  // The spreadsheet its store lives in, as Sheets ids it (spec 42).
+  sheetId     String?
+  // The team as installed: TEAM.md's front matter, so it exports again and a
+  // quota is read without walking every bot.
+  def         Json
+  // Which channel the numbers in its README were measured on, if it says.
+  measuredOn  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  bots      Bot[]
+
+  @@index([workspaceId])
+}
+
+// A spent quota (spec 43), counted at the write and not at the read: one row
+// per key and local day. `key` is budgetKey() — "team:<id>:maps",
+// "bot:<id>:messaging" — so a counter exists without a team too.
+model BudgetUsage {
+  id        String   @id @default(cuid())
+  key       String
+  day       String // YYYY-MM-DD, host timezone
+  used      Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([key, day])
+  @@index([day])
+}
+
 model StackLock {
   id          String   @id @default(cuid())
   projectId   String

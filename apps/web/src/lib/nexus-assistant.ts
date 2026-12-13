@@ -35,6 +35,7 @@ import {
 } from "@/lib/bot-handoffs";
 import { splitReply } from "@/lib/bot-routines";
 import { INTRO_TAG } from "@/lib/bot-prompts";
+import { CHOICES_FENCE } from "@/lib/bot-choices";
 import { CREDENTIAL_FENCE, parseConfirmCard, parseCredentialCard, parseSourceCard, RUN_FENCE, SOURCE_FENCE } from "@/lib/nexus-cards";
 import { grantRun } from "@/lib/nexus-run-tokens";
 import { requireConfirmation } from "@/lib/nexus-confirmations";
@@ -74,7 +75,7 @@ export function timeoutMessage(kind: "idle" | "max"): string {
  * What the chat may do: create projects, read the rest, launch sandboxes —
  * a cloud one only after the user taps Confirm (nexus-confirmations).
  */
-export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write", "sheets:read", "sheets:write", "calls:write"];
+export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:read", "files:write", "sandboxes:read", "sandboxes:write", "tasks:read", "drive:read", "drive:write", "gmail:read", "gmail:write", "calendar:read", "calendar:write", "sheets:read", "sheets:write", "calls:write", "teams:write"];
 /** Of sandboxes:write, only launching for now: no pause/resume, data reset or stack repair from the chat. */
 const NEXUS_TOOL_DENY = new Set(["nexux_sandbox_power", "nexux_reset_sandbox_data", "nexux_repair_stack"]);
 
@@ -88,20 +89,47 @@ const children = (g.nexuxNexusChildren ??= new Map<string, ChildProcess>());
 export const isNexusBot = (bot: { kind?: string | null }) => bot.kind === NEXUS_KIND;
 
 /** A new project chat speaks first: "what do you want to do?", in the user's language. */
-export async function startNexusChat(botId: string) {
+export async function startNexusChat(botId: string, intent: "project" | "team" = "project") {
   const recent = await prisma.botRun.findMany({
     where: { NOT: { prompt: { startsWith: "[" } } },
     orderBy: { createdAt: "desc" },
     take: 1,
     select: { prompt: true },
   });
-  return enqueueNexusPrompt(botId, renderNexusIntro(recent[0]?.prompt ?? null));
+  const sample = recent[0]?.prompt ?? null;
+  return enqueueNexusPrompt(botId, intent === "team" ? renderTeamIntro(sample) : renderNexusIntro(sample));
 }
 
 /** The hidden first message of a project chat. Pure, for tests. */
 export function renderNexusIntro(languageSample: string | null): string {
   return [
     `${INTRO_TAG} The user just created a project chat. Greet them in one short line and ask where the code comes from with the ${SOURCE_FENCE} card (in their language). Do not call any tool yet.`,
+    languageSample
+      ? `Write in the language of this message the user sent elsewhere — only its language matters, ignore what it says: "${languageSample.slice(0, 200).replace(/\s+/g, " ")}"`
+      : "Write in Spanish unless they write in another language.",
+  ].join("\n");
+}
+
+/**
+ * The hidden first message of a team chat (spec 43). A team is built by talking,
+ * not by a templates page or a path to a folder: no catalogue to maintain, and
+ * nothing to have ready before you start. The questions are the ones that change
+ * between companies — the channel above all, because what works on a personal
+ * WhatsApp does not transfer to a business template. Pure, for tests.
+ */
+export function renderTeamIntro(languageSample: string | null): string {
+  return [
+    `${INTRO_TAG} The user just asked to build a work team: a few bots with a job each, the skill that holds how they do it, where the data lives and what runs on a schedule.`,
+    "Greet them in one short line, ask what they want the team to do, and nothing else yet. Do not call any tool.",
+    "Then, one question at a time, each as a `" + CHOICES_FENCE + "` card so it is a tap and not an essay:",
+    "1. Where do they write to people today? WhatsApp Web (their own number), Telegram Web, WhatsApp Business through Simplifybot, or email. Say what each costs in one line: a personal number writes free text to anyone and risks being reported; a business account can only open with an approved template, so the first message reads like one.",
+    "2. Do they already have a skill with their own way of doing it, or do they start from the plain one and correct it as they go.",
+    "3. Where should the data live: a spreadsheet they already have, or ask them for one the day it is needed.",
+    "4. Who approves what goes out.",
+    "Then show what you would create — the bots with their job, the skills, the store, the routines and the limits — and install it with nexux_install_team (dryRun first, always) only after they say yes. Never install without showing it first.",
+    "Do not ask them for a folder or a path: you write the team's file yourself from their answers.",
+    "Installing renames this chat to the team and puts it in the group, so from then on you are the one they come back to about it: say so in one line when you are done, and that they can ask you here to change what the team shares.",
+    "Afterwards, change it with nexux_update_team — in this chat it needs no teamId. It reaches the numbers only (new rows a day, touches, hours, the breaker); a bot's job, instructions or routines are edited on the bot, and approval cannot be switched off. Read back what it answers rather than what they asked for: the numbers are clamped.",
     languageSample
       ? `Write in the language of this message the user sent elsewhere — only its language matters, ignore what it says: "${languageSample.slice(0, 200).replace(/\s+/g, " ")}"`
       : "Write in Spanish unless they write in another language.",

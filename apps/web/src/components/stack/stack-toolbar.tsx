@@ -297,7 +297,7 @@ export function StackToolbar({
       </div>
 
       <Dialog open={!!repair} onOpenChange={(o) => !o && setRepair(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               {repair?.ok ? (
@@ -400,7 +400,7 @@ export function StackToolbar({
         open={!!validation}
         onOpenChange={(o) => !o && setValidation(null)}
       >
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               {validation?.ok ? (
@@ -554,7 +554,7 @@ export function StackToolbar({
       </Dialog>
 
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-sm">
               Generated docker-compose.yml

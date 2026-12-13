@@ -1,12 +1,9 @@
 import { Prisma, prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
-import { removeBotFiles } from "@/lib/bot-files";
-import { removeBotProfile } from "@/lib/bot-workspace";
-import { removeCookieSnapshot } from "@/lib/team-cookies";
-import { applyBotBrowserColor, stopBotSession } from "@/lib/bot-manager";
+import { applyBotBrowserColor } from "@/lib/bot-manager";
 import { botDataFor, botInputSchema } from "@/lib/bot-view";
 import { missingEndpoint } from "@/lib/docker-endpoints";
-import { projectGoesWithChat, tearDownProject } from "@/lib/project-teardown";
+import { tearDownBot } from "@/lib/project-teardown";
 
 export const dynamic = "force-dynamic";
 
@@ -42,14 +39,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
  */
 export async function DELETE(_req: NextRequest, { params }: Params) {
   const { botId } = await params;
-  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, kind: true, projectId: true } });
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true } });
   if (!bot) return NextResponse.json({ error: "Bot not found" }, { status: 404 });
-  const project = bot.kind === "nexus" && bot.projectId && (await projectGoesWithChat(bot.projectId, botId)) ? bot.projectId : null;
-  await stopBotSession(botId, { delete: true });
-  await prisma.bot.delete({ where: { id: botId } });
-  removeBotFiles(botId);
-  removeBotProfile(botId);
-  removeCookieSnapshot(botId);
-  if (project) tearDownProject(project);
-  return NextResponse.json({ ok: true, removingProject: Boolean(project) });
+  const { removingProject } = await tearDownBot(botId);
+  return NextResponse.json({ ok: true, removingProject });
 }

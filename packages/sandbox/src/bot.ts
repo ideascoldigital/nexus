@@ -1364,6 +1364,8 @@ export const BOT_ROUTINE_FENCE = "routine";
 export const BOT_HANDOFF_FENCE = "handoff";
 /** Fence of the block a bot drafts an email for the user to review with. */
 export const BOT_MAIL_FENCE = "mail";
+/** A message for a person to approve before it goes out on a channel (spec 43). */
+export const BOT_TOUCH_FENCE = "touch";
 /** Fence of the block a bot restarts its own computer with (spec 37). */
 export const BOT_RESTART_FENCE = "restart";
 /** Fence of the block a bot asks the user to connect an app with (spec 35). */
@@ -1401,6 +1403,12 @@ export function renderBotSystemPrompt(bot: {
   sheets?: string[];
   /** Apps from the Connect Apps catalog it does not have yet, which it can ask the user to connect. */
   connectable?: { id: string; name: string; tagline: string }[];
+  /**
+   * The channel this bot writes on, when it came from a set (spec 43). `brief`
+   * is built from the channel's capabilities by the app (`bot-channels`), so the
+   * catalog lives in one place; `cadence` is the set's limits in one line.
+   */
+  channel?: { id: string; label: string; brief: string; cadence?: string };
 }): string {
   const parts = [
     `You are "${bot.name}", an AI teammate${bot.role?.trim() ? ` whose job is: ${bot.role.trim()}` : ""}.`,
@@ -1483,6 +1491,26 @@ export function renderBotSystemPrompt(bot: {
     `- One block per email (several are fine). \`body\` is plain text with \\n line breaks, complete with greeting and signature. \`from\` is ${bot.gmail?.length ? "the connected address it goes out from" : "the Google account you are signed in with, if you know it"}. \`cc\`/\`bcc\` are optional, comma-separated.`,
     "- In your text, say briefly what the emails are; don't paste them again outside the blocks.",
   );
+  if (bot.channel) {
+    parts.push(
+      "",
+      "# Messages on your channel",
+      "",
+      bot.channel.brief,
+      "",
+      "Never send one yourself. Every message to a person goes to them for approval first: put each one in a block at the end of your reply.",
+      "",
+      "```" + BOT_TOUCH_FENCE,
+      `{"channel": "${bot.channel.id}", "to": "+573100000000", "prospect": "Colegio San José", "touch": 2, "of": 4, "previous": "Toque 1, hace 3 días: presentación. Sin respuesta.", "text": "Buenos días. Le dejé armado…", "review": "Ana: le quité el eslogan."}`,
+      "```",
+      "",
+      "- The app shows each block as a card the user can edit, with Send and Discard. When they press Send, you get a message asking you to send it on the channel exactly as they left it — that is the only time you send.",
+      "- Before you write one, read what was already said to that person: their conversation on the channel and the previous touches in the store. `previous` says what the last one was and how it went, so the card shows this is not a repeat. Never repeat what they have already seen.",
+      "- `review` is what the teammate who checks the tone changed, when there is one. Hand the draft to them before the card, not after.",
+      ...(bot.channel.cadence ? [`- ${bot.channel.cadence}`] : []),
+      "- In your text, say briefly who the messages are for; don't paste them again outside the blocks.",
+    );
+  }
   if (bot.gmail?.length) {
     parts.push(
       "",

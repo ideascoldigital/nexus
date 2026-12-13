@@ -52,7 +52,9 @@ import { isMissingClaudeToken } from "@/lib/claude-setup";
 import { BotSkillsDialog, SlashMenu, useBotSkills } from "@/components/bots/bot-skills";
 import { MentionMenu } from "@/components/bots/bot-mention-menu";
 import { ModelPicker } from "@/components/bots/model-picker";
+import { MailBatch } from "@/components/bots/bot-mail-batch";
 import { MailCard } from "@/components/bots/bot-mail-card";
+import { TouchCard } from "@/components/bots/bot-touch-card";
 import { SubagentsCard } from "@/components/bots/subagents-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -103,6 +105,7 @@ import { composeSkillMessage, slashOptions, slashQuery, splitSkillCommand, type 
 import { insertMention, mentionOptions, mentionQuery } from "@/lib/bot-mentions";
 import { textOn } from "@/lib/bot-shapes";
 import { routineRun, splitReply } from "@/lib/bot-routines";
+import { parseTouchState } from "@/lib/bot-touch";
 
 // Mirrors agent-core's marker; that module is server-side.
 const NEEDS_INPUT_MARKER = "NEEDS_INPUT:";
@@ -1339,16 +1342,48 @@ const RunMessages = memo(function RunMessages({
   // "/<skill> …" shows as a chip over what you wrote.
   const { skill: usedSkill, rest: ownText } = splitSkillCommand(sentText);
   const mailState = parseMailState(run.mailState);
-  const mails = reply?.mails.map((m, i) => (
-    <MailCard
-      key={`m${i}`}
+  const sendRunFor = (i: number) => {
+    const s = mailState[i];
+    return s?.status === "sent" ? runsById.get(s.runId) : undefined;
+  };
+  // Two or more in one reply read as a list and are approved once (spec 43);
+  // a single email is still its own card.
+  const mails =
+    (reply?.mails.length ?? 0) > 1 ? (
+      <MailBatch
+        botId={bot.id}
+        runId={run.id}
+        drafts={reply!.mails}
+        state={mailState}
+        sendRunFor={sendRunFor}
+        onChange={onChange}
+      />
+    ) : (
+      reply?.mails.map((m, i) => (
+        <MailCard
+          key={`m${i}`}
+          botId={bot.id}
+          runId={run.id}
+          index={i}
+          draft={m}
+          state={mailState[i]}
+          sendRun={sendRunFor(i)}
+          onChange={onChange}
+        />
+      ))
+    );
+  // Messages waiting for a yes (spec 43), the same shape as the email cards.
+  const touchState = parseTouchState(run.touchState);
+  const touches = reply?.touches.map((t, i) => (
+    <TouchCard
+      key={`t${i}`}
       botId={bot.id}
       runId={run.id}
       index={i}
-      draft={m}
-      state={mailState[i]}
+      draft={t}
+      state={touchState[i]}
       sendRun={(() => {
-        const s = mailState[i];
+        const s = touchState[i];
         return s?.status === "sent" ? runsById.get(s.runId) : undefined;
       })()}
       onChange={onChange}
@@ -1565,6 +1600,7 @@ const RunMessages = memo(function RunMessages({
             )}
             {posts}
             {mails}
+            {touches}
             <ChoicesCard
               choices={choices}
               bot={bot}
@@ -1601,6 +1637,7 @@ const RunMessages = memo(function RunMessages({
             </Bubble>
             {posts}
             {mails}
+            {touches}
           </>
         ) : (
           <>
@@ -1619,6 +1656,7 @@ const RunMessages = memo(function RunMessages({
             )}
             {posts}
             {mails}
+            {touches}
           </>
         ))}
 

@@ -5,6 +5,7 @@ import { DRIVE_TOOLS } from "./tools/drive";
 import { GOOGLE_TOOLS } from "./tools/google";
 import { CALL_TOOLS } from "./tools/calls";
 import { LOCAL_TOOLS } from "./tools/local";
+import { TEAM_TOOLS } from "./tools/teams";
 import {
   ScopeError,
   type NexuxContext,
@@ -31,6 +32,7 @@ export const TOOLS: readonly ToolDefinition<any>[] = [
   ...GOOGLE_TOOLS,
   ...CALL_TOOLS,
   ...LOCAL_TOOLS,
+  ...TEAM_TOOLS,
 ];
 
 export function toolByName(name: string): ToolDefinition | undefined {

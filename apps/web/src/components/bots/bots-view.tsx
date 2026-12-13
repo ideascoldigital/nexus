@@ -15,6 +15,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronRight,
+  GripVertical,
   Settings,
   Loader2,
   MessageSquare,
@@ -25,6 +27,7 @@ import {
   PowerOff,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 
@@ -47,6 +50,7 @@ import {
   type SurfaceKind,
 } from "@/components/bots/project-sandbox-panel";
 import { ProjectCard } from "@/components/bots/project-card";
+import { TeamSheet } from "@/components/bots/team-sheet";
 import { NewBotDialog } from "@/components/bots/new-bot-dialog";
 import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-palette";
 import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
@@ -77,6 +81,7 @@ import {
   rememberDockMode,
   type DockMode,
 } from "@/lib/bot-layout";
+import { groupBots, moveTeam, orderTeams } from "@/lib/bot-groups";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
 import { cn } from "@/lib/utils";
 import {
@@ -91,6 +96,7 @@ import {
   type BotFeed,
   type BotListItem,
 } from "@/services/bots";
+import { getTeams } from "@/services/teams-api";
 
 // ---- Per-viewer memory (browser storage: a convenience, never required) -------
 
@@ -111,9 +117,33 @@ function writeJson(key: string, value: unknown) {
   }
 }
 
+/**
+ * A stored preference, read only once this is running in a browser.
+ *
+ * Reading it while building the first render would be the obvious thing and is
+ * the wrong one: the server has no storage, so it renders `fallback` and sends
+ * that HTML; a client that starts from the stored value instead renders
+ * something else, React finds the two do not match, and keeps the server's —
+ * so a saved inbox width was both a console error and a width that did not
+ * stick. Mounting first and reading after costs one extra paint.
+ */
+function useStored<T>(key: string, fallback: T, hydrate: (value: T) => T = (v) => v) {
+  const [value, setValue] = useState<T>(fallback);
+  useEffect(() => {
+    // set-state-in-effect is the point here, not an oversight: the stored value
+    // must land *after* the first render, or it is the mismatch above.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setValue(hydrate(readJson(key, fallback)));
+    // Once, on mount. Every later write goes through the setter, and re-reading
+    // storage because a callback changed identity would undo the user's edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return [value, setValue] as const;
+}
+
 /** When each bot's latest message was last seen, to show unread dots and the NEW line. */
 function useSeen() {
-  const [seen, setSeen] = useState<Record<string, string>>(() => readJson(BOTS_KEYS.seen, {}));
+  const [seen, setSeen] = useStored<Record<string, string>>(BOTS_KEYS.seen, {});
   const markSeen = (botId: string, at: string | null) => {
     if (!at || seen[botId] === at) return;
     const next = { ...seen, [botId]: at };
@@ -143,6 +173,7 @@ export function BotsView() {
     window.history.replaceState(window.history.state, "", url.toString());
   }, []);
   const [creating, setCreating] = useState(false);
+  // Installing a team was reachable only by curl until now (spec 43).
   const [paletteOpen, setPaletteOpen] = useState(false);
   usePaletteShortcut(setPaletteOpen);
   // Vault, Connect apps and Settings are modals here, not pages. Old links
@@ -167,10 +198,25 @@ export function BotsView() {
   };
   // The inbox folds to a rail of faces, so the chat and the bot's computer get
   // the whole window when you are watching one bot work.
-  const [inboxOpen, setInboxOpen] = useState(() => readJson(BOTS_KEYS.inbox, true));
-  const [inboxWidth, setInboxWidth] = useState(() =>
-    clampInboxWidth(readJson(BOTS_KEYS.inboxWidth, INBOX_DEFAULT_WIDTH)),
-  );
+  const [inboxOpen, setInboxOpen] = useStored(BOTS_KEYS.inbox, true);
+  // A team folds shut and can be dragged past another; both are this viewer's,
+  // not the workspace's, so they live in browser storage like the rest.
+  const [closedTeams, setClosedTeams] = useStored<string[]>(BOTS_KEYS.teamsClosed, []);
+  const [teamOrder, setTeamOrder] = useStored<string[]>(BOTS_KEYS.teamOrder, []);
+  const [draggingTeam, setDraggingTeam] = useState<string | null>(null);
+  /** Which team's shared settings are open, from its heading. */
+  const [sheetTeam, setSheetTeam] = useState<string | null>(null);
+  const toggleTeam = (id: string) => {
+    const next = closedTeams.includes(id) ? closedTeams.filter((x) => x !== id) : [...closedTeams, id];
+    setClosedTeams(next);
+    writeJson(BOTS_KEYS.teamsClosed, next);
+  };
+  const dropTeam = (visible: string[], fromId: string, toId: string) => {
+    const next = moveTeam(visible, fromId, toId);
+    setTeamOrder(next);
+    writeJson(BOTS_KEYS.teamOrder, next);
+  };
+  const [inboxWidth, setInboxWidth] = useStored(BOTS_KEYS.inboxWidth, INBOX_DEFAULT_WIDTH, clampInboxWidth);
   const showInbox = (next: boolean) => {
     setInboxOpen(next);
     writeJson(BOTS_KEYS.inbox, next);
@@ -190,6 +236,14 @@ export function BotsView() {
     queryFn: getBots,
     refetchInterval: 4000,
   });
+  // Only to name the inbox's sections (spec 43). Rarely changes, so it is not
+  // polled: installing a team invalidates it.
+  const { data: teams } = useQuery({ queryKey: ["teams"], queryFn: getTeams, staleTime: 60_000 });
+  const teamNames = new Map((teams ?? []).map((s) => [s.id, s.name] as const));
+  // A team installed from a chat is written by the assistant, so no mutation on
+  // this page invalidates the list, and the section headed by an id it does not
+  // know would keep that id until a reload. Seeing one asks for the list again.
+  const unnamedTeam = (bots ?? []).some((b) => b.teamId && !teamNames.has(b.teamId));
 
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -206,6 +260,10 @@ export function BotsView() {
         variant: "destructive",
       }),
   });
+
+  useEffect(() => {
+    if (unnamedTeam) void qc.invalidateQueries({ queryKey: ["teams"] });
+  }, [unnamedTeam, qc]);
 
   const selected = bots?.find((b) => b.id === selectedId) ?? bots?.[0] ?? null;
 
@@ -281,9 +339,15 @@ export function BotsView() {
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
               <BotNotificationBell onOpenBot={setSelectedId} />
-              <Button size="icon-sm" variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreating(true)} aria-label="New bot" title="New bot">
+              <button
+                type="button"
+                aria-label="New"
+                title="New"
+                onClick={() => setCreating(true)}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground transition-colors hover:bg-secondary/80"
+              >
                 <Plus className="h-4 w-4" />
-              </Button>
+              </button>
             </>
           )}
         </div>
@@ -307,18 +371,100 @@ export function BotsView() {
 
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           {isLoading && <Loader2 className="mx-auto my-6 h-4 w-4 animate-spin text-muted-foreground" />}
-          {bots?.map((b) => (
-            <InboxRow
-              key={b.id}
-              bot={b}
-              collapsed={!inboxOpen}
-              active={b.id === selected?.id}
-              unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
-              onSelect={() => setSelectedId(b.id)}
-              onRename={() => setRenaming(b)}
-              onDelete={() => setDeleting(b)}
-            />
-          ))}
+          {(() => {
+            const row = (b: BotListItem) => (
+              <InboxRow
+                key={b.id}
+                bot={b}
+                collapsed={!inboxOpen}
+                active={b.id === selected?.id}
+                unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
+                onSelect={() => setSelectedId(b.id)}
+                onRename={() => setRenaming(b)}
+                onDelete={() => setDeleting(b)}
+              />
+            );
+            // Grouped only when there are two groups or more (spec 43): with no
+            // team, or with one that holds every bot, a heading says nothing.
+            const grouped = groupBots(bots ?? [], teamNames);
+            if (!grouped.grouped) return grouped.bots.map(row);
+            const sections = orderTeams(grouped.sections, teamOrder);
+            const visible = sections.flatMap((x) => (x.teamId ? [x.teamId] : []));
+            return sections.map((section, i) => {
+              const id = section.teamId;
+              const closed = Boolean(id && closedTeams.includes(id));
+              return (
+                <div key={id ?? "loose"} className={cn(i > 0 && "mt-3")}>
+                  {section.label && id ? (
+                    inboxOpen ? (
+                      <div
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggingTeam(id);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragEnd={() => setDraggingTeam(null)}
+                        onDragOver={(e) => draggingTeam && draggingTeam !== id && e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (draggingTeam) dropTeam(visible, draggingTeam, id);
+                          setDraggingTeam(null);
+                        }}
+                        className={cn(
+                          "group/team flex cursor-grab items-center gap-1 rounded px-2 pb-1 pt-1 active:cursor-grabbing",
+                          draggingTeam === id && "opacity-40",
+                          draggingTeam && draggingTeam !== id && "border-t border-dashed border-border",
+                        )}
+                      >
+                        {/* Nothing said a heading could be dragged, so nobody tried. */}
+                        <GripVertical className="-ml-1.5 h-3 w-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/team:opacity-60" />
+                        <button
+                          type="button"
+                          onClick={() => toggleTeam(id)}
+                          title={closed ? "Show its bots" : "Fold it shut"}
+                          className="flex min-w-0 flex-1 items-center gap-1 text-left"
+                        >
+                          <ChevronRight
+                            className={cn(
+                              "h-3 w-3 shrink-0 text-muted-foreground transition-transform",
+                              !closed && "rotate-90",
+                            )}
+                          />
+                          <span className="truncate text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                            {section.label}
+                          </span>
+                          <span className="shrink-0 rounded border border-border px-1 text-[9px] tracking-wide text-muted-foreground">
+                            TEAM
+                          </span>
+                          {/* Folded, the count is the only thing left saying how big it is. */}
+                          {closed && (
+                            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                              {section.bots.length}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSheetTeam(id)}
+                          aria-label={`What ${section.label} shares`}
+                          title="What they share"
+                          className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/team:opacity-100"
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      // Collapsed: a rule, since there is no room for the name.
+                      <div className="mx-auto my-1.5 h-px w-6 bg-border" />
+                    )
+                  ) : null}
+                  {!closed && section.bots.map(row)}
+                  {/* The loose bots get no heading: "Sin equipo" is a label for an absence. */}
+                  {section.teamId === null && inboxOpen && <div className="mx-2 mt-2 h-px bg-border" />}
+                </div>
+              );
+            });
+          })()}
         </nav>
 
         <div
@@ -379,6 +525,8 @@ export function BotsView() {
         onOpenSettings={(tab) => setPanel({ kind: "settings", tab: tab || null })}
         onNewBot={() => setCreating(true)}
       />
+      {/* Opened from a team's heading in the inbox, as well as from a bot's panel. */}
+      <TeamSheet teamId={sheetTeam} onClose={() => setSheetTeam(null)} onPickBot={setSelectedId} />
       <BotNotifier activeBotId={selected?.id ?? null} />
       <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={(id) => setSelectedId(id)} />
       <Dialog open={panel !== null} onOpenChange={closePanel}>
@@ -411,7 +559,7 @@ export function BotsView() {
 
 /** Rename from the inbox, without opening the bot's settings. */
 function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: () => void }) {
-  const [name, setName] = useState(bot?.name ?? "");
+  const [name, teamName] = useState(bot?.name ?? "");
   const qc = useQueryClient();
   const { toast } = useToast();
   const save = useMutation({
@@ -444,7 +592,7 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
           <Input
             autoFocus
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => teamName(e.target.value)}
             placeholder="Name"
             maxLength={60}
           />
@@ -911,6 +1059,7 @@ function BotWorkspace({
               if (takeControl) control.take();
               setComputerOpen(true);
             }}
+            onOpenBot={onOpenBot}
             onDeleted={onDeleted}
           />
         </div>

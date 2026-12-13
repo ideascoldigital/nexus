@@ -16,6 +16,8 @@ import fs from "fs/promises";
 
 import { NextResponse } from "next/server";
 
+import pkg from "../../../../package.json";
+
 import { buildGitSha } from "@/lib/build-sha";
 import { buildVersion, releaseOf } from "@/lib/build-version";
 import { REPO_URL } from "@/lib/repo";
@@ -33,6 +35,11 @@ export type AppVersion = {
   commitUrl: string | null;
   /** GitHub release page for this version. */
   releaseUrl: string;
+  /**
+   * The licence this build is published under, read from package.json rather
+   * than written into the UI: the day it changes, About says so by itself.
+   */
+  license: string;
   /** True inside the native app (sidecar) — set by its start.js. */
   native: boolean;
   /**
@@ -65,6 +72,7 @@ export async function GET() {
     // commits past the release. Only the release part names a real tag; the
     // whole string linked to a 404 on GitHub.
     releaseUrl: `${REPO_URL}/releases/tag/v${releaseOf(version)}`,
+    license: pkg.license,
     native: process.env.NEXUX_NATIVE === "1",
     image: process.env.NEXUX_IMAGE?.trim() || null,
   };

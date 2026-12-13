@@ -4,19 +4,20 @@
 //
 //   pull — read a computer's cookies over DevTools, keep only what changed in
 //          *that* browser since we last looked (its own logins/logouts), and
-//          fold that into the team store;
-//   push — set the team store's cookies in every other awake computer, and in
+//          fold that into the shared store;
+//   push — set the shared store's cookies in every other awake computer, and in
 //          each new one as it wakes.
 //
 // "Changed since we last looked" (a per-bot snapshot) is what stops a stale
 // cookie in one browser from overwriting a fresh login made in another.
 //
-// The store is credentials: ~/.nexux/team-cookies.json, mode 0600, never logged.
+// The store is credentials: ~/.nexux/shared-cookies.json, mode 0600, never logged.
 
 import fs from "node:fs";
 import path from "node:path";
 import { getConfig } from "@nexux/config";
 import { getBotCookies, setBotCookies, type BotCookie } from "@nexux/sandbox";
+import { channelSignInHosts } from "@/lib/bot-channels";
 
 // ---- Pure: keys, diffs, CDP params -------------------------------------------
 
@@ -32,6 +33,15 @@ const PERSONAL_DOMAINS = [
   /(^|\.)youtube\.com$/,
   /(^|\.)gmail\.com$/,
   /(^|\.)googleusercontent\.com$/,
+  // A browser channel (spec 43) cannot be shared at all, and not for the reason
+  // the others cannot: WhatsApp Web keeps its session in IndexedDB (keys through
+  // the CryptoKey API), and this store copies cookies and nothing else. So
+  // copying them grants no access — the other browser still shows the QR — and
+  // all it achieves is whatsapp.com cookies sitting in Chromiums that never
+  // linked a phone. Sharing a channel for real means linking a second device,
+  // which is a scan, not a copy. The list comes from the channels, so adding a
+  // channel excludes it without anyone remembering this file.
+  ...channelSignInHosts().map((h) => new RegExp(`(^|\\.)${h.replace(/\./g, "\\.")}$`)),
 ];
 
 export function isShareable(c: Pick<BotCookie, "domain">): boolean {
@@ -99,32 +109,32 @@ export function toCookieParam(c: BotCookie): Record<string, unknown> {
   return p;
 }
 
-export type TeamStore = { cookies: Record<string, BotCookie> };
+export type SharedStore = { cookies: Record<string, BotCookie> };
 
 /**
- * Fold one browser's changes into the team store. Returns what other browsers
+ * Fold one browser's changes into the shared store. Returns what other browsers
  * must apply. Only sign-ins and renewals travel — never removals: a site that
  * drops a session in one browser (a half-copied login, a security check)
  * must not sign every other bot out with it. Signing out of a site in one bot
  * therefore leaves the others signed in.
  */
 export function applyChanges(
-  team: TeamStore,
+  store: SharedStore,
   changes: { upserts: BotCookie[]; removed: string[] },
   now = Date.now() / 1000,
 ): { set: Record<string, unknown>[]; changed: boolean } {
   const set: Record<string, unknown>[] = [];
   for (const c of changes.upserts) {
     const k = cookieKey(c);
-    const prev = team.cookies[k];
+    const prev = store.cookies[k];
     if (prev && fingerprint(prev) === fingerprint(c)) continue;
-    team.cookies[k] = c;
+    store.cookies[k] = c;
     set.push(toCookieParam(c));
   }
   // Expired cookies — and sites that refuse shared sessions — have no business in the store.
-  for (const [k, c] of Object.entries(team.cookies)) {
+  for (const [k, c] of Object.entries(store.cookies)) {
     if ((!c.session && c.expires > 0 && c.expires < now) || !isShareable(c)) {
-      delete team.cookies[k];
+      delete store.cookies[k];
     }
   }
   return { set, changed: set.length > 0 };
@@ -132,8 +142,38 @@ export function applyChanges(
 
 // ---- Store on disk -----------------------------------------------------------
 
-const storePath = () => path.join(getConfig().dataDir, "team-cookies.json");
-const snapshotPath = (botId: string) => path.join(getConfig().dataDir, "team-cookies-snapshots", `${botId}.json`);
+/**
+ * Both were "team-cookies" while a team meant every bot in the workspace; spec
+ * 43 took that word for a group of them. The old names are adopted rather than
+ * left behind, because the store holds live sign-ins: starting empty would sign
+ * every bot out of every shared site at once.
+ */
+let adopted = false;
+function adoptLegacyNames(dir: string): void {
+  if (adopted) return;
+  adopted = true;
+  for (const [from, to] of [
+    ["team-cookies.json", "shared-cookies.json"],
+    ["team-cookies-snapshots", "shared-cookies-snapshots"],
+  ] as const) {
+    const old = path.join(dir, from);
+    const now = path.join(dir, to);
+    try {
+      if (fs.existsSync(old) && !fs.existsSync(now)) fs.renameSync(old, now);
+    } catch {
+      // A store we cannot adopt is one we start fresh: never fatal.
+    }
+  }
+}
+
+function inData(name: string): string {
+  const dir = getConfig().dataDir;
+  adoptLegacyNames(dir);
+  return path.join(dir, name);
+}
+
+const storePath = () => inData("shared-cookies.json");
+const snapshotPath = (botId: string) => path.join(inData("shared-cookies-snapshots"), `${botId}.json`);
 
 function readJson<T>(file: string, fallback: T): T {
   try {
@@ -151,8 +191,8 @@ function writePrivate(file: string, value: unknown): void {
   fs.chmodSync(file, 0o600);
 }
 
-export function loadTeamStore(): TeamStore {
-  return readJson<TeamStore>(storePath(), { cookies: {} });
+export function loadSharedStore(): SharedStore {
+  return readJson<SharedStore>(storePath(), { cookies: {} });
 }
 
 // ---- With computers (DevTools over docker exec) -----------------------------
@@ -165,16 +205,16 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** A computer just woke: give it the team's sign-ins, then remember what it has. */
+/** A computer just woke: give it the shared sign-ins, then remember what it has. */
 export function seedComputer(
   botId: string,
   container: string,
   dockerHost: string | null = null,
 ): Promise<void> {
   return serial(async () => {
-    const team = loadTeamStore();
+    const store = loadSharedStore();
     const now = Date.now() / 1000;
-    const live = Object.values(team.cookies).filter(
+    const live = Object.values(store.cookies).filter(
       (c) => isShareable(c) && (c.session || c.expires <= 0 || c.expires > now),
     );
     const target = { host: dockerHost };
@@ -184,10 +224,10 @@ export function seedComputer(
 }
 
 /**
- * Take what changed in one computer's browser into the team store and pass it
+ * Take what changed in one computer's browser into the shared store and pass it
  * to the other awake computers. Returns how many cookies travelled.
  *
- * The team is not necessarily on one daemon (D-85): every computer carries the
+ * The bots are not necessarily on one daemon (D-85): every computer carries the
  * host its container lives on, so a sign-in made on this machine reaches a
  * teammate on another one the same way.
  */
@@ -200,11 +240,11 @@ export function shareFromComputer(
   return serial(async () => {
     const before = readJson<Snapshot>(snapshotPath(botId), {});
     const now = await getBotCookies(container, { host: dockerHost });
-    const team = loadTeamStore();
-    const { set, changed } = applyChanges(team, diffCookies(before, now));
+    const store = loadSharedStore();
+    const { set, changed } = applyChanges(store, diffCookies(before, now));
     writePrivate(snapshotPath(botId), snapshotOf(now));
     if (!changed) return 0;
-    writePrivate(storePath(), team);
+    writePrivate(storePath(), store);
     for (const o of others) {
       try {
         const to = { host: o.dockerHost };
@@ -221,7 +261,7 @@ export function shareFromComputer(
   });
 }
 
-/** A bot is deleted: forget its snapshot (the team's sign-ins stay). */
+/** A bot is deleted: forget its snapshot (the shared sign-ins stay). */
 export function removeCookieSnapshot(botId: string): void {
   fs.rmSync(snapshotPath(botId), { force: true });
 }

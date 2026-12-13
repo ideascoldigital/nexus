@@ -2,21 +2,36 @@ import { prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { cancelBotRun, enqueueBotPrompt } from "@/lib/bot-manager";
-import { parseMailState, renderMailPrompt, toMailDraft, validAddresses, type MailState } from "@/lib/bot-mail";
+import { parseMailState, renderMailPrompt, toMailDraft, validAddresses, type MailDraft, type MailState } from "@/lib/bot-mail";
+import { paceMs, paceSchedule, spillsToTomorrow } from "@/lib/bot-pace";
 import { splitReply } from "@/lib/bot-routines";
 import { addressOf } from "@/lib/gmail";
 import { createDraft, GmailError, googleAccountsFor, sendMail } from "@/services/google";
+import { channelPaceFor } from "@/services/teams";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ botId: string; runId: string }> };
 
-const schema = z.object({
-  index: z.number().int().min(0).max(99),
-  action: z.enum(["send", "draft", "discard"]),
-  /** The card as the user left it (edits included). Required to send or save. */
-  mail: z.unknown().optional(),
-});
+const schema = z.union([
+  z.object({
+    index: z.number().int().min(0).max(99),
+    action: z.enum(["send", "draft", "discard"]),
+    /** The card as the user left it (edits included). Required to send or save. */
+    mail: z.unknown().optional(),
+  }),
+  z.object({
+    action: z.enum(["send", "draft"]),
+    /** These cards, as they were shown, approved in one go (spec 43). Two or more: one is the card's own Send. */
+    items: z
+      .array(z.object({ index: z.number().int().min(0).max(99), mail: z.unknown().optional() }))
+      .min(2)
+      // As many as a reply can hold: what caps a day's sending is the quota, not a number chosen here.
+      .max(100),
+    /** Work out the plan and write nothing, for the warning the user reads first. */
+    preview: z.boolean().optional(),
+  }),
+]);
 
 /**
  * Act on an email card in a bot's reply. When the From address is a Gmail
@@ -29,6 +44,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { botId, runId } = await params;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "index and action are required" }, { status: 400 });
+  if ("items" in parsed.data) return approveBatch(botId, runId, parsed.data);
   const { index, action } = parsed.data;
 
   const run = await prisma.botRun.findFirst({
@@ -104,4 +120,69 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
   }
   return NextResponse.json({ ok: true });
+}
+
+
+/**
+ * Approve a batch: the user read these cards in one list and said yes once
+ * (spec 43). What that buys is the scroll, not the guarantee — the batch is
+ * closed and was shown, so it is still a gate; what it never becomes is "send
+ * whatever this bot prepares".
+ *
+ * Nothing leaves here. Each card is written as `scheduled` with its own turn,
+ * and the minute tick hands them over one at a time: a dozen emails landing in
+ * a dozen seconds is what a mailbox reads as a blast. With `preview` the plan
+ * comes back and nothing is written, so the warning the user approves carries
+ * the real numbers.
+ */
+async function approveBatch(
+  botId: string,
+  runId: string,
+  data: { action: "send" | "draft"; items: { index: number; mail?: unknown }[]; preview?: boolean },
+) {
+  const run = await prisma.botRun.findFirst({
+    where: { id: runId, botId },
+    select: { id: true, status: true, result: true, mailState: true },
+  });
+  if (!run) return NextResponse.json({ error: "Run not found" }, { status: 404 });
+  const total = run.status === "completed" ? splitReply(run.result).mails.length : 0;
+
+  const state = parseMailState(run.mailState);
+  const seen = new Set<number>();
+  const drafts: { index: number; mail: MailDraft }[] = [];
+  for (const item of data.items) {
+    if (item.index >= total) return NextResponse.json({ error: "No such email in this reply" }, { status: 404 });
+    if (seen.has(item.index)) return NextResponse.json({ error: "The same email twice" }, { status: 400 });
+    seen.add(item.index);
+    if (state[item.index]) return NextResponse.json({ error: "One of these was already handled" }, { status: 409 });
+    const mail = toMailDraft(item.mail);
+    if (!mail || !validAddresses(mail.to, { required: true }) || !validAddresses(mail.cc) || !validAddresses(mail.bcc)) {
+      return NextResponse.json({ error: "One of these needs a valid To address and a subject or body" }, { status: 400 });
+    }
+    drafts.push({ index: item.index, mail });
+  }
+
+  const pace = await channelPaceFor(botId);
+  const when = paceSchedule({ count: drafts.length, ...pace });
+  const plan = {
+    count: drafts.length,
+    everyMs: paceMs({ count: drafts.length, ...pace }),
+    firstAt: when[0]!.toISOString(),
+    lastAt: when[when.length - 1]!.toISOString(),
+    spillsToTomorrow: spillsToTomorrow(when),
+    ...(pace.hours ? { hours: pace.hours } : {}),
+  };
+  if (data.preview) return NextResponse.json({ ok: true, preview: true, ...plan });
+
+  const next: MailState = { ...state };
+  drafts.forEach((d, i) => {
+    next[d.index] = { status: "scheduled", mode: data.action, mail: d.mail, at: when[i]!.toISOString() };
+  });
+  // Only if nobody acted on the reply meanwhile — a double click must not schedule twice.
+  const saved = await prisma.botRun.updateMany({
+    where: { id: run.id, mailState: run.mailState },
+    data: { mailState: JSON.stringify(next) },
+  });
+  if (saved.count === 0) return NextResponse.json({ error: "These emails were already handled" }, { status: 409 });
+  return NextResponse.json({ ok: true, ...plan });
 }

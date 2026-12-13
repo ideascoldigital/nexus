@@ -32,6 +32,10 @@ import { describeStack, validateProject } from "@/services/stack-validation";
 import { repairProjectStack } from "@/services/stack-repair";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/workspace";
 import { createProject, BootstrapError, ProjectCreateError } from "@/lib/project-create";
+import { parseTeam } from "@/lib/bot-teams";
+import type { LimitEdit } from "@/lib/bot-teams";
+import { installTeam as installWorkTeam, teamDetail, updateTeamLimits, workspaceName } from "@/services/teams";
+import { getActiveWorkspaceId } from "@/lib/workspace";
 import { editProjectFile, listProjectDir, readProjectFileLines, writeProjectFile } from "@/lib/project-files";
 import { readMailAttachments, saveMailAttachment } from "@/lib/mail-attachments";
 import { startRepoCommand, stopRepoCommand } from "@/services/local-run";
@@ -268,6 +272,102 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
 
   return {
     getProject: projectDetail,
+    /**
+     * A team built by talking has no folder, so the file arrives as text and the
+     * folder is assembled here. `dryRun` is the gate: the user agrees to what
+     * this answers, and only then is anything written (spec 43, D-125).
+     */
+    async installTeam(input) {
+      const { parsed, errors } = parseTeam(input.md);
+      if (!parsed) throw new Error(`That TEAM.md does not parse: ${errors.join("; ")}`);
+      const team = parsed.team;
+      const wanted = new Set(team.bots.flatMap((b) => b.skills));
+      const skills = input.skills.filter((s) => wanted.has(s.name));
+      const warnings = [...wanted]
+        .filter((name) => !skills.some((s) => s.name === name))
+        .map((name) => `The team names the skill "${name}" but it did not travel with it`);
+      const folder = { parsed, skills: skills.map((s) => ({ name: s.name, description: "", body: s.body })) };
+      if (input.dryRun) {
+        return {
+          team: team.name,
+          bots: team.bots.map((b) => ({ name: b.name, kind: b.kind, role: b.role ?? null })),
+          skills: skills.map((s) => s.name),
+          routines: team.bots.reduce((n, b) => n + b.routines.length, 0),
+          notes: [],
+          warnings,
+        };
+      }
+      const workspaceId = await getActiveWorkspaceId();
+      const done = await installWorkTeam({
+        folder,
+        workspaceId,
+        channelId: input.channelId ?? null,
+        sheetId: input.sheetId ?? null,
+        workspaceName: await workspaceName(workspaceId),
+      });
+      // The chat that built the team joins it and takes its name (D-127). It
+      // was a "New team" left loose at the top of the inbox once its one job
+      // was done; as a member it is where you talk to the team about itself.
+      if (opts.botId) {
+        await prisma.bot.update({
+          where: { id: opts.botId },
+          data: { teamId: done.teamId, name: team.name, role: `Looks after ${team.name}` },
+        });
+      }
+      return {
+        teamId: done.teamId,
+        team: team.name,
+        bots: done.bots,
+        skills: done.skillsAdded,
+        routines: done.routines,
+        notes: done.notes,
+        warnings,
+      };
+    },
+    async updateTeam(input) {
+      // In a team's own chat the team is the one this bot belongs to: a chat
+      // that looks after a team should not have to name it, and naming someone
+      // else's would be reaching past what it looks after.
+      const own = opts.botId
+        ? (await prisma.bot.findUnique({ where: { id: opts.botId }, select: { teamId: true } }))?.teamId ?? null
+        : null;
+      const teamId = input.teamId ?? own;
+      if (!teamId) throw new Error("Which team? This chat does not belong to one, so it needs a teamId.");
+      if (own && input.teamId && input.teamId !== own) {
+        throw new Error("This chat looks after its own team; it cannot change another one.");
+      }
+      const team = await prisma.botTeam.findUnique({ where: { id: teamId }, select: { name: true } });
+      if (!team) throw new Error("Team not found");
+
+      const before = await teamDetail(teamId);
+      const { teamId: _ignored, ...edit } = input;
+      const result = await updateTeamLimits(teamId, edit as LimitEdit);
+      if (!result.ok) throw new Error(result.errors.join("; "));
+      const after = await teamDetail(teamId);
+
+      // Read back what moved, not what was asked for: the host clamps, and a
+      // bot that reports the request would tell the user a number that is not
+      // the one in force.
+      const applied: string[] = [];
+      const say = (label: string, from: unknown, to: unknown) => {
+        if (from !== to) applied.push(`${label}: ${from ?? "none"} → ${to ?? "none"}`);
+      };
+      const limitsOf = (d: Awaited<ReturnType<typeof teamDetail>>) => ({
+        rows: d?.limits.sources[0]?.limits?.new_rows_per_day,
+        touches: d?.limits.channels[0]?.limits?.max_touches,
+        perDay: d?.limits.channels[0]?.limits?.per_prospect_per_day,
+        hours: d?.limits.channels[0]?.limits?.hours,
+        stop: d?.limits.channels[0]?.stop_if?.replies_in_last,
+      });
+      const a = limitsOf(before);
+      const b = limitsOf(after);
+      say("new rows a day", a.rows, b.rows);
+      say("touches per prospect", a.touches, b.touches);
+      say("touches a day each", a.perDay, b.perDay);
+      say("hours", a.hours, b.hours);
+      say("stops after", a.stop, b.stop);
+      return { team: team.name, applied };
+    },
     async localProcesses(projectId: string, processId?: string, tailLines = 200) {
       await assertProject(projectId);
       return projectProcesses(projectId, { processId, tailLines });

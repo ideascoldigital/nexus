@@ -522,3 +522,28 @@ test("Google Sheets: a section when connected; without it, Drive points to conne
   assert.match(withSheets, /sheets_append/);
   assert.doesNotMatch(withSheets, /connect `google-sheets`/);
 });
+
+test("a bot with a channel is told to put each message in a card, and never to send one itself", () => {
+  const sys = renderBotSystemPrompt({
+    name: "Mateo",
+    needsInputMarker: "NEEDS_INPUT:",
+    channel: {
+      id: "whatsapp-web",
+      label: "WhatsApp Web",
+      brief: "Your channel is WhatsApp Web (id whatsapp-web). It goes out as the user.",
+      cadence: "Un toque por prospecto al día, máximo 4.",
+    },
+  });
+  assert.match(sys, /# Messages on your channel/);
+  assert.match(sys, /Never send one yourself/);
+  assert.match(sys, /```touch/);
+  assert.match(sys, /"channel": "whatsapp-web"/);
+  assert.match(sys, /Un toque por prospecto al día/);
+  assert.match(sys, /Never repeat what they have already seen/);
+});
+
+test("a bot with no channel is told nothing about one", () => {
+  const sys = renderBotSystemPrompt({ name: "Solo", needsInputMarker: "NEEDS_INPUT:" });
+  assert.doesNotMatch(sys, /# Messages on your channel/);
+  assert.doesNotMatch(sys, /```touch/);
+});

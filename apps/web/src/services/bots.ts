@@ -1,13 +1,14 @@
 // Client fetchers for /api/bots (spec 31).
 
 import type { MailDraft } from "@/lib/bot-mail";
+import type { TouchDraft } from "@/lib/bot-touch";
 import type { BotShape } from "@/lib/bot-shapes";
 
 export type BotActivity = "off" | "starting" | "idle" | "working" | "error";
 
 export type Bot = {
   id: string;
-  /** The workspace whose team it is on (D-87); set from the active one at creation. */
+  /** The workspace it is on (D-87); set from the active one at creation. */
   workspaceId: string;
   name: string;
   role: string | null;
@@ -24,8 +25,13 @@ export type Bot = {
   idleMinutes: number;
   /** When the user last cleared this conversation (spec 37); the chat marks it. */
   contextClearedAt: string | null;
-  /** "bot", or "nexus" for the Nexus chat (spec 39): no computer, Nexus's own tools. */
-  kind: "bot" | "nexus";
+  /**
+   * "bot", "nexus" for the Nexus chat (spec 39), or "assistant" for a team's
+   * teammate that answers at once with no computer (spec 43).
+   */
+  kind: "bot" | "nexus" | "assistant";
+  /** The team it came from (spec 43); null for a bot made by hand. */
+  teamId: string | null;
   /** The project a Nexus chat belongs to; null on the "New project" chat. */
   projectId: string | null;
   createdAt: string;
@@ -90,6 +96,8 @@ export type BotRun = {
   subagents?: BotSubagent[];
   /** JSON MailState: what you did with each email card in the reply. */
   mailState: string | null;
+  /** What you did with each touch card in this reply (spec 43). */
+  touchState: string | null;
 };
 
 export type BotRoutine = {
@@ -157,7 +165,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 export const getBots = () => call<BotListItem[]>("/api/bots");
 
 /** `kind: "nexus"` makes a project chat (spec 39) instead of an assistant with a computer. */
-export const createBot = (input: BotInput & { kind?: "bot" | "nexus" }) =>
+export const createBot = (input: Partial<BotInput> & { kind?: "bot" | "nexus"; intent?: "project" | "team" }) =>
   call<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) });
 
 export const updateBot = (id: string, input: Partial<BotInput>) =>
@@ -186,6 +194,36 @@ export const actOnBotMail = (
   runId: string,
   body: { index: number; action: "send" | "draft" | "discard"; mail?: MailDraft },
 ) => call<{ ok: true }>(`/api/bots/${id}/runs/${runId}/mail`, { method: "POST", body: JSON.stringify(body) });
+
+/** What one approval of a batch does, or would do with `preview` (spec 43). */
+export type MailBatchPlan = {
+  count: number;
+  /** Milliseconds between one and the next. */
+  everyMs: number;
+  firstAt: string;
+  lastAt: string;
+  spillsToTomorrow: boolean;
+  /** The channel's window, when it has one. */
+  hours?: string;
+};
+
+/**
+ * Approve several emails at once (spec 43). Nothing leaves in this call: each is
+ * given its turn and the tick hands them over one at a time. With `preview` the
+ * plan comes back and nothing is written.
+ */
+export const approveBotMailBatch = (
+  id: string,
+  runId: string,
+  body: { action: "send" | "draft"; items: { index: number; mail: MailDraft }[]; preview?: boolean },
+) => call<{ ok: true } & MailBatchPlan>(`/api/bots/${id}/runs/${runId}/mail`, { method: "POST", body: JSON.stringify(body) });
+
+/** Approve or discard a touch card (spec 43). The tap is this call, not chat text. */
+export const actOnBotTouch = (
+  id: string,
+  runId: string,
+  body: { index: number; action: "send" | "discard"; touch?: TouchDraft },
+) => call<{ ok: true }>(`/api/bots/${id}/runs/${runId}/touch`, { method: "POST", body: JSON.stringify(body) });
 
 export const cancelBotRun = (id: string, runId: string) =>
   call<{ ok: true }>(`/api/bots/${id}/runs/${runId}`, { method: "DELETE" });

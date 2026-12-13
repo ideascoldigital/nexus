@@ -28,6 +28,7 @@ export const SCOPES = [
   "sheets:read",
   "sheets:write",
   "calls:write",
+  "teams:write",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];
@@ -36,6 +37,63 @@ export type Scope = (typeof SCOPES)[number];
 // must not import a package to render a settings checkbox, and this package
 // must not import the app. `scopes.test.ts` in apps/web asserts the two agree,
 // so the duplication cannot drift silently.
+
+export type InstallTeamInput = {
+  /** A TEAM.md: front matter plus the README body, exactly as the portable file. */
+  md: string;
+  /** The skills it names, as text — they travel with the team or it hands over nothing. */
+  skills: { name: string; body: string }[];
+  /** The user's pick, not the team's: a channel id (whatsapp-web, telegram-web, simplifybot, gmail). */
+  channelId?: string;
+  /** A spreadsheet they already have, when the team keeps a store. */
+  sheetId?: string;
+  /** Say what it would write and write nothing. */
+  dryRun?: boolean;
+};
+
+export type InstallTeamResult = {
+  teamId?: string;
+  team: string;
+  bots: { id?: string; name: string; kind: string; role?: string | null }[];
+  skills: string[];
+  routines: number;
+  notes: string[];
+  /** Problems worth showing the user: a skill the file names but did not travel. */
+  warnings: string[];
+};
+
+/**
+ * Changing what a team shares, from the chat that looks after it (D-127).
+ *
+ * The same few numbers the detail sheet edits, and no more: nothing a bot owns
+ * — a job, an instruction, a routine — is editable here, so there is never a
+ * second place to change it. What this cannot do is as deliberate as what it
+ * can: the breaker has a floor and approval has no switch, and both refusals
+ * live in the host, not in this description.
+ */
+export type UpdateTeamInput = {
+  /** Leave it out in a team's own chat: it changes the team it belongs to. */
+  teamId?: string;
+  /** New rows a day, on the source that feeds the team. */
+  newRowsPerDay?: number;
+  /** Touches per prospect, in all. */
+  maxTouches?: number;
+  /** Touches per prospect in one day. */
+  perProspectPerDay?: number;
+  /** "08:00-12:00", or null for any time of day. */
+  hours?: string | null;
+  /** Messages in a row with no reply before the channel stops. */
+  stopAfter?: number;
+  /** Which channel or source, when the team has more than one. */
+  channelId?: string;
+  sourceId?: string;
+};
+
+export type UpdateTeamResult = {
+  team: string;
+  /** What changed, one short line each, ready to read back to the user. */
+  applied: string[];
+};
 
 export type ProjectSummary = {
   id: string;
@@ -195,6 +253,16 @@ export type SandboxOptions = {
 export type NexuxContext = {
   listProjects(): Promise<ProjectSummary[]>;
   /** A project with its repositories and where each one's clone stands. */
+  /**
+   * Install a work team (spec 43) from the file Nexus wrote with the user, not
+   * from a folder on disk: a team built by talking has no folder, and asking
+   * for a path would be asking them to be the file system. With `dryRun` it
+   * answers what it would write and writes nothing.
+   */
+  installTeam(input: InstallTeamInput): Promise<InstallTeamResult>;
+  /** Changes the numbers a team shares; refuses what the sheet refuses. */
+  updateTeam(input: UpdateTeamInput): Promise<UpdateTeamResult>;
+
   getProject(projectId: string): Promise<ProjectDetail | null>;
   /** Git repositories under a folder on the Nexus machine; null if not a folder. */
   scanDirectory(directory: string): Promise<{ directory: string; repos: ScannedRepo[] } | null>;

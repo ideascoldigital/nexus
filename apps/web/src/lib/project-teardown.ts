@@ -1,3 +1,5 @@
+// What goes with a bot when it is deleted, and what goes with a project.
+//
 // Deleting a project chat takes its project with it (spec 39): its sandboxes
 // are destroyed first — real machines, a container or a cloud VM that would
 // otherwise run on unowned — then the project row and its seed files go. The
@@ -8,8 +10,12 @@ import fs from "node:fs/promises";
 
 import { prisma } from "@nexux/db";
 
+import { stopBotSession } from "@/lib/bot-manager";
+import { removeBotFiles } from "@/lib/bot-files";
+import { removeBotProfile } from "@/lib/bot-workspace";
 import { seedsRoot } from "@/lib/seed/store";
 import { requestDestroy } from "@/lib/sandbox-manager";
+import { removeCookieSnapshot } from "@/lib/shared-cookies";
 
 const POLL_MS = 5_000;
 const MAX_MS = 30 * 60_000;
@@ -60,4 +66,23 @@ export function tearDownProject(projectId: string): void {
       running.delete(projectId);
     }
   })();
+}
+
+/**
+ * Everything that goes with one bot: its computer, its files, its browser
+ * profile, its cookies, and the project it was the last chat of. The row goes
+ * too, so deleting a single bot and deleting a whole team cannot drift apart.
+ * A bot that is already gone is not an error: the caller read the list first.
+ */
+export async function tearDownBot(botId: string): Promise<{ removingProject: boolean }> {
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, kind: true, projectId: true } });
+  if (!bot) return { removingProject: false };
+  const project = bot.kind === "nexus" && bot.projectId && (await projectGoesWithChat(bot.projectId, botId)) ? bot.projectId : null;
+  await stopBotSession(botId, { delete: true });
+  await prisma.bot.delete({ where: { id: botId } });
+  removeBotFiles(botId);
+  removeBotProfile(botId);
+  removeCookieSnapshot(botId);
+  if (project) tearDownProject(project);
+  return { removingProject: Boolean(project) };
 }

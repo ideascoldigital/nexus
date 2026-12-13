@@ -241,6 +241,7 @@ export {
   BOT_CHOICES_FENCE,
   BOT_HANDOFF_FENCE,
   BOT_MAIL_FENCE,
+  BOT_TOUCH_FENCE,
   BOT_CHROME_PROFILE,
   getBotCookies,
   getBotPages,

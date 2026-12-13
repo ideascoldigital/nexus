@@ -60,7 +60,7 @@ import { probeColumns } from "@/lib/docker-endpoints";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
 import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot-workspace";
-import { seedComputer, shareFromComputer } from "@/lib/team-cookies";
+import { seedComputer, shareFromComputer } from "@/lib/shared-cookies";
 import { drivingPageMove, startPageWatch, type PageMove } from "@/lib/bot-page-watch";
 import {
   findTeammate,
@@ -74,10 +74,13 @@ import {
   replyForClaude,
   replyRun,
 } from "@/lib/bot-handoffs";
-import { mailForClaude, mailRun } from "@/lib/bot-mail";
+import { dueScheduled, mailForClaude, mailRun, parseMailState, renderMailPrompt } from "@/lib/bot-mail";
+import { addressOf } from "@/lib/gmail";
+import { touchForClaude, touchRun } from "@/lib/bot-touch";
+import { channelForBot } from "@/services/teams";
 import { validateBotMcpServers } from "@/lib/bot-mcp";
 import { grantVault, revokeVault } from "@/lib/bot-vault-access";
-import { googleAccountsFor } from "@/services/google";
+import { createDraft, googleAccountsFor, sendMail } from "@/services/google";
 import { botMayUse, FILLABLE, resolveSecretRefs, type VaultType } from "@/lib/vault-items";
 import { applyRoutineSpecs, hostTimezone, nextRoutineRun } from "@/lib/bot-routine-store";
 import { describeCron, parseRoutineBlocks, renderRoutinePrompt, splitReply } from "@/lib/bot-routines";
@@ -387,7 +390,7 @@ const SHARE_EVERY_MS = 30_000;
 const lastShare = ((globalThis as unknown as { nexuxLastShare?: Map<string, number> }).nexuxLastShare ??= new Map());
 
 /**
- * Shared sign-ins (team-cookies.ts): take what changed in this computer's
+ * Shared sign-ins (shared-cookies.ts): take what changed in this computer's
  * browser to the team and to every other awake computer. Best effort — a
  * failure never stops a bot.
  */
@@ -700,6 +703,8 @@ async function drain(sessionId: string): Promise<void> {
     const [gmail, calendar, drive, sheets] = await Promise.all([googleFor("gmail"), googleFor("calendar"), googleFor("drive"), googleFor("sheets")]);
     // Phone calls (D-123): the call tool, when calls are set up and this bot may call.
     const canCall = nexusReachable && (await botCallSettings(session.botId).then((c) => c.allowed).catch(() => false));
+    // The channel its team gave it (spec 43), so it writes cards instead of sending.
+    const channel = await channelForBot(session.botId).catch(() => null);
     const systemPrompt = renderBotSystemPrompt({
       name: session.bot.name,
       role: session.bot.role,
@@ -725,6 +730,7 @@ async function drain(sessionId: string): Promise<void> {
       sheets: sheets.map((a) => a.email),
       // Catalog apps it lacks, which it can ask for with a connect card. The
       // Google apps go through Nexus, so only when this computer reaches it.
+      ...(channel ? { channel } : {}),
       connectable: APP_CONNECTORS.filter((c) =>
         c.kind === "mcp"
           ? !mcpServers?.[c.id]
@@ -782,6 +788,10 @@ async function drain(sessionId: string): Promise<void> {
     // The user approved an email on its card: send (or save) it as written.
     const mail = mailRun(run.prompt);
     if (mail) prompt = prompt.replace(run.prompt, mailForClaude(mail));
+    // The user approved a message on its card (spec 43): send it on its channel,
+    // as written, and write the touch down.
+    const touch = touchRun(run.prompt);
+    if (touch) prompt = prompt.replace(run.prompt, touchForClaude(touch.touch));
     // Skills it has loaded (spec 38), read from the library now so an edit
     // there reaches the next prompt. A skill that cannot be read is skipped.
     const skills = await botSkillFiles(session.botId).catch((err) => {
@@ -1151,6 +1161,91 @@ export async function fireDueRoutines(now = new Date()): Promise<number> {
   return fired;
 }
 
+/**
+ * Hand over the emails a batch approval scheduled and whose turn has come
+ * (spec 43). One approval covers a dozen, and they leave one at a time, so this
+ * belongs on the tick and not in the request that approved them: closing the tab
+ * must not stop what the user already said yes to, and a process that was down
+ * must not catch up in a burst. One a tick per reply does both — the tick is a
+ * minute and the pace is never shorter.
+ *
+ * A send that fails gives the card back, exactly as the card's own Send does:
+ * the user sees it pending again rather than a silent retry loop.
+ */
+export async function fireDueMail(now = new Date()): Promise<number> {
+  const waiting = await prisma.botRun.findMany({
+    where: { mailState: { contains: '"scheduled"' } },
+    select: { id: true, botId: true, mailState: true },
+  });
+  let sent = 0;
+  for (const run of waiting) {
+    const state = parseMailState(run.mailState);
+    const next = dueScheduled(state, now)[0];
+    if (!next) continue;
+    const { index, mode, mail } = next;
+
+    const accounts = await googleAccountsFor(run.botId);
+    const from = mail.from ? addressOf(mail.from) : accounts.length === 1 ? accounts[0]!.email : "";
+    const account = accounts.find((a) => a.email === from);
+
+    // Claim it before it goes anywhere, so a second tick cannot send it twice.
+    const claimed = { ...state };
+    let queuedId: string | null = null;
+    if (account) {
+      claimed[index] = { status: "delivered", mode, mail: { ...mail, from: account.email }, at: new Date().toISOString() };
+    } else {
+      try {
+        const queued = await enqueueBotPrompt(run.botId, renderMailPrompt({ sourceRunId: run.id, index, mode, mail }));
+        queuedId = queued.id;
+        claimed[index] = { status: "sent", runId: queued.id, mode };
+      } catch (err) {
+        console.error("[bots] a scheduled email could not reach its bot:", err instanceof Error ? err.message : err);
+        await giveBackCard(run, state, index);
+        continue;
+      }
+    }
+    const ok = await prisma.botRun.updateMany({
+      where: { id: run.id, mailState: run.mailState },
+      data: { mailState: JSON.stringify(claimed) },
+    });
+    if (ok.count === 0) {
+      // Someone acted on the reply meanwhile: undo what we started, change nothing.
+      if (queuedId) await cancelBotRun(run.botId, queuedId).catch(() => {});
+      continue;
+    }
+    if (account) {
+      try {
+        const out = { ...mail, from: account.email };
+        if (mode === "send") await sendMail(account.id, out);
+        else await createDraft(account.id, out);
+      } catch (err) {
+        console.error("[bots] a scheduled email did not go out:", err instanceof Error ? err.message : err);
+        await prisma.botRun.updateMany({
+          where: { id: run.id, mailState: JSON.stringify(claimed) },
+          data: { mailState: run.mailState },
+        });
+        continue;
+      }
+    }
+    sent++;
+  }
+  return sent;
+}
+
+/** Put a card back as it was, for the user to retry or discard. */
+async function giveBackCard(
+  run: { id: string; mailState: string | null },
+  state: ReturnType<typeof parseMailState>,
+  index: number,
+): Promise<void> {
+  const back = { ...state };
+  delete back[index];
+  await prisma.botRun.updateMany({
+    where: { id: run.id, mailState: run.mailState },
+    data: { mailState: JSON.stringify(back) },
+  });
+}
+
 // ---- Idle reaping + recovery -------------------------------------------------------
 
 /** Sessions with nothing pending and no prompt for `idleMinutes`. */
@@ -1299,6 +1394,7 @@ export async function recoverBots(): Promise<void> {
     g.nexuxBotReaper = setInterval(() => {
       reapIdleBots().catch((err) => console.error("[bots] idle reaper failed:", err));
       fireDueRoutines().catch((err) => console.error("[bots] routine tick failed:", err));
+      fireDueMail().catch((err) => console.error("[bots] mail tick failed:", err));
     }, REAPER_INTERVAL_MS);
     g.nexuxBotReaper.unref?.();
   }

@@ -133,6 +133,10 @@ const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
     label: "Phone you",
     detail: "Call your phone with the chat's voice agent (Settings → Channels → Calls) — only in the Nexus chat.",
   },
+  "teams:write": {
+    label: "Install work teams",
+    detail: "Create the bots, skills and routines of a work team you agreed to (spec 43).",
+  },
 };
 
 /** The one scope worth a second look before handing the token to something. */

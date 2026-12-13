@@ -11,6 +11,7 @@ import {
   parseClaudeOutput,
   timeoutMessage,
   renderNexusIntro,
+  renderTeamIntro,
   renderNexusSystemPrompt,
   renderNexusTeam,
   mentionedTeammates,
@@ -261,4 +262,42 @@ test("/compact alone is the command; how full the chat is comes from its own las
   assert.equal(shouldCompact({ used: 166_000, window: 1_000_000 }), false);
   assert.equal(contextUse("not json\n" + result(200_000)), null);
   assert.equal(shouldCompact(null), false);
+});
+
+test("the same chat opens a team: the questions that change between companies, no folder", () => {
+  const intro = renderTeamIntro(null);
+  assert.match(intro, /^\[nexux:intro\]/);
+  assert.match(intro, /choices/, "each question is a tap, not an essay");
+  // The channel is first because it is what does not transfer: what a personal
+  // number measures says nothing about a business template (spec 43).
+  assert.ok(
+    intro.indexOf("Where do they write") < intro.indexOf("already have a skill"),
+    "the channel is asked before the skill",
+  );
+  assert.match(intro, /nexux_install_team \(dryRun first, always\)/);
+  assert.match(intro, /Never install without showing it first/);
+  assert.match(intro, /Do not ask them for a folder or a path/, "that was the thing to get rid of");
+});
+
+test("a team chat is created by the same route, and greets as a team", async () => {
+  const res = await createBotRoute(
+    new Request("http://x/api/bots", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      // Empty, as the dialog sends it: the schema's min(1) refused this and the
+      // quiet line answered with "Could not create the bot (400)".
+      body: JSON.stringify({ kind: "nexus", intent: "team", name: "" }),
+    }) as never,
+  );
+  assert.equal(res.status, 201);
+  const chat = await res.json();
+  assert.equal(chat.kind, "nexus");
+  assert.equal(chat.role, "New team");
+  for (let i = 0; i < 20; i++) {
+    if (await prisma.botRun.count({ where: { botId: chat.id } })) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  const run = await prisma.botRun.findFirst({ where: { botId: chat.id } });
+  assert.match(run?.prompt ?? "", /work team/, "the team opening, not the project one");
+  assert.doesNotMatch(run?.prompt ?? "", /where the code comes from/);
 });

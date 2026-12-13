@@ -237,11 +237,11 @@ Grok transcripts (all bots share `/workspace`). So: one computer per bot
   every computer; each bot works in `/workspace/<slug>/` (its cwd).
 - **Persistent browser:** `~/.nexux/bot-profiles/<botId>` mounted as the
   Chromium profile (`--password-store=basic`; stale Singleton locks cleared).
-- **Shared sign-ins** (`lib/team-cookies.ts`): cookies move over DevTools
+- **Shared sign-ins** (`lib/shared-cookies.ts`): cookies move over DevTools
   (`cookies.js get|set` in the image). After each run, every 30 s while the
   screen is open, and before sleeping, a computer's *own* changes (diffed
   against its snapshot, so a stale browser never overwrites a fresh login)
-  go into `~/.nexux/team-cookies.json` (0600) and to every awake computer;
+  go into `~/.nexux/shared-cookies.json` (0600) and to every awake computer;
   a waking computer is seeded with the store. Host-only cookies are set by
   URL. Removals never travel: a site dropping a session in one browser must
   not sign every bot out.

@@ -28,11 +28,18 @@ type Props = {
   /** The run that sends this card, once you pressed Send (from the feed). */
   sendRun: BotRun | undefined;
   onChange: () => void;
+  /** Inside a batch the text lives in the list, so one approval sends what was shown. */
+  value?: MailDraft;
+  onEdit?: (mail: MailDraft) => void;
+  /** Inside a batch the list carries Discard and Send for the whole set. */
+  hideActions?: boolean;
 };
 
-export function MailCard({ botId, runId, index, draft, state, sendRun, onChange }: Props) {
+export function MailCard({ botId, runId, index, draft, state, sendRun, onChange, value, onEdit, hideActions }: Props) {
   const { toast } = useToast();
-  const [mail, setMail] = useState<MailDraft>(draft);
+  const [own, setOwn] = useState<MailDraft>(draft);
+  const mail = value ?? own;
+  const setMail: (mail: MailDraft) => void = onEdit ?? setOwn;
   const act = useMutation({
     mutationFn: (action: MailMode | "discard") =>
       actOnBotMail(botId, runId, { index, action, ...(action === "discard" ? {} : { mail }) }),
@@ -45,7 +52,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange 
       }),
   });
 
-  if (state?.status === "discarded") {
+  if (state?.status === "discarded" && !hideActions) {
     return (
       <p className="flex items-center gap-1.5 px-1 text-[12px] text-muted-foreground">
         <X className="h-3 w-3" />
@@ -69,8 +76,8 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange 
   const busy = act.isPending;
 
   return (
-    <div className="w-full max-w-[560px] rounded-2xl bg-card px-4 pt-3.5 pb-3">
-      <div className="flex items-center gap-2 pb-3 text-[12px] text-muted-foreground">
+    <div className={cn("w-full max-w-[560px] rounded-2xl bg-card px-4 pt-3.5 pb-3", hideActions && "max-w-none rounded-none bg-transparent px-0 pt-0")}>
+      <div className={cn("flex items-center gap-2 pb-3 text-[12px] text-muted-foreground", hideActions && "hidden")}>
         <Mail className="h-3.5 w-3.5" />
         Mail
       </div>
@@ -119,7 +126,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange 
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-3 pt-3">
+      <div className={cn("flex items-center justify-end gap-3 pt-3", hideActions && "hidden")}>
         {locked ? (
           delivered ? (
             <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">

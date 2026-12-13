@@ -96,7 +96,7 @@ export function AgentConfigDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-7xl max-h-[90vh] p-0 gap-0">
+      <DialogContent className="max-h-[90vh] gap-0 p-0 sm:max-w-7xl">
         <DialogHeader className="px-6 pt-6 pb-4">
           <DialogTitle>Create New Agent with AI Assistant</DialogTitle>
           <DialogDescription>

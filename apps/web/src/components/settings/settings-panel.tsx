@@ -24,10 +24,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Container,
+  Info,
   Search,
   Server,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AboutSection } from "@/components/settings/about";
 import { ApiTokensSection } from "@/components/settings/api-tokens";
 import { BackupMigrationSection } from "@/components/settings/backup-migration";
 import { AppearanceSection } from "@/components/settings/appearance";
@@ -169,6 +171,7 @@ const SETTINGS_TABS = [
   "machines",
   "api",
   "workspaces",
+  "about",
 ] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 const TAB_STORAGE_KEY = "nexux:settings:tab";
@@ -186,7 +189,7 @@ const PANEL_SECTIONS: Record<SettingsPanelKind, readonly SettingsTab[]> = {
   settings: [
     "vault", "ai", "cloud", "git",
     "connectors", "communications", "integrations",
-    "workspaces", "machines", "api", "terminal", "appearance", "desktop", "backup",
+    "workspaces", "machines", "api", "terminal", "appearance", "desktop", "backup", "about",
   ],
 };
 const PANEL_COPY: Record<SettingsPanelKind, { title: string; subtitle: string }> = {
@@ -326,6 +329,12 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
         icon: DatabaseBackup,
         description:
           "Nexus hosts to move onto, and taking your configuration with you.",
+      },
+      {
+        id: "about",
+        label: "About Nexus",
+        icon: Info,
+        description: "Which build is running, the commit it came from, and whether anything newer is published.",
       },
     ],
   },
@@ -632,6 +641,12 @@ export function SettingsPanel({
 
               {/* Create the machine first, then move configuration onto it. */}
               {activeTab === "backup" && <SubPageList pages={SUB_PAGES.backup!} back="Backup & migration" />}
+
+              {activeTab === "about" && (
+                <div className="nexux-flat space-y-6">
+                  <AboutSection />
+                </div>
+              )}
             </div>
           </div>
       </div>

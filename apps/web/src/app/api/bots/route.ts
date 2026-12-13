@@ -76,21 +76,29 @@ export async function POST(req: NextRequest) {
   // A project chat (spec 39): Nexus's own tools, no computer. It creates the
   // project with you and then belongs to it.
   if (body && typeof body === "object" && (body as { kind?: unknown }).kind === NEXUS_KIND) {
-    const parsedChat = botInputSchema.pick({ name: true, color: true, shape: true }).partial().safeParse(body);
+    // A chat names itself when the caller does not, so an empty name is not an
+    // error here — it is the dialog saying "you pick one".
+    const { name: given, ...rest } = body as { name?: unknown };
+    const parsedChat = botInputSchema
+      .pick({ name: true, color: true, shape: true })
+      .partial()
+      .safeParse(typeof given === "string" && !given.trim() ? rest : body);
     if (!parsedChat.success) {
       return NextResponse.json({ error: parsedChat.error.flatten() }, { status: 400 });
     }
+    // Same chat, two openings: a project (spec 39) or a work team (spec 43).
+    const intent = (body as { intent?: unknown }).intent === "team" ? "team" : "project";
     const chat = await prisma.bot.create({
       data: {
         workspaceId: await getActiveWorkspaceId(),
         kind: NEXUS_KIND,
-        name: parsedChat.data.name || "New project",
-        role: "New project",
+        name: parsedChat.data.name || (intent === "team" ? "New team" : "New project"),
+        role: intent === "team" ? "New team" : "New project",
         color: parsedChat.data.color ?? "#6366f1",
         shape: parsedChat.data.shape ?? "hexagon",
       },
     });
-    void startNexusChat(chat.id).catch((err) =>
+    void startNexusChat(chat.id, intent).catch((err) =>
       console.warn("[nexus] intro skipped:", err instanceof Error ? err.message : err),
     );
     return NextResponse.json(chat, { status: 201 });

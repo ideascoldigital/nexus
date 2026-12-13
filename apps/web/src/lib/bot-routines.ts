@@ -14,6 +14,7 @@ import { splitAttachments } from "@/lib/bot-attachments";
 import { parseChoices, type BotChoices } from "@/lib/bot-choices";
 import { handoffRun, parseHandoffBlocks, replyRun, type HandoffSpec } from "@/lib/bot-handoffs";
 import { mailRun, parseMailBlocks, type MailDraft } from "@/lib/bot-mail";
+import { parseTouchBlocks, touchRun, type TouchDraft } from "@/lib/bot-touch";
 import { parseRestartBlocks, restartedRun, type RestartSpec } from "@/lib/bot-restart";
 import { parseConnectBlocks, type ConnectSpec } from "@/lib/bot-connect";
 import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
@@ -61,18 +62,21 @@ export function splitReply(text: string | null | undefined): {
   routines: RoutineSpec[];
   handoffs: HandoffSpec[];
   mails: MailDraft[];
+  /** Messages for a person to approve before they go out on a channel (spec 43). */
+  touches: TouchDraft[];
   restart: RestartSpec | null;
   connects: ConnectSpec[];
 } {
   const { body: withoutRoutines, routines } = parseRoutineBlocks(text);
   const { body: withoutMails, mails } = parseMailBlocks(withoutRoutines);
-  const { body: withoutRestart, restart } = parseRestartBlocks(withoutMails);
+  const { body: withoutTouches, touches } = parseTouchBlocks(withoutMails);
+  const { body: withoutRestart, restart } = parseRestartBlocks(withoutTouches);
   const { body: withoutConnects, connects } = parseConnectBlocks(withoutRestart);
   const { body, handoffs } = parseHandoffBlocks(withoutConnects);
   const choices = parseChoices(body);
   // NEEDS_INPUT: is for the app (it flags the reply), not for reading.
   const shown = (choices ? choices.body : body).replace(/^NEEDS_INPUT:\s*/gm, "").trim();
-  return { body: shown, choices, routines, handoffs, mails, restart, connects };
+  return { body: shown, choices, routines, handoffs, mails, touches, restart, connects };
 }
 
 // ---- Runs a routine fires ------------------------------------------------------
@@ -222,6 +226,8 @@ export function promptLabel(prompt: string): string {
   if (from) return `Message from ${from.fromName}`;
   const mail = mailRun(prompt);
   if (mail) return `${mail.mode === "send" ? "Sending" : "Saving a draft"} · ${mail.mail.subject || mail.mail.to}`;
+  const touch = touchRun(prompt);
+  if (touch) return `Sending · ${touch.touch.prospect || touch.touch.to}`;
   const back = replyRun(prompt);
   if (back) return `Continuing with ${back.teammateName}'s answer`;
   const { text, attachments } = splitAttachments(prompt);

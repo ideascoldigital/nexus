@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { handoffRun, replyRun } from "@/lib/bot-handoffs";
 import { mailRun } from "@/lib/bot-mail";
+import { touchRun } from "@/lib/bot-touch";
 import { validateBotMcpServers, type BotMcpServers } from "@/lib/bot-mcp";
 import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
 import { restartedRun } from "@/lib/bot-restart";
@@ -280,6 +281,8 @@ export function botPreview(
     if (back) return `${back.teammateName} replied`;
     const mail = mailRun(run.prompt);
     if (mail) return `${mail.mode === "send" ? "Sending" : "Saving draft"} · ${clean(mail.mail.subject)}`;
+    const touch = touchRun(run.prompt);
+    if (touch) return `Sending · ${clean(touch.touch.prospect || touch.touch.to)}`;
     const { text, attachments } = splitAttachments(run.prompt);
     const files = attachments.length ? `📎 ${attachments.length === 1 ? attachments[0]!.name : `${attachments.length} files`}` : "";
     return `You: ${[clean(text), files].filter(Boolean).join(" ")}`;
@@ -290,6 +293,10 @@ export function botPreview(
   if (reply.choices) return clean(reply.choices.question);
   if (reply.body) return clean(reply.body);
   if (reply.mails.length) return reply.mails.length === 1 ? `Email to review · ${clean(reply.mails[0]!.subject)}` : `${reply.mails.length} emails to review`;
+  if (reply.touches.length)
+    return reply.touches.length === 1
+      ? `Para aprobar · ${clean(reply.touches[0]!.prospect || reply.touches[0]!.to)}`
+      : `${reply.touches.length} mensajes para aprobar`;
   if (reply.handoffs.length) return `Sent to ${reply.handoffs[0]!.to}`;
   if (reply.routines.length) return `Updated routine · ${reply.routines[0]!.name}`;
   if (reply.connects.length) return `Wants to connect ${connectorById(reply.connects[0]!.app)?.name ?? reply.connects[0]!.app}`;

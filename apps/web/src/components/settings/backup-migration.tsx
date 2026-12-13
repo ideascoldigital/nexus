@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   Upload,
+  Users,
 } from "lucide-react";
 
 import {
@@ -34,6 +35,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { TeamInstallDialog } from "@/components/bots/team-install-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -86,10 +88,32 @@ function totals(plan: ImportPlan) {
 }
 
 export function BackupMigrationSection() {
+  const [team, setTeam] = useState(false);
   return (
     <div className="space-y-6">
       <ExportCard />
       <ImportCard />
+      {/* The other thing that arrives from outside: somebody's team folder.
+          Making your own is a conversation in the New bot dialog (D-127); this
+          is for a folder a person handed you, which is why it lives here. */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-4 w-4" />
+            Import a team folder
+          </CardTitle>
+          <CardDescription>
+            A `TEAM.md` and its skills from someone else&apos;s Nexus. You see what it would write before
+            anything is written.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="secondary" onClick={() => setTeam(true)}>
+            Read a folder…
+          </Button>
+        </CardContent>
+      </Card>
+      <TeamInstallDialog open={team} onClose={() => setTeam(false)} />
     </div>
   );
 }
