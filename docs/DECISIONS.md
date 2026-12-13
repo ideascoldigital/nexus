@@ -1273,3 +1273,11 @@ The user chose to use the API as it is (2026-12-11). Messaging goes only through
 - **Rules per bot:** in the bot's Settings, its tasks call the user like every bot (the general rules), by its own rules (events and minimum minutes), or never ("only when it decides"). Kept in the connector's `_botRules` state, keyed by bot id. "Like every bot" is the absence of an entry.
 
 **Not done:** the call can't act on the bot (no "answer it by voice"). The agent only tells the user what happened.
+
+## D-124 — A project chat that outgrew Claude's context recovers on its own (2026-12-13)
+
+The Nexus chat resumes one Claude Code session forever (`--resume`). Once that conversation no longer fits, Claude Code answers "Prompt is too long", and since the failed run keeps the same session, every message after fails the same way.
+
+- **Compact, then ask again:** on that error Nexus runs Claude Code's own `/compact` on the session (`claude -p "/compact" --resume …`, same isolation as any message) and sends the message again in the compacted session. Its summary keeps what the chat knew.
+- **Else a new conversation:** if compacting fails or it still does not fit, the message goes to a fresh session, preceded by the chat's latest 12 exchanges (each cut to 1,500 characters) marked as context, not to be answered again.
+- Only that error triggers it: any other failure is the message's own and is shown as before, so work is never run twice for it.

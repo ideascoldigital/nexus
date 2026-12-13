@@ -218,18 +218,35 @@ async function drain(botId: string): Promise<void> {
     const started = Date.now();
     let outcome: RunOutcome;
     try {
-      outcome = await runClaude({
-        runId: run.id,
-        botId,
-        prompt,
-        teammates,
-        resume: run.session.claudeSessionId,
-        token: grant.token,
-        project: run.bot.project,
-        claudeCredentialId: run.bot.claudeCredentialId,
-        model: run.bot.model,
-        effort: run.bot.effort,
-      });
+      const ask = (o: { prompt: string; resume: string | null; compact?: boolean }) =>
+        runClaude({
+          runId: run.id,
+          botId,
+          teammates,
+          token: grant.token,
+          project: run.bot.project,
+          claudeCredentialId: run.bot.claudeCredentialId,
+          model: run.bot.model,
+          effort: run.bot.effort,
+          ...o,
+        });
+      outcome = await ask({ prompt, resume: run.session.claudeSessionId });
+      // The chat outgrew what Claude can read at once: every message after
+      // would fail the same way. Compact it and ask again; if even that does
+      // not fit, a new conversation that starts from the latest messages.
+      if (!outcome.ok && !outcome.canceled && run.session.claudeSessionId && isPromptTooLong(outcome.error)) {
+        const compacted = await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true });
+        outcome =
+          compacted.ok && compacted.sessionId
+            ? await ask({ prompt, resume: compacted.sessionId })
+            : compacted;
+        // Only when it still does not fit: another failure is that message's own.
+        const stillTooLong = !compacted.ok || isPromptTooLong(outcome.error);
+        if (!outcome.ok && !outcome.canceled && stillTooLong) {
+          const recap = await recentExchanges(run.session.id, run.id);
+          outcome = await ask({ prompt: withRecap(prompt, recap), resume: null });
+        }
+      }
     } catch (err) {
       outcome = { ok: false, error: err instanceof Error ? err.message : String(err) };
     } finally {
@@ -618,12 +635,47 @@ export function nexusClaudeArgs(opts: {
   ];
 }
 
+/** Claude Code's answer when the conversation no longer fits its context. */
+export function isPromptTooLong(error: string | undefined): boolean {
+  return /prompt is too long|context (window|length) exceeded|exceeds? the (maximum )?context/i.test(error ?? "");
+}
+
+/** The last messages of a chat, for a conversation that has to start over. */
+async function recentExchanges(sessionId: string, exceptRunId: string): Promise<{ prompt: string; result: string | null }[]> {
+  const runs = await prisma.botRun.findMany({
+    where: { sessionId, id: { not: exceptRunId }, status: "completed" },
+    orderBy: { createdAt: "desc" },
+    take: RECAP_MESSAGES,
+    select: { prompt: true, result: true },
+  });
+  return runs.reverse();
+}
+
+const RECAP_MESSAGES = 12;
+const RECAP_CHARS = 1_500;
+
+/** The message, after what was said last, when the old conversation is gone. Pure, for tests. */
+export function withRecap(prompt: string, recap: { prompt: string; result: string | null }[]): string {
+  if (recap.length === 0) return prompt;
+  const cut = (t: string) => (t.length > RECAP_CHARS ? `${t.slice(0, RECAP_CHARS)}…` : t);
+  return [
+    "(This chat grew too long to continue as it was, so this is a new conversation. The latest messages, for context — do not answer them again:)",
+    "",
+    ...recap.flatMap((r) => [`User: ${cut(r.prompt)}`, `You: ${cut(r.result ?? "")}`, ""]),
+    "(The user's new message:)",
+    "",
+    prompt,
+  ].join("\n");
+}
+
 async function runClaude(opts: {
   runId: string;
   botId: string;
   prompt: string;
   teammates: NexusTeammate[];
   resume: string | null;
+  /** Claude Code's own /compact on the resumed session, nothing else. */
+  compact?: boolean;
   token: string;
   project: { id: string; name: string } | null;
   claudeCredentialId: string | null;
@@ -669,10 +721,10 @@ async function runClaude(opts: {
 
   // The project's skills: in the instructions every time, and "/name" asks for one.
   const skills = opts.project ? await loadProjectSkills(opts.project.id) : [];
-  const prompt = nexusSkillCommand(opts.prompt, skills.map((x) => x.name));
+  const prompt = opts.compact ? opts.prompt : nexusSkillCommand(opts.prompt, skills.map((x) => x.name));
 
   // Attachments go inside the message: the chat has no file tools to open them.
-  const message = nexusMessage(opts.botId, prompt);
+  const message = opts.compact ? { text: prompt, blocks: null } : nexusMessage(opts.botId, prompt);
   const args = nexusClaudeArgs({
     prompt: message.blocks ? null : message.text,
     systemPrompt: [

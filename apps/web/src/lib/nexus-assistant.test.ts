@@ -219,3 +219,21 @@ test("the chat never gets Claude Code's agent-session tools", () => {
   assert.match(args[i + 1]!, /ListAgents/);
   assert.match(args[i + 1]!, /SendMessage/);
 });
+
+test("a chat that outgrew Claude's context is told apart, and starts over from its latest messages", async () => {
+  const { isPromptTooLong, withRecap } = await import("./nexus-assistant");
+  const failed = JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Prompt is too long", session_id: "abc" });
+  assert.equal(isPromptTooLong(parseClaudeOutput(failed, "", 1).error), true);
+  assert.equal(isPromptTooLong("Credit balance is too low"), false);
+  assert.equal(isPromptTooLong(undefined), false);
+
+  assert.equal(withRecap("hola", []), "hola");
+  const text = withRecap("¿y ahora?", [
+    { prompt: "muéstrame los pips", result: "x".repeat(5_000) },
+    { prompt: "gracias", result: null },
+  ]);
+  assert.match(text, /new conversation/);
+  assert.match(text, /User: muéstrame los pips\nYou: x+…/);
+  assert.ok(text.length < 4_000);
+  assert.ok(text.endsWith("¿y ahora?"));
+});
