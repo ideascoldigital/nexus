@@ -81,7 +81,10 @@ test("one approval covers the batch, and nothing leaves in that call", async () 
   assert.equal(stillScheduled(state).count, 3);
 });
 
-test("the pace comes from the team's own window, and they are spaced by it", async () => {
+test("the pace comes from the team's own window, and they are spaced by it", async (t) => {
+  // Early in the window, so all three fit today: run at 11:30 and the third
+  // would move to tomorrow's 08:00.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 0, 5, 8, 30) });
   await post({ action: "send", items: itemsOf(0, 1, 2) });
   const state = await stateNow();
   const ats = [0, 1, 2].map((i) => Date.parse((state[i] as { at: string }).at));
