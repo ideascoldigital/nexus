@@ -108,11 +108,12 @@ export DBUS_SESSION_BUS_ADDRESS
 hsetroot -add "#141416" -add "#2e2e33" -add "#18181a" -gradient 125 2>/dev/null || xsetroot -solid "#232326" 2>/dev/null || true
 
 # One Chromium for the bot and for you: the launcher reuses its profile, so it
-# opens a window in the running browser (same tabs, same sign-ins).
+# opens a window in the running browser (same tabs, same sign-ins). "\\$@" stays
+# for the launcher: a link given to it opens as a tab.
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/nexux-chrome" <<CHROME
 #!/usr/bin/env bash
-exec chromium --no-sandbox --test-type --password-store=basic --user-data-dir="$HOME/.chrome" "\$@"
+exec chromium --no-sandbox --test-type --password-store=basic --user-data-dir="$HOME/.chrome" "\\$@"
 CHROME
 chmod +x "$HOME/.local/bin/nexux-chrome"
 
