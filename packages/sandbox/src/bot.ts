@@ -326,13 +326,37 @@ export function renderBotMcpLoginScript(): string {
 set -u
 name="\${1:-}"
 log="\${2:-/dev/null}"
+# Where this sign-in starts in the log, which keeps earlier ones.
+start=$(( $(stat -c %s "$log" 2>/dev/null || echo 0) + 1 ))
 exec > >(tee -a "$log") 2>&1
 if [ -z "$name" ]; then echo "usage: mcp-login.sh <server name>"; sleep 5; exit 2; fi
 echo "Signing in to the MCP server '$name'."
 echo "A page will open in your browser: approve the access there."
 echo
+# The consent page opens in the bot's own Chromium (a new tab in the running
+# one): there is no desktop default browser for Claude Code to find. If Claude
+# Code does not use BROWSER, the first link it prints is opened for it.
+opened="$(mktemp)"
+rm -f "$opened"
+opener="$(mktemp)"
+printf '#!/usr/bin/env bash\ntouch %q\nexec "$HOME/.local/bin/nexux-chrome" "$@" >/dev/null 2>&1\n' "$opened" > "$opener"
+chmod +x "$opener"
+export BROWSER="$opener"
+(
+  for _ in $(seq 1 60); do
+    sleep 1
+    [ -e "$opened" ] && exit 0
+    url="$(tail -c +"$start" "$log" 2>/dev/null | grep -oE 'https://[^[:space:]"<>]+'  | head -n 1)"
+    if [ -n "$url" ]; then
+      sleep 2
+      [ -e "$opened" ] || "$opener" "$url"
+      exit 0
+    fi
+  done
+) &
 claude mcp login "$name"
 code=$?
+rm -f "$opener" "$opened"
 echo
 if [ $code -eq 0 ]; then
   echo "Signed in. This sign-in is kept for this bot, so its next computer will have it too."
