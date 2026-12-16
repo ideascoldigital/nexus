@@ -140,6 +140,15 @@ whether it sounds written by a model — it is grading its own accent. Handoffs
 between bots already work (`handoff` → `deliverHandoffs`, spec 31), so the
 reviewer is a teammate holding only the filter, with no stake in closing.
 
+## The order they work in
+
+`chain: [Explorador, Redactor, Revisor, Enviador]` — optional, for a team where
+each bot needs what the one before leaves (D-130). With each message, a bot of
+the chain is reminded who comes next and sends them a handoff when it leaves
+work ready; the team's chat starts the chain at its first bot instead of writing
+to all of them. Set it in `TEAM.md`, by asking the team's chat, or with
+`PATCH /api/teams/:id`; the detail sheet shows it. `lib/bot-chain.ts`.
+
 ## Grouping is derived, and invisible until it earns its place
 
 A team is the only thing that groups bots: `Bot.teamId`, written at install or

@@ -340,3 +340,21 @@ test("deleting a team that is already gone is a 404, not a silent ok", async () 
   const res = await del("?bots=delete", "nope");
   assert.equal(res.status, 404);
 });
+
+test("a team whose bots have no job is refused from the chat, dry run included", async () => {
+  const ctx = createMcpContext({});
+  const md = TEAM_MD.replace("    role: Busca colegios\n", "");
+  await assert.rejects(ctx.installTeam({ md, skills: [], dryRun: true }), /no job: Lucía/);
+});
+
+test("the team's chat sets the order its bots work in, and reads it back", async () => {
+  const chat = await prisma.bot.create({
+    data: { workspaceId: process.env.NEXUX_TEST_WORKSPACE!, kind: "nexus", name: "New team" },
+  });
+  const ctx = createMcpContext({ botId: chat.id });
+  const done = (await ctx.installTeam({ md: TEAM_MD, skills: [] })) as { teamId: string };
+  const out = await ctx.updateTeam({ chain: ["lucía", "Ana"] });
+  assert.deepEqual(out.applied, ["work order: none → Lucía → Ana"]);
+  await assert.rejects(() => ctx.updateTeam({ chain: ["Lucía", "Nadie"] }), /no bot "Nadie"/);
+  await prisma.bot.deleteMany({ where: { teamId: done.teamId } });
+});

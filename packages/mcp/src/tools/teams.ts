@@ -57,6 +57,14 @@ export const installTeam: ToolDefinition<InstallTeamInput> = {
     "`md` is a TEAM.md — front matter (name, needs, store, channels, sources, bots with their routines) " +
     "plus a body saying what the team is for — which you write from what the user told you; never ask " +
     "them for a folder or a path. " +
+    "Keys outside the format are refused. Each bot: name, role (its job in one line, 200 characters at most), " +
+    "instructions (the rules it always follows: who never to write to, which account, what to leave out), skills, " +
+    "channel (only the bot that sends: the id of one of `channels`), reviewer, sources, routines (cron, prompt). " +
+    "store: kind `sheet`, name, tabs (name, columns). channels: id, approval, limits (per_prospect_per_day, " +
+    "max_touches, hours), stop_if. sources: id, kind, limits (new_rows_per_day). " +
+    "chain: the bots' names in the order they work, when each one needs what the one before leaves; each " +
+    "wakes the next when it finishes, so leave it out for bots that work on their own. " +
+    "No bot reads the body: a rule written only there reaches nobody, so put it in each bot's instructions. " +
     "ALWAYS call it with dryRun true first and show the user what it answers (the bots and their jobs, " +
     "the skills, the store, the routines and the limits), then install only after they say yes. " +
     "`channelId` is the user's pick, not the team's: whatsapp-web, telegram-web, simplifybot or gmail. " +
@@ -107,7 +115,8 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
   name: "nexux_update_team",
   description:
     "Change what a team shares: how many new rows a day it may take, how many touches per prospect and " +
-    "per day, the hours it may write in, and how many unanswered messages stop a channel. " +
+    "per day, the hours it may write in, how many unanswered messages stop a channel, and the order its " +
+    "bots work in. " +
     "In a team's own chat leave `teamId` out and it changes that team. " +
     "Send only the fields the user asked to change, and read back what it answers. " +
     "It cannot change a bot's job, instructions or routines — those are edited on the bot — and it " +
@@ -125,6 +134,11 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
         description: 'Like "08:00-12:00". null means any time of day.',
       },
       stopAfter: { type: "number", description: "Messages in a row with no reply before the channel stops." },
+      chain: {
+        type: "array",
+        items: { type: "string" },
+        description: "The bots' names in the order they work, all of them: each wakes the next when it finishes. [] for no order.",
+      },
       channelId: { type: "string", description: "Which channel, when the team has more than one." },
       sourceId: { type: "string", description: "Which source, when the team has more than one." },
     },
@@ -137,6 +151,9 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
     const sourceId = optionalString(o, "sourceId");
     // null clears the window; a string is checked by the host, which owns the format.
     const hours = o.hours === null ? null : optionalString(o, "hours");
+    if (o.chain !== undefined && !(Array.isArray(o.chain) && o.chain.length <= 20 && o.chain.every((n) => typeof n === "string" && n.trim()))) {
+      throw new ToolInputError("chain must be a list of bot names");
+    }
     const numbers = {
       newRowsPerDay: optionalInt(o, "newRowsPerDay", { min: 1, max: 100_000 }),
       maxTouches: optionalInt(o, "maxTouches", { min: 1, max: 100 }),
@@ -148,6 +165,7 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
       ...(channelId ? { channelId } : {}),
       ...(sourceId ? { sourceId } : {}),
       ...(hours !== undefined ? { hours } : {}),
+      ...(o.chain !== undefined ? { chain: o.chain as string[] } : {}),
       ...Object.fromEntries(Object.entries(numbers).filter(([, v]) => v !== undefined)),
     };
     // An empty call would read as success and change nothing, which is worse

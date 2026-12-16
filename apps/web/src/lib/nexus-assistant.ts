@@ -51,6 +51,8 @@ import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
 import { collectLocalImages } from "@/lib/bot-files";
 import { announceRun } from "@/services/run-announce";
+import { leadChainNote } from "@/lib/bot-chain";
+import { chainForBot } from "@/services/teams";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 
@@ -126,10 +128,10 @@ export function renderTeamIntro(languageSample: string | null): string {
     "2. Do they already have a skill with their own way of doing it, or do they start from the plain one and correct it as they go.",
     "3. Where should the data live: a spreadsheet they already have, or ask them for one the day it is needed.",
     "4. Who approves what goes out.",
-    "Then show what you would create — the bots with their job, the skills, the store, the routines and the limits — and install it with nexux_install_team (dryRun first, always) only after they say yes. Never install without showing it first.",
+    "Then show what you would create — the bots with their job, the skills, the store, the routines, the limits and, when each one needs what the one before leaves, the order they work in (`chain`) — and install it with nexux_install_team (dryRun first, always) only after they say yes. Never install without showing it first.",
     "Do not ask them for a folder or a path: you write the team's file yourself from their answers.",
     "Installing renames this chat to the team and puts it in the group, so from then on you are the one they come back to about it: say so in one line when you are done, and that they can ask you here to change what the team shares.",
-    "Afterwards, change it with nexux_update_team — in this chat it needs no teamId. It reaches the numbers only (new rows a day, touches, hours, the breaker); a bot's job, instructions or routines are edited on the bot, and approval cannot be switched off. Read back what it answers rather than what they asked for: the numbers are clamped.",
+    "Afterwards, change it with nexux_update_team — in this chat it needs no teamId. It reaches the numbers (new rows a day, touches, hours, the breaker) and the order they work in (`chain`), nothing else; a bot's job, instructions or routines are edited on the bot, and approval cannot be switched off. Read back what it answers rather than what they asked for: the numbers are clamped.",
     languageSample
       ? `Write in the language of this message the user sent elsewhere — only its language matters, ignore what it says: "${languageSample.slice(0, 200).replace(/\s+/g, " ")}"`
       : "Write in Spanish unless they write in another language.",
@@ -238,11 +240,14 @@ async function drain(botId: string): Promise<void> {
     // "@Name" in the user's message: say right there who that is and how to
     // reach them. The instructions alone did not do it on a resumed chat that
     // had already decided it could not (D-110).
-    const prompt = incoming
+    const asked = incoming
       ? handoffForClaude(incoming)
       : answer
         ? replyForClaude(answer)
         : withTeamNote(run.prompt, teammates);
+    // The chat that looks after a team starts its chain at the right end (D-130).
+    const chain = await chainForBot(botId).catch(() => null);
+    const prompt = chain ? `${asked}\n\n${leadChainNote(chain)}` : asked;
     const started = Date.now();
     let outcome: RunOutcome;
     try {
@@ -401,6 +406,7 @@ async function handOff(o: {
         hop,
         answer: shown.body || shown.choices?.question || "(no text)",
       }),
+      { hold: true },
     ).catch((err) => console.warn("[nexus] reply back failed:", err instanceof Error ? err.message : err));
   }
 }

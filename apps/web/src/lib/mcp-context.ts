@@ -281,6 +281,8 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       const { parsed, errors } = parseTeam(input.md);
       if (!parsed) throw new Error(`That TEAM.md does not parse: ${errors.join("; ")}`);
       const team = parsed.team;
+      const idle = team.bots.filter((b) => !b.role && !b.instructions.trim()).map((b) => b.name);
+      if (idle.length) throw new Error(`These bots have no job: ${idle.join(", ")}. Give each one a \`role\`.`);
       const wanted = new Set(team.bots.flatMap((b) => b.skills));
       const skills = input.skills.filter((s) => wanted.has(s.name));
       const warnings = [...wanted]
@@ -293,6 +295,7 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
           bots: team.bots.map((b) => ({ name: b.name, kind: b.kind, role: b.role ?? null })),
           skills: skills.map((s) => s.name),
           routines: team.bots.reduce((n, b) => n + b.routines.length, 0),
+          ...(team.chain?.length ? { chain: team.chain } : {}),
           notes: [],
           warnings,
         };
@@ -358,6 +361,7 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
         perDay: d?.limits.channels[0]?.limits?.per_prospect_per_day,
         hours: d?.limits.channels[0]?.limits?.hours,
         stop: d?.limits.channels[0]?.stop_if?.replies_in_last,
+        chain: d?.chain.join(" → ") || undefined,
       });
       const a = limitsOf(before);
       const b = limitsOf(after);
@@ -366,6 +370,7 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       say("touches a day each", a.perDay, b.perDay);
       say("hours", a.hours, b.hours);
       say("stops after", a.stop, b.stop);
+      say("work order", a.chain, b.chain);
       return { team: team.name, applied };
     },
     async localProcesses(projectId: string, processId?: string, tailLines = 200) {

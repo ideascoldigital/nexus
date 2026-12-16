@@ -135,3 +135,12 @@ test("it offers nothing a bot owns: no job, no instructions, no routine", () => 
   assert.deepEqual(keys.filter((k) => /role|instruction|routine|skill|approval/i.test(k)), []);
   assert.ok(keys.includes("stopAfter"), "the breaker moves, it just has a floor the host keeps");
 });
+
+test("the work order goes through as names, and anything else is refused", async () => {
+  const { ctx: c, seen } = updateCtx();
+  await callTool(c, ["teams:write"], "nexux_update_team", { chain: ["Explorador", "Redactor"] });
+  assert.deepEqual(seen, [{ chain: ["Explorador", "Redactor"] }]);
+  const out = await callTool(c, ["teams:write"], "nexux_update_team", { chain: "Explorador" });
+  assert.equal(out.ok, false);
+  assert.equal(seen.length, 1);
+});

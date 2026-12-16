@@ -10,10 +10,12 @@
 
 import { prisma } from "@nexux/db";
 import { channelBrief, channelById } from "@/lib/bot-channels";
+import { liveChain } from "@/lib/bot-chain";
 import { hostTimezone, nextRoutineRun } from "@/lib/bot-routine-store";
 import {
   applyLimitEdit,
   capturedTeam,
+  renameInTeam,
   renderTeam,
   sheetTitle,
   teamPlan,
@@ -188,6 +190,7 @@ export async function teamDetail(teamId: string) {
       sources: def?.sources ?? [],
       channels: def?.channels ?? [],
     },
+    chain: liveChain(def?.chain, team.bots.map((b) => b.name)),
     bots: team.bots.map((b) => ({
       id: b.id,
       name: b.name,
@@ -295,6 +298,24 @@ export async function channelForBot(
     brief: channelBrief(channel),
     ...(cadence ? { cadence: `${cadence}. Quien responde sale de la cadencia y pasa a conversación.` } : {}),
   };
+}
+
+/** The order its team works in, with the bots it still has (D-130). Null outside a team. */
+export async function chainForBot(botId: string): Promise<string[] | null> {
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { team: { select: { def: true, bots: { select: { name: true } } } } },
+  });
+  if (!bot?.team) return null;
+  return liveChain((bot.team.def as unknown as TeamDef)?.chain, bot.team.bots.map((b) => b.name));
+}
+
+/** A bot of a team got a new name: the team's definition points at its bots by name. */
+export async function renamedInTeam(teamId: string, from: string, to: string): Promise<void> {
+  const team = await prisma.botTeam.findUnique({ where: { id: teamId }, select: { def: true } });
+  const def = team?.def as unknown as TeamDef | undefined;
+  if (!def?.bots?.some((b) => b.name === from)) return;
+  await prisma.botTeam.update({ where: { id: teamId }, data: { def: renameInTeam(def, from, to) as unknown as object } });
 }
 
 /**

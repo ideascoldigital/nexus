@@ -1352,3 +1352,27 @@ Two things the first real use turned up. The section was headed by the team's **
 - **What that freedom rests on is owning all of it**, and that is the thing to guard. The day an outside pull request is merged, that code belongs to its author; put it in the closed app afterwards and we are the ones infringing. So the check is not "don't import `@nexux/*`" — it is **no outside pull request merged without the CLA agreed to first**. Today there are none, so we start clean.
 
 **Not done:** `CLA.md` is a draft on the Apache ICLA's shape and has not been read by a lawyer — good enough to ask for today, worth an hour of one before the project depends on it. Nothing checks that a pull request agreed to it; that check is a person reading, until there are enough PRs to automate it. AGPL §13 binds whoever *operates* a modified Nexus for other people — on the rental plan that is the customer, not Ideascol, so it does not land on us.
+
+## D-129 — A message between bots waits for its computer instead of being lost (2026-12-16)
+
+**Context:** the user had to repeat instructions to their first real team. Reading its 85 messages against the log: three handoffs and three routines were dropped because Docker was off when they were sent, and only `native.log` said so — the lead then told the user it was waiting for an answer to a question nobody had received. Starting Nexus before Docker also marked four sleeping computers as gone while their containers were still there, so every bot lost its memory. And the team had been installed with every bot's work under `job`, a key the parser ignored: five bots with no role.
+
+**Decision:**
+- **What nobody is there to send again is held** (`enqueueBotPrompt(…, { hold: true })`): handoffs, answers going back, routines. A held run is a `queued` one on a session with no computer up, its `error` saying what it waits for — no new status or table, so the chat, Cancel and the routine's "already pending" check work as they were. The minute tick (`deliverHeldRuns`) tries again, and any other start of that computer takes them too, oldest first.
+- **What a person sends still fails at once.** They are there to read why, and an approved card goes back to pending rather than leaving hours later.
+- **A daemon that does not answer is not an empty one.** `listBotContainers` returns null for "no answer", and `planRecovery` keeps those computers asleep. Queued work survives a Nexus restart the same way.
+- **The team format is strict.** An unknown key is an error naming it, and installing from a chat refuses a bot with neither role nor instructions.
+
+**Not done:** a team has no shared place for facts every bot needs (the account, the sheet); the touch prompt asks for a "Toques" tab a store may not have; touch cards have no batch, hours or pace.
+
+## D-130 — A team has an order, and each bot wakes the next (2026-12-16)
+
+**Context:** the lead of the first real team wrote to its four bots at once — "when the Redactor finishes, review". Each one looked right then, found nothing, and ended; three were done before the first had searched anything. The Redactor later left 13 messages "ready for the Revisor" and told nobody. The user was the one moving work along.
+
+**Decision:**
+- **`chain` in the team's definition**, the bots' names in order. A list and not a `next` per bot: it cannot loop, it reads in one line, and a sentence in the team's chat sets it (`nexux_update_team`). A team without one works as before, and its chat offers to set it.
+- **The bot says when there is work to pass, with the handoff it already knew.** Nexus cannot tell from outside whether a turn left something ready, and waking the next one after every reply would spend a computer on "nothing to do". The reminder goes with every message, with the block written out, because a resumed chat follows its history more than its instructions (D-110).
+- **A step forward spends no hop.** Four hops did not reach the end of a four-bot team started through its chat. Going back still spends one, so a reviewer and a writer cannot bounce forever.
+- **Names stay true:** renaming a bot renames it in the definition, a deleted one is skipped, and a handoff looks in the sender's own team first, since two teams can each have a "Revisor".
+
+**Not done:** it is the bot's word — one that forgets the block leaves the chain waiting, and nothing notices. The team's chat still cannot see what its bots are doing.

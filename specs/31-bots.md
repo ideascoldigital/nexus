@@ -194,6 +194,8 @@ Gmail**).
   `handoff` block — `{"to": "<bot name>", "message": "…"}`. After a run,
   `deliverHandoffs` queues each message on the named teammate (case- and
   space-insensitive match), waking its computer. Unknown names are dropped.
+  If its computer cannot start (Docker off), the message is held on the
+  teammate, shown as waiting on both sides, and retried every minute (D-129).
 - The teammate's run prompt is tagged `[nexux:from:<botId>:<hop>] <name>`; its
   Claude reads it as a colleague's request (`handoffForClaude`), not the
   user's, and answers the same way. Chains stop at `MAX_HANDOFF_HOPS` (4).
