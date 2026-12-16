@@ -100,13 +100,28 @@ export function renderStepHelpers(): string {
 # broken" rather than "this host formats dates differently".
 nexus_now() { date -Is 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%S+00:00'; }
 
-# Milliseconds since the epoch. GNU coreutils understands %3N; BSD date does
-# not expand it at all and returns "1790014022" with a literal "3N" glued on —
-# a string that is not a number, which every arithmetic use of it would then
-# fail on. Falling back to whole seconds keeps durations honest (coarse, not
-# wrong) wherever %N is unsupported.
+# Milliseconds for measuring durations, never a timestamp. On Linux (every
+# sandbox) the clock is /proc/uptime: seconds since boot, which NTP cannot step.
+# The wall clock it replaced can: CI once timed a 50ms sleep at 560ms and the
+# step around it at less than nothing, so a step read as shorter than the step
+# it contains.
+# Elsewhere (macOS, where these helpers are unit-tested) it is the wall clock.
+# GNU coreutils understands %3N; BSD date does not expand it at all and returns
+# "1790014022" with a literal "3N" glued on — a string that is not a number,
+# which every arithmetic use of it would then fail on. Falling back to whole
+# seconds keeps durations honest (coarse, not wrong) wherever %N is unsupported.
 nexus_millis() {
-  local t
+  local t up rest
+  if [ -r /proc/uptime ] && read -r up rest < /proc/uptime 2>/dev/null; then
+    case "$up" in
+      *[!0-9.]*) ;;
+      [0-9]*.[0-9][0-9])
+        t="\${up%.*}\${up#*.}"
+        echo "$(( 10#$t * 10 ))"
+        return 0
+        ;;
+    esac
+  fi
   t=$(date +%s%3N 2>/dev/null || echo "")
   case "$t" in
     ''|*[!0-9]*) echo "$(( $(date +%s) * 1000 ))" ;;
