@@ -4,6 +4,7 @@ import { applyBotBrowserColor } from "@/lib/bot-manager";
 import { botDataFor, botInputSchema } from "@/lib/bot-view";
 import { missingEndpoint } from "@/lib/docker-endpoints";
 import { tearDownBot } from "@/lib/project-teardown";
+import { renamedInTeam } from "@/services/teams";
 
 export const dynamic = "force-dynamic";
 
@@ -22,12 +23,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const exists = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true } });
+  const exists = await prisma.bot.findUnique({ where: { id: botId }, select: { name: true, teamId: true } });
   if (!exists) return NextResponse.json({ error: "Bot not found" }, { status: 404 });
   if (await missingEndpoint(parsed.data.dockerEndpointId)) {
     return NextResponse.json({ error: "That Docker endpoint no longer exists." }, { status: 400 });
   }
   const bot = await prisma.bot.update({ where: { id: botId }, data: botDataFor(parsed.data, Prisma.DbNull) as Prisma.BotUpdateInput });
+  if (exists.teamId && bot.name !== exists.name) await renamedInTeam(exists.teamId, exists.name, bot.name);
   if (parsed.data.color !== undefined) void applyBotBrowserColor(botId);
   return NextResponse.json(bot);
 }

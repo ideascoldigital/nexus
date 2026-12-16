@@ -77,7 +77,8 @@ import {
 import { dueScheduled, mailForClaude, mailRun, parseMailState, renderMailPrompt } from "@/lib/bot-mail";
 import { addressOf } from "@/lib/gmail";
 import { touchForClaude, touchRun } from "@/lib/bot-touch";
-import { channelForBot } from "@/services/teams";
+import { chainNote, handoffHop } from "@/lib/bot-chain";
+import { chainForBot, channelForBot } from "@/services/teams";
 import { validateBotMcpServers } from "@/lib/bot-mcp";
 import { grantVault, revokeVault } from "@/lib/bot-vault-access";
 import { createDraft, googleAccountsFor, sendMail } from "@/services/google";
@@ -899,6 +900,11 @@ async function drain(sessionId: string): Promise<void> {
       const own = withSkillCommand(delivered, skillNames);
       if (own !== run.prompt) prompt = prompt.replace(run.prompt, () => own);
     }
+    // Who to wake when this is done (D-130). Not on a send the user approved:
+    // that turn is one message going out.
+    const chain = mail || touch ? null : await chainForBot(session.botId).catch(() => null);
+    const pass = chain && chainNote(chain, session.bot.name);
+    if (pass) prompt = `${prompt}\n\n${pass}`;
     // Links to the user's machine, reachable from the container.
     prompt = absolutizeNexusLinks(toContainerUrls(prompt, nexusUrl), nexusUrl);
 
@@ -1173,21 +1179,21 @@ export async function deliverHandoffs(opts: {
 }): Promise<number> {
   const { handoffs } = parseHandoffBlocks(opts.text);
   if (handoffs.length === 0) return 0;
-  if (opts.hop > MAX_HANDOFF_HOPS) {
-    console.warn(`[bots] ${opts.fromName}: handoff chain past ${MAX_HANDOFF_HOPS} hops, not delivered`);
-    return 0;
-  }
   // A handoff reaches the sender's own workspace (D-87) — the roster the bot
   // was given is that workspace's, so anything else is a name it never saw.
   const from = await prisma.bot.findUnique({
     where: { id: opts.fromId },
-    select: { workspaceId: true },
+    select: { workspaceId: true, teamId: true },
   });
   if (!from) return 0;
-  const team = await prisma.bot.findMany({
+  const everyone = await prisma.bot.findMany({
     where: { id: { not: opts.fromId }, workspaceId: from.workspaceId },
-    select: { id: true, name: true },
+    select: { id: true, name: true, teamId: true },
   });
+  // Two teams can each have a "Revisor": its own comes first.
+  const mate = (b: { teamId: string | null }) => Boolean(from.teamId) && b.teamId === from.teamId;
+  const team = [...everyone.filter(mate), ...everyone.filter((b) => !mate(b))];
+  const chain = (await chainForBot(opts.fromId)) ?? [];
   let sent = 0;
   for (const h of handoffs) {
     const to = findTeammate(team, h.to);
@@ -1195,12 +1201,17 @@ export async function deliverHandoffs(opts: {
       console.warn(`[bots] ${opts.fromName}: no teammate named "${h.to}"`);
       continue;
     }
+    const hop = handoffHop(opts.hop, chain, opts.fromName, to.name);
+    if (hop > MAX_HANDOFF_HOPS) {
+      console.warn(`[bots] ${opts.fromName}: handoff chain past ${MAX_HANDOFF_HOPS} hops, not delivered to ${to.name}`);
+      continue;
+    }
     await enqueueBotPrompt(
       to.id,
       renderHandoffPrompt({
         fromId: opts.fromId,
         fromName: opts.fromName,
-        hop: opts.hop,
+        hop,
         sourceRunId: opts.sourceRunId,
         wantsReply: h.reply,
         message: h.message,

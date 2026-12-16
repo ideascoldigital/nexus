@@ -32,6 +32,8 @@ export type TeamDetail = {
     sources: { id: string; kind: string; limits: Record<string, unknown> }[];
     channels: { id: string; approval: string; limits: Record<string, unknown>; stop_if?: { replies_in_last: number; equals: number } }[];
   };
+  /** The order they work in, by name; empty when there is none. */
+  chain: string[];
   bots: {
     id: string;
     name: string;

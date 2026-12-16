@@ -22,6 +22,7 @@ import { DELETE as deleteRoutine, PATCH as patchRoutine } from "./bots/[botId]/r
 import { applyRoutineSpecs } from "@/lib/bot-routine-store";
 import { GET as botFile, POST as botFileAction } from "./bots/[botId]/files/[runId]/[name]/route";
 import { botFilesDir } from "@/lib/bot-files";
+import { chainForBot } from "@/services/teams";
 import { deliverHandoffs, deliverHeldRuns, enqueueBotPrompt, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots } from "@/lib/bot-manager";
 
 after(async () => {
@@ -498,4 +499,28 @@ test("a handoff never reaches a bot in another workspace", async () => {
   assert.equal(await prisma.botRun.count(), 0);
   // Its own workspace's does.
   assert.equal(await deliverHandoffs({ fromId: sender.id, fromName: "Sender", hop: 1, text: msg("Mate") }), 1);
+});
+
+test("a team's chain: the last bot is reached, its own team's, and a rename does not break it", async () => {
+  const names = ["Explorador", "Redactor", "Revisor", "Enviador"];
+  // Another team's bot with the same name, and hired first.
+  const decoy = await prisma.bot.create({ data: { name: "Enviador" } });
+  const def = { name: "Ventas", bots: names.map((name) => ({ name })), chain: names };
+  const team = await prisma.botTeam.create({ data: { name: "Ventas", slug: "ventas", def } });
+  const bots = [];
+  for (const name of names) bots.push(await prisma.bot.create({ data: { name, teamId: team.id } }));
+  const revisor = bots[2]!;
+  const block = (to: string) => "```handoff\n" + JSON.stringify({ to, message: "listas" }) + "\n```";
+
+  // A step forward spends no hop, so one past the limit still arrives; a step back does not.
+  const send = (to: string) => deliverHandoffs({ fromId: revisor.id, fromName: "Revisor", hop: 5, text: block(to) });
+  assert.equal(await send("Enviador"), 1);
+  assert.equal(await send("Redactor"), 0);
+  assert.equal(await prisma.botRun.count({ where: { botId: bots[3]!.id } }), 1);
+  assert.equal(await prisma.botRun.count({ where: { botId: decoy.id } }), 0);
+
+  await patchBot(json(`/api/bots/${revisor.id}`, "PATCH", { name: "Editora" }), p({ botId: revisor.id }));
+  assert.deepEqual(await chainForBot(revisor.id), ["Explorador", "Redactor", "Editora", "Enviador"]);
+  assert.equal(await chainForBot(decoy.id), null);
+  await prisma.botTeam.delete({ where: { id: team.id } });
 });

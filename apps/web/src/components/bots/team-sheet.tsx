@@ -209,6 +209,14 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                   </button>
                 ))}
               </div>
+              {data.chain.length ? (
+                <p className="pt-2 text-[11.5px] leading-relaxed">
+                  {data.chain.join(" → ")}
+                  <span className="block text-[10.5px] text-muted-foreground">
+                    Each one wakes the next when it finishes. Ask the team&apos;s chat to change the order.
+                  </span>
+                </p>
+              ) : null}
               <p className="pt-2 text-[10.5px] leading-relaxed text-muted-foreground">
                 What each one does — its job, its instructions, its routines — is changed by opening it.
               </p>

@@ -8,6 +8,7 @@ import {
   checkRefs,
   missingNeeds,
   parseTeam,
+  renameInTeam,
   renderTeam,
   sheetTitle,
   teamPlan,
@@ -103,6 +104,32 @@ test("a key the format does not have is refused, not dropped", () => {
   assert.equal(parsed, null);
   assert.match(errors.join("\n"), /bots\.0: .*job/);
   assert.match(parseTeam(TEAM.replace("new_rows_per_day", "newRowsPerDay")).errors.join("\n"), /sources\.0\.limits: .*newRowsPerDay/);
+});
+
+const CHAINED = TEAM.replace("first_tasks:", "chain: [Lucía, Mateo]\nfirst_tasks:");
+
+test("a chain names bots of the team, each once, and survives an export", () => {
+  const { parsed, errors } = parseTeam(CHAINED);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(parseTeam(renderTeam(parsed!)).parsed!.team.chain, ["Lucía", "Mateo"]);
+  assert.match(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Lucía, Nadie]")).errors[0]!, /chain: no bot "Nadie"/);
+  assert.match(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Lucía, Lucía]")).errors[0]!, /appears twice/);
+  assert.match(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Lucía]")).errors[0]!, /two bots or more/);
+});
+
+test("the chain is edited by name, whatever the case, and cleared with an empty list", () => {
+  const { team } = parseTeam(TEAM).parsed!;
+  const set = applyLimitEdit(team, { chain: ["lucía", "ANA"] });
+  assert.deepEqual(set.def?.chain, ["Lucía", "Ana"]);
+  assert.equal(applyLimitEdit(set.def!, { chain: [] }).def?.chain, undefined);
+  assert.match(applyLimitEdit(team, { chain: ["Lucía", "Nadie"] }).errors[0]!, /no bot "Nadie"/);
+});
+
+test("renaming a bot keeps it in the chain and as the reviewer", () => {
+  const def = renameInTeam(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Mateo, Ana]")).parsed!.team, "Ana", "Eva");
+  assert.deepEqual(def.chain, ["Mateo", "Eva"]);
+  assert.equal(def.bots[1]!.reviewer, "Eva");
+  assert.deepEqual(checkRefs(def), []);
 });
 
 test("an assistant has no channel of its own", () => {

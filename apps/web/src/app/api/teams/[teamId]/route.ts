@@ -19,6 +19,7 @@ const limitEditSchema = z
     perProspectPerDay: z.number().optional(),
     hours: z.string().trim().max(40).nullable().optional(),
     stopAfter: z.number().optional(),
+    chain: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   })
   .strict();
 

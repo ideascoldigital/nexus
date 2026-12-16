@@ -57,6 +57,8 @@ export type InstallTeamResult = {
   bots: { id?: string; name: string; kind: string; role?: string | null }[];
   skills: string[];
   routines: number;
+  /** The order the bots work in, when the team has one. */
+  chain?: string[];
   notes: string[];
   /** Problems worth showing the user: a skill the file names but did not travel. */
   warnings: string[];
@@ -84,6 +86,8 @@ export type UpdateTeamInput = {
   hours?: string | null;
   /** Messages in a row with no reply before the channel stops. */
   stopAfter?: number;
+  /** The order the bots work in, by name; empty for none. */
+  chain?: string[];
   /** Which channel or source, when the team has more than one. */
   channelId?: string;
   sourceId?: string;
