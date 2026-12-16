@@ -1098,7 +1098,11 @@ function Thread({
                 {format(new Date(r.finishedAt ?? r.createdAt), "h:mm a")}
               </span>
             </div>
-            {r.status === "queued" || r.status === "running" ? (
+            {r.status === "queued" && r.error ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                Not delivered yet, Nexus keeps trying: {r.error}
+              </p>
+            ) : r.status === "queued" || r.status === "running" ? (
               <p className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                 <span className="flex gap-0.5" aria-hidden>
                   {[0, 150, 300].map((d) => (
@@ -1492,9 +1496,13 @@ const RunMessages = memo(function RunMessages({
         </div>
       )}
 
-      {run.status === "queued" && (quiet || incoming) && (
+      {run.status === "queued" && run.error ? (
+        <p className="text-[12.5px] text-muted-foreground">
+          Waiting for its computer, Nexus keeps trying: {run.error}
+        </p>
+      ) : run.status === "queued" && (quiet || incoming) ? (
         <RunIndicator color={bot.color} label="Waking up" />
-      )}
+      ) : null}
 
       {/* Helpers it started for parts of the work, each with its own steps. */}
       {run.subagents?.length ? <SubagentsCard subagents={run.subagents} /> : null}

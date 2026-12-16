@@ -340,3 +340,9 @@ test("deleting a team that is already gone is a 404, not a silent ok", async () 
   const res = await del("?bots=delete", "nope");
   assert.equal(res.status, 404);
 });
+
+test("a team whose bots have no job is refused from the chat, dry run included", async () => {
+  const ctx = createMcpContext({});
+  const md = TEAM_MD.replace("    role: Busca colegios\n", "");
+  await assert.rejects(ctx.installTeam({ md, skills: [], dryRun: true }), /no job: Lucía/);
+});

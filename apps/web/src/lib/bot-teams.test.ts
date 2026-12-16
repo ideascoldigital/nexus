@@ -98,6 +98,13 @@ test("a bot pointing at a channel, reviewer or source that is not there is refus
   ]);
 });
 
+test("a key the format does not have is refused, not dropped", () => {
+  const { parsed, errors } = parseTeam(TEAM.replace("role: Busca clientes potenciales", "job: Busca clientes potenciales"));
+  assert.equal(parsed, null);
+  assert.match(errors.join("\n"), /bots\.0: .*job/);
+  assert.match(parseTeam(TEAM.replace("new_rows_per_day", "newRowsPerDay")).errors.join("\n"), /sources\.0\.limits: .*newRowsPerDay/);
+});
+
 test("an assistant has no channel of its own", () => {
   const team = {
     name: "X",

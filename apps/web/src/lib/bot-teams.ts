@@ -28,13 +28,16 @@ const cron = z
   .trim()
   .regex(/^(\S+\s+){4}\S+$/, "cron must have five fields");
 
-const routine = z.object({
+// Strict all the way down: a key the format does not have is refused, not
+// dropped. A chat once wrote every bot's work under `job`, the parser ignored
+// it, and five bots were installed with no role (D-129).
+const routine = z.strictObject({
   name: z.string().trim().max(80).optional(),
   cron,
   prompt: z.string().trim().min(1).max(4000),
 });
 
-const bot = z.object({
+const bot = z.strictObject({
   name: z.string().trim().min(1).max(60),
   kind: z.enum(TEAM_BOT_KINDS).default("computer"),
   role: z.string().trim().max(200).optional(),
@@ -54,7 +57,7 @@ const bot = z.object({
 });
 
 const limits = z
-  .object({
+  .strictObject({
     new_rows_per_day: z.number().int().positive().max(100_000).optional(),
     searches_per_hour: z.number().int().positive().max(10_000).optional(),
     result_pages_per_search: z.number().int().positive().max(100).optional(),
@@ -66,17 +69,17 @@ const limits = z
   })
   .default({});
 
-const channel = z.object({
+const channel = z.strictObject({
   id: z.string().trim().min(1).max(40),
   /** Anything that reaches a real person is per_message; see approvalFor(). */
   approval: z.enum(["per_message", "none"]).default("per_message"),
   limits,
   stop_if: z
-    .object({ replies_in_last: z.number().int().positive().max(500), equals: z.number().int().min(0).max(10) })
+    .strictObject({ replies_in_last: z.number().int().positive().max(500), equals: z.number().int().min(0).max(10) })
     .optional(),
 });
 
-const source = z.object({
+const source = z.strictObject({
   id: z.string().trim().min(1).max(40),
   kind: z.enum(["browse", "api"]).default("browse"),
   prefer_if_available: z.string().trim().max(40).optional(),
@@ -84,12 +87,12 @@ const source = z.object({
   limits,
 });
 
-const store = z.object({
+const store = z.strictObject({
   kind: z.literal("sheet"),
   name: z.string().trim().min(1).max(120),
   tabs: z
     .array(
-      z.object({
+      z.strictObject({
         name: z.string().trim().min(1).max(60),
         columns: z.array(z.string().trim().min(1).max(60)).min(1).max(40),
       }),
@@ -98,11 +101,11 @@ const store = z.object({
     .max(10),
 });
 
-export const teamSchema = z.object({
+export const teamSchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   tagline: z.string().trim().max(200).default(""),
   needs: z
-    .object({
+    .strictObject({
       channels: z.array(z.string().trim().max(40)).default([]),
       apps: z.array(z.string().trim().max(40)).default([]),
       optional: z.array(z.string().trim().max(40)).default([]),

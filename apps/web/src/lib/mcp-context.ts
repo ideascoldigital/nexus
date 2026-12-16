@@ -281,6 +281,8 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       const { parsed, errors } = parseTeam(input.md);
       if (!parsed) throw new Error(`That TEAM.md does not parse: ${errors.join("; ")}`);
       const team = parsed.team;
+      const idle = team.bots.filter((b) => !b.role && !b.instructions.trim()).map((b) => b.name);
+      if (idle.length) throw new Error(`These bots have no job: ${idle.join(", ")}. Give each one a \`role\`.`);
       const wanted = new Set(team.bots.flatMap((b) => b.skills));
       const skills = input.skills.filter((s) => wanted.has(s.name));
       const warnings = [...wanted]

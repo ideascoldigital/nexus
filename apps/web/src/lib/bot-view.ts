@@ -269,6 +269,8 @@ export function botPreview(
       .trim();
   if (run.status === "running") return "Working…";
   if (run.status === "queued") {
+    // Held: its computer cannot start yet, and this is why.
+    if (run.error) return `Waiting · ${clean(run.error)}`;
     if (isHandback(run.prompt)) return "Checking what you did…";
     if (isPageMoved(run.prompt)) return "Checking its screen…";
     if (isIntro(run.prompt)) return "Getting ready to say hi…";
@@ -516,7 +518,7 @@ export function shapeThreadReply(r: {
       sourceRunId: h.sourceRunId,
       status: r.status,
       text: r.status === "completed" ? text : null,
-      error: r.status === "error" ? r.error : null,
+      error: r.status === "error" || r.status === "queued" ? r.error : null,
       createdAt: r.createdAt,
       finishedAt: r.finishedAt,
     },

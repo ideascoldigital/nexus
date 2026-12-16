@@ -1018,13 +1018,13 @@ export async function stopBotContainer(
 }
 
 /** Every bot container on this engine, running or not. */
-export async function listBotContainers(target?: DockerTarget | null): Promise<string[]> {
+export async function listBotContainers(target?: DockerTarget | null): Promise<string[] | null> {
   const res = await docker(
     target,
     ["ps", "-a", "--filter", `label=${BOT_CONTAINER_LABEL}`, "--format", "{{.Names}}"],
     { timeoutMs: 15_000 },
   ).catch(() => null);
-  if (!res || res.code !== 0) return [];
+  if (!res || res.code !== 0) return null;
   return res.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
 }
 

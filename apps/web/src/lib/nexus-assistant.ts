@@ -401,6 +401,7 @@ async function handOff(o: {
         hop,
         answer: shown.body || shown.choices?.question || "(no text)",
       }),
+      { hold: true },
     ).catch((err) => console.warn("[nexus] reply back failed:", err instanceof Error ? err.message : err));
   }
 }

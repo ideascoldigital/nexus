@@ -57,6 +57,12 @@ export const installTeam: ToolDefinition<InstallTeamInput> = {
     "`md` is a TEAM.md — front matter (name, needs, store, channels, sources, bots with their routines) " +
     "plus a body saying what the team is for — which you write from what the user told you; never ask " +
     "them for a folder or a path. " +
+    "Keys outside the format are refused. Each bot: name, role (its job in one line, 200 characters at most), " +
+    "instructions (the rules it always follows: who never to write to, which account, what to leave out), skills, " +
+    "channel (only the bot that sends: the id of one of `channels`), reviewer, sources, routines (cron, prompt). " +
+    "store: kind `sheet`, name, tabs (name, columns). channels: id, approval, limits (per_prospect_per_day, " +
+    "max_touches, hours), stop_if. sources: id, kind, limits (new_rows_per_day). " +
+    "No bot reads the body: a rule written only there reaches nobody, so put it in each bot's instructions. " +
     "ALWAYS call it with dryRun true first and show the user what it answers (the bots and their jobs, " +
     "the skills, the store, the routines and the limits), then install only after they say yes. " +
     "`channelId` is the user's pick, not the team's: whatsapp-web, telegram-web, simplifybot or gmail. " +
