@@ -1,31 +1,26 @@
 "use client";
 
 // The right-hand panel of a project chat (spec 39) — what the computer is to
-// an assistant — laid out as surfaces in tabs: terminals and files, on this
-// Mac (the project's own folder, no sandbox needed) or inside its sandbox,
-// and the sandbox's setup log and preview. "+" (or T, F, L, P with the panel
-// focused) opens one; an empty panel lists them. While the sandbox boots it
-// opens on its setup log, and adds a terminal once the machine is running.
+// an assistant — laid out as surfaces in tabs: terminals, files and the
+// app's preview, on this Mac (the project's own folder, no sandbox needed) or
+// inside its sandbox, and the sandbox's setup log. "+" (or T, F, L, P with the
+// panel focused) opens one; an empty panel lists them. While the sandbox boots
+// it opens on its setup log, and adds a terminal once the machine is running.
+// Its left edge drags to resize it; the width is remembered per viewer.
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import {
   Activity,
-  ArrowLeft,
-  ChevronRight,
-  ExternalLink,
   File as FileIcon,
-  Folder,
   GitPullRequest,
   Globe,
   Laptop,
   Loader2,
-  Lock,
   Maximize2,
   Minimize2,
   Plus,
-  RefreshCw,
   ScrollText,
   Settings,
   ListTodo,
@@ -33,14 +28,18 @@ import {
   X,
 } from "lucide-react";
 
+import { FileApart, FileGlyph, FilesSurface, type FileRef } from "@/components/bots/files-surface";
 import { startLocalProcesses, tailCommand, type LocalProcessView } from "@/components/bots/local-processes-strip";
+import { PreviewSurface } from "@/components/bots/preview-surface";
 import { ProcessesSurface } from "@/components/bots/processes-surface";
 import { ProjectDetailsPanel } from "@/components/bots/project-details-panel";
 import { ProjectTodos } from "@/components/bots/project-todos";
 import { PullRequestsSurface } from "@/components/bots/pull-requests-surface";
 import { Button } from "@/components/ui/button";
+import { ResizeHandle } from "@/components/ui/resize-handle";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { useToast } from "@/hooks/use-toast";
+import { BOTS_KEYS, clampDockWidth, PROJECT_PANEL_DEFAULT_WIDTH } from "@/lib/bot-layout";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { dockerTerminalTarget } from "@/lib/terminal-target";
@@ -72,7 +71,8 @@ const SURFACES: { kind: SurfaceKind; label: string; key: string; icon: typeof Sq
 /** A terminal keeps the place it opened in: this Mac or the sandbox. */
 type Tab = {
   id: string;
-  kind: SurfaceKind;
+  /** "file": one file opened apart from the Files surface. */
+  kind: SurfaceKind | "file";
   n: number;
   cwd?: string;
   local?: boolean;
@@ -81,6 +81,7 @@ type Tab = {
   title?: string;
   /** A terminal's shell, which outlives the panel until the tab is closed (lib/panel-memory). */
   session?: string;
+  file?: { source: "local" | "sandbox"; sandboxId?: string; root: string; path: string };
 };
 
 /** Commands the chat's Run card starts on this Mac, each in its repository's folder. */
@@ -114,6 +115,24 @@ function terminalCwd(s: SandboxSummary): string | null {
   return s.publicIp ? `ssh://nexus@${s.publicIp}/opt/nexus` : null;
 }
 
+/** The panel's dragged width, per viewer (localStorage: a convenience, never required). */
+function readWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(BOTS_KEYS.projectPanelWidth);
+    return raw ? Number(JSON.parse(raw)) : PROJECT_PANEL_DEFAULT_WIDTH;
+  } catch {
+    return PROJECT_PANEL_DEFAULT_WIDTH;
+  }
+}
+
+function writeWidth(width: number) {
+  try {
+    window.localStorage.setItem(BOTS_KEYS.projectPanelWidth, JSON.stringify(width));
+  } catch {
+    // Blocked storage: the panel opens at its default width next time.
+  }
+}
+
 export function useProjectSandboxes(projectId: string | null) {
   return useQuery({
     queryKey: ["sandboxes", projectId],
@@ -126,7 +145,7 @@ export function useProjectSandboxes(projectId: string | null) {
 }
 
 let seq = 0;
-const newTab = (kind: SurfaceKind, tabs: Tab[], extra: Partial<Tab> = {}): Tab => ({
+const newTab = (kind: Tab["kind"], tabs: Tab[], extra: Partial<Tab> = {}): Tab => ({
   id: `${kind}-${Date.now().toString(36)}-${seq++}`,
   kind,
   n: Math.max(0, ...tabs.filter((t) => t.kind === kind).map((t) => t.n)) + 1,
@@ -135,7 +154,8 @@ const newTab = (kind: SurfaceKind, tabs: Tab[], extra: Partial<Tab> = {}): Tab =
 });
 const tabLabel = (t: Tab) => {
   if (t.title) return t.title;
-  const base = SURFACES.find((s) => s.kind === t.kind)!.label;
+  if (t.file) return t.file.path.slice(t.file.path.lastIndexOf("/") + 1);
+  const base = SURFACES.find((s) => s.kind === t.kind)?.label ?? t.kind;
   return t.kind === "terminal" && t.n > 1 ? `${base} ${t.n}` : base;
 };
 
@@ -157,6 +177,21 @@ export function ProjectSandboxPanel({
   onClose: () => void;
 }) {
   const sandboxes = useProjectSandboxes(projectId);
+  // Dragged by its left edge; kept inside what the window allows, so the chat keeps its room.
+  const [width, setWidth] = useState(() =>
+    typeof window === "undefined"
+      ? PROJECT_PANEL_DEFAULT_WIDTH
+      : clampDockWidth(readWidth(), window.innerWidth),
+  );
+  useEffect(() => {
+    const t = setTimeout(() => writeWidth(width), 300);
+    return () => clearTimeout(t);
+  }, [width]);
+  useEffect(() => {
+    const onResize = () => setWidth((w) => clampDockWidth(w, window.innerWidth));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const live = (sandboxes.data ?? []).filter((s) => s.status !== "destroyed" && !s.archived);
   // A pick holds until a newer sandbox appears, which then takes the panel over.
   const newest = live[0]?.id ?? null;
@@ -191,6 +226,17 @@ export function ProjectSandboxPanel({
     const existing = kind === "terminal" ? null : tabs.find((t) => t.kind === kind);
     if (existing) return setActive(existing.id);
     const tab = newTab(kind, tabs, kind === "terminal" ? terminalPlace(onMac) : {});
+    setTabs([...tabs, tab]);
+    setActive(tab.id);
+  };
+  /** A file from the Files surface, as a tab of its own (one per file). */
+  const openFileApart = (source: "local" | "sandbox", f: FileRef) => {
+    const sandboxId = source === "sandbox" ? current?.id : undefined;
+    const same = tabs.find(
+      (t) => t.kind === "file" && t.file?.source === source && t.file.sandboxId === sandboxId && t.file.root === f.root && t.file.path === f.path,
+    );
+    if (same) return setActive(same.id);
+    const tab = newTab("file", tabs, { file: { source, sandboxId, root: f.root, path: f.path } });
     setTabs([...tabs, tab]);
     setActive(tab.id);
   };
@@ -271,7 +317,7 @@ export function ProjectSandboxPanel({
     if (!el) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea, .xterm")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea, select, .xterm, .cm-editor, [contenteditable]")) return;
       const s = SURFACES.find((x) => x.key === e.key.toUpperCase());
       if (s) {
         e.preventDefault();
@@ -300,18 +346,29 @@ export function ProjectSandboxPanel({
     <aside
       ref={rootRef}
       tabIndex={-1}
+      style={expanded ? undefined : { width }}
       className={cn(
-        "flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-background outline-none",
-        // Its width is a share of the room it has (not of the window), so it
-        // never pushes the chat — or itself — past the window's edge.
-        expanded ? "min-w-0 flex-1" : "w-[42%] max-w-[600px] min-w-[320px]",
+        "relative flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-background outline-none",
+        // Never wider than the room it has, so it does not push the chat — or itself — past the window's edge.
+        expanded ? "min-w-0 flex-1" : "max-w-[calc(100%-320px)] min-w-[320px]",
       )}
     >
+      {!expanded && (
+        <ResizeHandle
+          side="left"
+          label="Resize the panel"
+          onResize={(x) => {
+            const right = rootRef.current?.getBoundingClientRect().right ?? window.innerWidth;
+            setWidth(clampDockWidth(right - x, window.innerWidth));
+          }}
+          onReset={() => setWidth(clampDockWidth(PROJECT_PANEL_DEFAULT_WIDTH, window.innerWidth))}
+        />
+      )}
       {/* Tabs, "+", and the panel's own controls. */}
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.map((t) => {
-            const Icon = SURFACES.find((s) => s.kind === t.kind)!.icon;
+            const Icon = SURFACES.find((s) => s.kind === t.kind)?.icon ?? FileIcon;
             return (
               <div
                 key={t.id}
@@ -320,8 +377,14 @@ export function ProjectSandboxPanel({
                   t.id === active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <button type="button" className="flex items-center gap-1.5" onClick={() => setActive(t.id)}>
-                  {t.kind === "terminal" && t.local && cwd ? <Laptop className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
+                <button type="button" className="flex items-center gap-1.5" onClick={() => setActive(t.id)} title={t.file?.path}>
+                  {t.file ? (
+                    <FileGlyph name={tabLabel(t)} />
+                  ) : t.kind === "terminal" && t.local && cwd ? (
+                    <Laptop className="h-3.5 w-3.5" />
+                  ) : (
+                    <Icon className="h-3.5 w-3.5" />
+                  )}
                   {tabLabel(t)}
                 </button>
                 <button
@@ -396,7 +459,7 @@ export function ProjectSandboxPanel({
             <p className="text-[13px] font-medium">Open a surface</p>
             {!current && !sandboxes.isLoading && (
               <p className="-mt-1 max-w-64 text-center text-[11.5px] text-muted-foreground">
-                Terminal and Files work on this Mac. Setup log and Preview need a sandbox — ask the chat to run it.
+                Terminal, Files and Preview work on this Mac. The setup log needs a sandbox — ask the chat to run one.
               </p>
             )}
             <div className="w-64 space-y-0.5">
@@ -414,7 +477,7 @@ export function ProjectSandboxPanel({
               ))}
             </div>
           </div>
-        ) : !current && (activeTab.kind === "log" || activeTab.kind === "preview") ? (
+        ) : !current && activeTab.kind === "log" ? (
           <Centered>
             {sandboxes.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "This needs a sandbox — ask the chat to run the project."}
           </Centered>
@@ -441,8 +504,10 @@ export function ProjectSandboxPanel({
               </div>
             );
           })}
-        {activeTab?.kind === "files" && (
-          <div className="flex h-full flex-col">
+        {/* Files, preview and files opened apart stay mounted while hidden:
+            their unsaved edits and the page they show live on. */}
+        {tabs.some((t) => t.kind === "files") && (
+          <div className={cn("absolute inset-0 flex flex-col", activeTab?.kind === "files" ? "flex" : "hidden")}>
             {current?.status === "running" && (
               <div className="flex shrink-0 gap-1 border-b border-border px-2 py-1.5">
                 {[
@@ -463,30 +528,57 @@ export function ProjectSandboxPanel({
                 ))}
               </div>
             )}
-            <div className="min-h-0 flex-1">
-              {current?.status === "running" && !filesLocal ? (
-                <FilesSurface projectId={projectId} sandbox={current} />
-              ) : (
-                <LocalFilesSurface projectId={projectId} />
+            <div className="relative min-h-0 flex-1">
+              <div className={cn("absolute inset-0", current?.status === "running" && !filesLocal ? "hidden" : "block")}>
+                <FilesSurface
+                  source={{ kind: "local", projectId }}
+                  visible={activeTab?.kind === "files" && !(current?.status === "running" && !filesLocal)}
+                  onOpenApart={(f) => openFileApart("local", f)}
+                />
+              </div>
+              {current?.status === "running" && (
+                <div className={cn("absolute inset-0", filesLocal ? "hidden" : "block")}>
+                  <FilesSurface
+                    key={current.id}
+                    source={{ kind: "sandbox", projectId, sandboxId: current.id }}
+                    visible={activeTab?.kind === "files" && !filesLocal}
+                    onOpenApart={(f) => openFileApart("sandbox", f)}
+                  />
+                </div>
               )}
             </div>
           </div>
         )}
-        {current && activeTab?.kind === "log" && <SetupLogSurface projectId={projectId} sandbox={current} />}
-        {current && activeTab?.kind === "preview" && (
-          current.previewUrl ? (
-            <div className="flex h-full flex-col">
-              <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-muted-foreground">
-                <span className="truncate font-mono">{current.previewUrl}</span>
-                <a href={current.previewUrl} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 hover:text-foreground">
-                  <ExternalLink className="h-3.5 w-3.5" /> Open
-                </a>
+        {tabs
+          .filter((t) => t.kind === "file" && t.file)
+          .map((t) => {
+            const f = t.file!;
+            const ok = f.source === "local" || (current?.status === "running" && current.id === f.sandboxId);
+            return (
+              <div key={t.id} className={cn("absolute inset-0", t.id === active ? "block" : "hidden")}>
+                {ok ? (
+                  <FileApart
+                    source={f.source === "local" ? { kind: "local", projectId } : { kind: "sandbox", projectId, sandboxId: f.sandboxId! }}
+                    file={{ root: f.root, path: f.path }}
+                    visible={t.id === active}
+                  />
+                ) : (
+                  <Centered>This file is in a sandbox that is not running.</Centered>
+                )}
               </div>
-              <iframe src={current.previewUrl} className="min-h-0 flex-1 bg-white" title="Preview" />
-            </div>
-          ) : (
-            <Centered>No preview yet — once an app runs in the sandbox with a live preview, it shows here.</Centered>
-          )
+            );
+          })}
+        {current && activeTab?.kind === "log" && <SetupLogSurface projectId={projectId} sandbox={current} />}
+        {tabs.some((t) => t.kind === "preview") && (
+          <div className={cn("absolute inset-0", activeTab?.kind === "preview" ? "block" : "hidden")}>
+            <PreviewSurface
+              projectId={projectId}
+              sandbox={current}
+              remoteDocker={Boolean(current?.dockerHost)}
+              visible={activeTab?.kind === "preview"}
+              onOpenProcesses={() => openSurface("processes")}
+            />
+          </div>
         )}
       </div>
 
@@ -574,290 +666,5 @@ function SetupLogSurface({ projectId, sandbox }: { projectId: string; sandbox: S
       {text || (booting ? "Starting… the setup log appears here as the machine comes up." : "No setup log.")}
       {booting && <span className="mt-1 block animate-pulse">▍</span>}
     </pre>
-  );
-}
-
-type Listing = { path: string; entries: { name: string; dir: boolean; size: number }[] };
-
-/** Browse /opt/nexus in the sandbox; open a file to read it. Read-only. */
-function FilesSurface({ projectId, sandbox }: { projectId: string; sandbox: SandboxSummary }) {
-  const [dir, setDir] = useState("/opt/nexus");
-  const [file, setFile] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const running = sandbox.status === "running";
-  const base = `/api/projects/${projectId}/sandboxes/${sandbox.id}/files`;
-
-  const listing = useQuery({
-    queryKey: ["sandbox-files", sandbox.id, dir],
-    queryFn: async () => {
-      const res = await fetch(`${base}?path=${encodeURIComponent(dir)}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not list the folder");
-      return body as Listing;
-    },
-    enabled: running && !file,
-  });
-  const content = useQuery({
-    queryKey: ["sandbox-file", sandbox.id, file],
-    queryFn: async () => {
-      const res = await fetch(`${base}?file=${encodeURIComponent(file!)}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the file");
-      return body as { content: string | null; binary: boolean; truncated: boolean };
-    },
-    enabled: running && Boolean(file),
-  });
-
-  if (!running) return <Centered>Files show once the sandbox is running.</Centered>;
-
-  const crumbs = dir.split("/").filter(Boolean);
-  const entries = (listing.data?.entries ?? []).filter((e) => e.name.toLowerCase().includes(filter.trim().toLowerCase()));
-
-  if (file) {
-    return (
-      <div className="flex h-full flex-col">
-        <div className="flex items-center gap-2 border-b border-border px-2 py-1.5 text-[12px]">
-          <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={() => setFile(null)} aria-label="Back to the folder">
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </Button>
-          <span className="truncate font-mono text-muted-foreground" title={file}>
-            {file.replace(/^\/opt\/nexus\//, "")}
-          </span>
-        </div>
-        <pre className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre">
-          {content.isLoading
-            ? "Loading…"
-            : content.isError
-              ? (content.error as Error).message
-              : content.data?.binary
-                ? "(binary file)"
-                : `${content.data?.content ?? ""}${content.data?.truncated ? "\n… (truncated)" : ""}`}
-        </pre>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
-        <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={() => listing.refetch()} aria-label="Refresh">
-          <RefreshCw className={cn("h-3.5 w-3.5", listing.isFetching && "animate-spin")} />
-        </Button>
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Search files"
-          className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none focus:border-ring"
-        />
-      </div>
-      <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto px-2 py-1 font-mono text-[11px] text-muted-foreground">
-        {crumbs.map((c, i) => (
-          <span key={i} className="flex shrink-0 items-center gap-0.5">
-            {i > 0 && <ChevronRight className="h-3 w-3" />}
-            <button
-              type="button"
-              className="hover:text-foreground"
-              onClick={() => {
-                setDir("/" + crumbs.slice(0, i + 1).join("/"));
-                setFilter("");
-              }}
-            >
-              {c}
-            </button>
-          </span>
-        ))}
-      </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        {listing.isLoading && <li className="px-3 py-2 text-[12px] text-muted-foreground">Loading…</li>}
-        {listing.isError && <li className="px-3 py-2 text-[12px] text-destructive">{(listing.error as Error).message}</li>}
-        {entries.map((e) => (
-          <li key={e.name}>
-            <button
-              type="button"
-              onClick={() => {
-                const next = `${dir.replace(/\/$/, "")}/${e.name}`;
-                if (e.dir) {
-                  setDir(next);
-                  setFilter("");
-                } else setFile(next);
-              }}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] hover:bg-accent",
-                e.name.startsWith(".") || e.name === "node_modules" ? "text-muted-foreground" : "",
-              )}
-            >
-              {e.dir ? <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-              <span className="truncate">{e.name}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-type LocalListing = { path: string; entries: { name: string; dir: boolean; size: number; secret?: true }[] };
-
-/**
- * The project's repositories as checked out on this Mac: browse, open a file
- * to read it. Read-only; files that may hold secrets (.env, keys) show locked.
- */
-function LocalFilesSurface({ projectId }: { projectId: string }) {
-  const base = `/api/projects/${projectId}/files`;
-  const repos = useQuery({
-    queryKey: ["local-repos", projectId],
-    queryFn: async () => {
-      const res = await fetch(base);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the project");
-      return (body.repos as { name: string; path: string }[]) ?? [];
-    },
-  });
-  const [picked, setPicked] = useState<string | null>(null);
-  const repo = picked ?? (repos.data?.length === 1 ? repos.data[0]!.name : null);
-  const [dir, setDir] = useState(".");
-  const [file, setFile] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-
-  const listing = useQuery({
-    queryKey: ["local-files", projectId, repo, dir],
-    queryFn: async () => {
-      const res = await fetch(`${base}?repo=${encodeURIComponent(repo!)}&path=${encodeURIComponent(dir)}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not list the folder");
-      return body as LocalListing;
-    },
-    enabled: Boolean(repo) && !file,
-  });
-  const content = useQuery({
-    queryKey: ["local-file", projectId, repo, file],
-    queryFn: async () => {
-      const res = await fetch(`${base}?repo=${encodeURIComponent(repo!)}&file=${encodeURIComponent(file!)}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the file");
-      return body as { content?: string; binary?: boolean; truncated?: boolean };
-    },
-    enabled: Boolean(repo && file),
-  });
-
-  if (repos.isLoading) return <Centered><Loader2 className="h-4 w-4 animate-spin" /></Centered>;
-  if (repos.isError) return <Centered>{(repos.error as Error).message}</Centered>;
-  if (!repos.data?.length) return <Centered>None of this project&apos;s repositories is on this Mac yet.</Centered>;
-
-  if (!repo) {
-    return (
-      <ul className="space-y-0.5 p-2">
-        {repos.data.map((r) => (
-          <li key={r.name}>
-            <button
-              type="button"
-              onClick={() => setPicked(r.name)}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-accent"
-            >
-              <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{r.name}</span>
-              <span className="ml-auto truncate font-mono text-[10.5px] text-muted-foreground">{r.path.replace(/^\/Users\/[^/]+/, "~")}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
-  if (file) {
-    return (
-      <div className="flex h-full flex-col">
-        <div className="flex items-center gap-2 border-b border-border px-2 py-1.5 text-[12px]">
-          <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={() => setFile(null)} aria-label="Back to the folder">
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </Button>
-          <span className="truncate font-mono text-muted-foreground" title={file}>
-            {file}
-          </span>
-        </div>
-        <pre className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre">
-          {content.isLoading
-            ? "Loading…"
-            : content.isError
-              ? (content.error as Error).message
-              : content.data?.binary
-                ? "(binary file)"
-                : `${content.data?.content ?? ""}${content.data?.truncated ? "\n… (truncated)" : ""}`}
-        </pre>
-      </div>
-    );
-  }
-
-  const crumbs = dir === "." ? [] : dir.split("/").filter(Boolean);
-  const entries = (listing.data?.entries ?? []).filter((e) => e.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const go = (next: string) => {
-    setDir(next || ".");
-    setFilter("");
-  };
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
-        <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={() => listing.refetch()} aria-label="Refresh">
-          <RefreshCw className={cn("h-3.5 w-3.5", listing.isFetching && "animate-spin")} />
-        </Button>
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Search files"
-          className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none focus:border-ring"
-        />
-      </div>
-      <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto px-2 py-1 font-mono text-[11px] text-muted-foreground">
-        <button
-          type="button"
-          className="shrink-0 hover:text-foreground"
-          onClick={() => {
-            if (dir === "." && (repos.data?.length ?? 0) > 1) setPicked(null);
-            go(".");
-          }}
-        >
-          {repo}
-        </button>
-        {crumbs.map((c, i) => (
-          <span key={i} className="flex shrink-0 items-center gap-0.5">
-            <ChevronRight className="h-3 w-3" />
-            <button type="button" className="hover:text-foreground" onClick={() => go(crumbs.slice(0, i + 1).join("/"))}>
-              {c}
-            </button>
-          </span>
-        ))}
-      </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        {listing.isLoading && <li className="px-3 py-2 text-[12px] text-muted-foreground">Loading…</li>}
-        {listing.isError && <li className="px-3 py-2 text-[12px] text-destructive">{(listing.error as Error).message}</li>}
-        {entries.map((e) => {
-          const next = dir === "." ? e.name : `${dir}/${e.name}`;
-          return (
-            <li key={e.name}>
-              <button
-                type="button"
-                disabled={e.secret}
-                title={e.secret ? "May hold secrets — not shown here" : undefined}
-                onClick={() => (e.dir ? go(next) : setFile(next))}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] enabled:hover:bg-accent",
-                  e.secret || e.name.startsWith(".") || e.name === "node_modules" ? "text-muted-foreground" : "",
-                )}
-              >
-                {e.secret ? (
-                  <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                ) : e.dir ? (
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                )}
-                <span className="truncate">{e.name}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }

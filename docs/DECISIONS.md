@@ -1376,3 +1376,27 @@ Two things the first real use turned up. The section was headed by the team's **
 - **Names stay true:** renaming a bot renames it in the definition, a deleted one is skipped, and a handoff looks in the sender's own team first, since two teams can each have a "Revisor".
 
 **Not done:** it is the bot's word — one that forgets the block leaves the chain waiting, and nothing notices. The team's chat still cannot see what its bots are doing.
+
+## D-131 — The project panel's Files edits, and its Preview needs no tunnel (2026-12-16)
+
+**Context:** in a project chat, Files was a read-only drill-down that swapped the folder for the file, its filter only saw one folder, and Preview only showed a sandbox's public Cloudflare tunnel — empty without a sandbox, and empty with one whenever the tunnel had not opened.
+
+**Decision:**
+- **CodeMirror, not Monaco**: it loads each language on demand from the file's name and weighs a fraction; the panel is a side surface, not an IDE.
+- **A save carries the version it read** (mtime and size), and a changed file is refused (409) rather than overwritten: the chat edits the same files at the same time. The surface offers "reload theirs" or "overwrite with mine"; while a file is open and untouched it follows the disk.
+- **Search on the server**: `git grep` on this Mac (ignored files left out, a walk when it is not a checkout), `grep -r` in the sandbox, both literal and case-insensitive; secrets are filtered out of names and hits as they are from reads.
+- **The sandbox is written through stdin** (`execRemote`'s `input`), as the agent user and only under `/opt/nexus`: an argument would cap a file at the kernel's 128 KB per argument, and root would leave root-owned files the dev servers cannot touch.
+- **Preview in a sandbox is the browser inside it** (spec 23), started when Preview opens: it needs no public URL, and `localhost` there is the app's own. On this Mac it is an iframe with an address bar, sandboxed without top navigation so a page cannot take Nexus away.
+
+**Not done:** a page that refuses to be framed (`X-Frame-Options`, `frame-ancestors`) stays blank on this Mac — "open in your browser" is the way out. Files cannot create, rename or delete files yet.
+
+## D-132 — Dependencies wait a month, except to fix a critical (2026-12-16)
+
+**Context:** a compromised release is usually caught and pulled within days, and an audit that pulls the newest of everything takes those days' risk on every package it touches.
+
+**Decision:**
+- **`minimumReleaseAge: 43200`** (30 days) in `pnpm-workspace.yaml`: pnpm resolves nothing published in the last month, for an install, an add or an update.
+- **A critical advisory whose only fix is newer** goes in `minimumReleaseAgeExclude` by exact version (today `cross-spawn@7.1.2`), so the exception covers that release and nothing after it; drop the line once the version is a month old.
+- **Fixes stay within each dependency's major.** A transitive one moves major only where its parent's range allows it (`@hono/node-server` 2 under the MCP SDK's `^1.19.9 || ^2.0.5`).
+
+**Not done:** `effect` (high, pinned by every Prisma 7) and `minimatch` 10 under `shadcn`'s `ts-morph` (moderate) wait for releases that are a month old or a new major.

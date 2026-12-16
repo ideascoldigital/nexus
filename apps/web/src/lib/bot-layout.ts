@@ -24,6 +24,8 @@ export const BOTS_KEYS = {
   dock: "nexux:bots-dock",
   /** How wide that anchored computer is, in CSS pixels. */
   dockWidth: "nexux:bots-dock-width",
+  /** How wide a project chat's side panel (terminals, files, preview) is, in CSS pixels. */
+  projectPanelWidth: "nexux:bots-project-panel-width",
 } as const;
 
 export const PANEL_DEFAULT_WIDTH = 380;
@@ -48,6 +50,8 @@ export function clampInboxWidth(width: number): number {
 }
 
 export const DOCK_DEFAULT_WIDTH = 520;
+/** A project chat's side panel starts wider: files and an editor sit side by side in it. */
+export const PROJECT_PANEL_DEFAULT_WIDTH = 600;
 export const DOCK_MIN_WIDTH = 320;
 /** The chat keeps at least this much room, so you can still read and type. */
 export const CHAT_MIN_WIDTH = 560;

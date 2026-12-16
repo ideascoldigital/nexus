@@ -25,7 +25,7 @@
     "@nexux/config": "workspace:*",
     "@nexux/core": "workspace:*",
     "node-pty": "^1.1.0",
-    "ws": "^8.20.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^20",

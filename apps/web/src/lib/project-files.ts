@@ -3,10 +3,12 @@
 // nothing outside them (symlinks resolved), and never what holds secrets
 // (.env files, private keys, credential files, .git internals). Read-only.
 
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-export const MAX_READ_BYTES = 200 * 1024;
+/** The Files surface opens a file whole up to this; past it, the head, read-only. */
+export const MAX_READ_BYTES = 1024 * 1024;
 const MAX_ENTRIES = 500;
 
 /** Files whose content is a secret: listed (marked), never read. Pure. */
@@ -84,10 +86,21 @@ export async function readProjectFile(root: string, rel: string) {
     const buf = Buffer.alloc(Math.min(stat.size, MAX_READ_BYTES));
     await handle.read(buf, 0, buf.length, 0);
     if (buf.includes(0)) return { path: clean, size: stat.size, binary: true as const };
-    return { path: clean, size: stat.size, content: buf.toString("utf8"), truncated: stat.size > MAX_READ_BYTES };
+    return {
+      path: clean,
+      size: stat.size,
+      content: buf.toString("utf8"),
+      truncated: stat.size > MAX_READ_BYTES,
+      version: fileVersion(stat),
+    };
   } finally {
     await handle.close();
   }
+}
+
+/** What a file looked like when read: saving over a different one is a conflict. Pure. */
+export function fileVersion(stat: { mtimeMs: number; size: number }): string {
+  return `${Math.floor(stat.mtimeMs)}:${stat.size}`;
 }
 
 /** A chunk the chat can take in one go: Claude Code moves a bigger tool result to a file it then cannot open. */
@@ -178,4 +191,137 @@ export async function editProjectFile(root: string, rel: string, oldText: string
   }
   await fs.writeFile(abs, all ? text.split(oldText).join(newText) : text.replace(oldText, () => newText), "utf8");
   return { path: clean, replaced: all ? count : 1 };
+}
+
+export class FileConflictError extends ProjectFileError {}
+
+/**
+ * Save from the Files surface: like `writeProjectFile`, but when `version`
+ * (from the read) no longer matches the file on disk — the chat or another
+ * editor changed it meanwhile — nothing is written.
+ */
+export async function saveProjectFile(root: string, rel: string, content: string, version?: string | null) {
+  const { abs } = await writableTarget(root, rel);
+  if (version) {
+    const stat = await fs.stat(abs).catch(() => null);
+    if (stat && fileVersion(stat) !== version) {
+      throw new FileConflictError(`"${rel}" changed on disk since it was opened`);
+    }
+  }
+  const written = await writeProjectFile(root, rel, content);
+  return { ...written, version: fileVersion(await fs.stat(abs)) };
+}
+
+export type FileSearchHit = { path: string; line: number; text: string };
+
+const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", ".turbo", "coverage", "target", ".venv", "__pycache__"]);
+const MAX_NAME_HITS = 200;
+const MAX_CONTENT_HITS = 400;
+const MAX_HITS_PER_FILE = 20;
+const MAX_SCAN_FILES = 20_000;
+
+function run(cmd: string, args: string[], cwd: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, timeout: 15_000 }, (err, stdout) => {
+      // grep exits 1 when nothing matched: an answer, not a failure.
+      const code = (err as { code?: unknown } | null)?.code;
+      if (err && code !== 1) resolve(null);
+      else resolve(stdout);
+    });
+  });
+}
+
+/** The repo's files, as git sees them (ignored ones left out), or by walking it. */
+async function projectFileList(root: string): Promise<string[]> {
+  const git = await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root);
+  if (git !== null) return git.split("\0").filter(Boolean).slice(0, MAX_SCAN_FILES);
+  const out: string[] = [];
+  const walk = async (rel: string) => {
+    if (out.length >= MAX_SCAN_FILES) return;
+    const dirents = await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch(() => []);
+    for (const d of dirents) {
+      const child = rel ? path.join(rel, d.name) : d.name;
+      if (d.isDirectory()) {
+        if (!SKIP_DIRS.has(d.name)) await walk(child);
+      } else if (d.isFile()) out.push(child);
+      if (out.length >= MAX_SCAN_FILES) return;
+    }
+  };
+  await walk("");
+  return out;
+}
+
+/**
+ * `path\0line\0text` (git grep -z) or `path\0line:text` (grep -Z) → hits,
+ * at most a few per file and secrets left out. Pure.
+ */
+export function parseGrepHits(stdout: string, max = MAX_CONTENT_HITS): FileSearchHit[] {
+  const hits: FileSearchHit[] = [];
+  const perFile = new Map<string, number>();
+  for (const raw of stdout.split("\n")) {
+    const cut = raw.indexOf("\0");
+    if (cut < 0) continue;
+    const file = raw.slice(0, cut).replace(/^\.\//, "");
+    const m = raw.slice(cut + 1).match(/^(\d+)[\0:]([\s\S]*)$/);
+    if (!m || isSecretFile(file)) continue;
+    const n = perFile.get(file) ?? 0;
+    if (n >= MAX_HITS_PER_FILE) continue;
+    perFile.set(file, n + 1);
+    hits.push({ path: file, line: Number(m[1]), text: m[2]!.slice(0, 240) });
+    if (hits.length >= max) break;
+  }
+  return hits;
+}
+
+/** Files whose path holds `query`, those whose name does first. Pure. */
+export function matchFileNames(files: string[], query: string, max = MAX_NAME_HITS): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const scored: { f: string; score: number }[] = [];
+  for (const f of files) {
+    const lower = f.toLowerCase();
+    const base = lower.slice(lower.lastIndexOf("/") + 1);
+    const score = base === q ? 0 : base.startsWith(q) ? 1 : base.includes(q) ? 2 : lower.includes(q) ? 3 : -1;
+    if (score >= 0) scored.push({ f, score });
+  }
+  return scored
+    .sort((a, b) => a.score - b.score || a.f.length - b.f.length || a.f.localeCompare(b.f))
+    .slice(0, max)
+    .map((s) => s.f);
+}
+
+/** Find files by name and lines by content inside a repository. Case-insensitive, literal. */
+export async function searchProjectFiles(root: string, query: string): Promise<{ names: string[]; matches: FileSearchHit[] }> {
+  const q = query.trim();
+  if (!q) return { names: [], matches: [] };
+  if (q.length > 200 || q.includes("\0")) throw new ProjectFileError("That search is too long");
+  const realRoot = await fs.realpath(root).catch(() => {
+    throw new ProjectFileError("The repository's folder is not on this machine");
+  });
+  const files = (await projectFileList(realRoot)).filter((f) => !isSecretFile(f));
+  const names = matchFileNames(files, q);
+
+  const git = await run("git", ["grep", "-n", "-I", "-i", "-F", "-z", "--untracked", "--exclude-standard", "-e", q], realRoot);
+  if (git !== null) return { names, matches: parseGrepHits(git) };
+
+  // Not a git checkout: read the files ourselves.
+  const matches: FileSearchHit[] = [];
+  const needle = q.toLowerCase();
+  for (const f of files) {
+    if (matches.length >= MAX_CONTENT_HITS) break;
+    const abs = path.join(realRoot, f);
+    const stat = await fs.stat(abs).catch(() => null);
+    if (!stat || stat.size > MAX_READ_BYTES) continue;
+    const buf = await fs.readFile(abs).catch(() => null);
+    if (!buf || buf.includes(0)) continue;
+    let inFile = 0;
+    const lines = buf.toString("utf8").split("\n");
+    for (let i = 0; i < lines.length && inFile < MAX_HITS_PER_FILE && matches.length < MAX_CONTENT_HITS; i++) {
+      if (lines[i]!.toLowerCase().includes(needle)) {
+        matches.push({ path: f, line: i + 1, text: lines[i]!.slice(0, 240) });
+        inFile++;
+      }
+    }
+  }
+  return { names, matches };
 }

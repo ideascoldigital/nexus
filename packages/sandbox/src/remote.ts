@@ -70,6 +70,8 @@ export type RemoteExecOpts = {
    * callers that must guarantee it should also pkill remotely.
    */
   signal?: AbortSignal;
+  /** Written to the command's stdin, then closed (e.g. a file's new content). */
+  input?: string;
 };
 
 // Single-quote a value for safe embedding in a remote bash -lc command.
@@ -151,6 +153,7 @@ export function execRemote(
     args = [
       ...dockerHostArgs({ host: opts.dockerHost ?? null }),
       "exec",
+      ...(opts.input !== undefined ? ["-i"] : []),
       "-u",
       user,
       opts.container,
@@ -181,7 +184,8 @@ export function execRemote(
       "-o",
       "ConnectTimeout=15",
       ...controlArgs(opts.privateKeyPath),
-      "-n", // no stdin — otherwise remote CLIs wait on it
+      // No stdin unless there is some to send — otherwise remote CLIs wait on it.
+      ...(opts.input !== undefined ? [] : ["-n"]),
       `${user}@${opts.host}`,
       `bash -lc ${shq(remote)}`,
     ];
@@ -189,6 +193,10 @@ export function execRemote(
 
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args);
+    if (opts.input !== undefined) {
+      child.stdin.on("error", () => {});
+      child.stdin.end(opts.input);
+    }
     let stdout = "";
     let stderr = "";
     let timer: NodeJS.Timeout | undefined;
