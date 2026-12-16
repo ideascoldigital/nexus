@@ -1,3 +1,9 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# Only versions published at least 30 days ago. A critical advisory whose fix
+# is newer goes in the exclusions, by exact version.
+minimumReleaseAge: 43200
+minimumReleaseAgeExclude:
+  - cross-spawn@7.1.2
