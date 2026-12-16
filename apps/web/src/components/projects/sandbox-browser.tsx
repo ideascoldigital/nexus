@@ -12,7 +12,7 @@
 // The iframe equivalent is a canvas driven by noVNC over the SSH forward the
 // server opened; nothing here talks to the sandbox directly.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ExternalLink,
@@ -68,6 +68,8 @@ export function SandboxBrowserPanel({
   sandboxId,
   provider,
   remoteDocker = false,
+  fill = false,
+  autoStart = false,
 }: {
   projectId: string;
   sandboxId: string;
@@ -76,6 +78,10 @@ export function SandboxBrowserPanel({
   provider?: string;
   /** A container on another machine's Docker — forwarded, like a cloud box. */
   remoteDocker?: boolean;
+  /** Fill the box it is in (the project chat's Preview surface) instead of a card. */
+  fill?: boolean;
+  /** Start the browser as soon as it shows, when none runs. */
+  autoStart?: boolean;
 }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -157,6 +163,128 @@ export function SandboxBrowserPanel({
   }, [maximized]);
 
   const running = session?.status === "running" && session.localUrl;
+
+  // Opened to look at the app: start the browser, and once it is up, go to
+  // the app's first port — only for a browser started here, never over a
+  // page someone already has open in it.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || isLoading || start.isPending) return;
+    if (LIVE.has(session?.status ?? "")) return;
+    autoStarted.current = true;
+    start.mutate();
+  }, [autoStart, isLoading, session?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const firstPort = shortcutPorts(processes ?? [])[0]?.port;
+  const navigated = useRef(false);
+  useEffect(() => {
+    if (!running || !start.isSuccess || navigated.current || !firstPort) return;
+    navigated.current = true;
+    const next = `http://localhost:${firstPort}`;
+    setUrl(next);
+    go.mutate(next);
+  }, [running, start.isSuccess, firstPort]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (fill) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && running) go.mutate(url);
+            }}
+            disabled={!running}
+            className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring disabled:opacity-60"
+            placeholder="http://localhost:3000"
+          />
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => go.mutate(url)}
+            disabled={!running || go.isPending}
+            title="Open this address (localhost is the sandbox's own)"
+            aria-label="Go"
+          >
+            {go.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          </Button>
+          {running ? (
+            <Button size="icon-sm" variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} title="Stop the browser" aria-label="Stop the browser">
+              {stop.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
+            </Button>
+          ) : null}
+          {running && (
+            <a
+              href={`/projects/${projectId}/sandboxes/${sandboxId}/browser`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open in a new tab"
+              aria-label="Open in a new tab"
+              className="inline-flex h-7 items-center rounded-md px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+        {running && shortcutPorts(processes ?? []).length > 0 && (
+          <div className="flex shrink-0 flex-wrap gap-1 border-b border-border px-2 py-1">
+            {shortcutPorts(processes ?? []).map(({ port, label }) => (
+              <button
+                key={port}
+                type="button"
+                onClick={() => {
+                  const next = `http://localhost:${port}`;
+                  setUrl(next);
+                  go.mutate(next);
+                }}
+                className="rounded-full border px-2 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+                title={`${label} — localhost:${port} inside the sandbox`}
+              >
+                {label} :{port}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="relative min-h-0 flex-1">
+          {running ? (
+            <VncScreen url={session!.localUrl!} password={session!.token ?? ""} className="h-full min-h-0 w-full" fill />
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
+              {start.isPending || session?.status === "starting" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Starting a browser inside the sandbox…
+                </>
+              ) : (
+                <>
+                  <p className="max-w-72">
+                    A browser runs inside the sandbox, so <code>localhost</code> there is the sandbox&apos;s own — no tunnel needed.
+                  </p>
+                  {session?.error && <p className="max-w-72 text-destructive">{session.error}</p>}
+                  <Button size="sm" onClick={() => start.mutate()} disabled={isLoading}>
+                    <Play className="h-3.5 w-3.5" /> Start the browser
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-[11.5px] underline-offset-2 hover:underline"
+                    onClick={async () => {
+                      setShowLog((v) => !v);
+                      if (!showLog) setLog(await getBrowserSessionLog(projectId, sandboxId));
+                    }}
+                  >
+                    {showLog ? "Hide" : "Show"} the session log
+                  </button>
+                  {showLog && (
+                    <pre className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-left text-[10px]">{log || "(empty)"}</pre>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

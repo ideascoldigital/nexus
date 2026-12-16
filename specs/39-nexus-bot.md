@@ -194,10 +194,24 @@ and its move under the project, then phase 2.
   content blocks (stream-json stdin), small text files inline, anything else
   is named — the chat still has no file tools (`lib/nexus-attachments.ts`).
 - The right panel is surfaces in tabs (T3 Code's layout): any number of
-  terminals, Files (read-only browse of `/opt/nexus` through
-  `GET …/sandboxes/:id/files`, paths checked and shell-quoted), Setup log and
-  Preview; "+" or T/F/L/P opens one, an empty panel lists them, and it can
-  expand over the chat.
+  terminals, Files, Setup log and Preview; "+" or T/F/L/P opens one, an empty
+  panel lists them, it can expand over the chat, and its left edge drags to
+  resize it (remembered per viewer, kept inside what leaves the chat its room).
+- **Files** (this Mac or the sandbox) is a small editor: a coloured tree beside
+  tabs of open files, CodeMirror with the language picked from the name, ⌘S
+  saves. A click opens a file there; ⌘-click or ↗ opens it apart, as a panel
+  tab of its own. The search box finds files by name and lines by content
+  (`?q=`: `git grep` on this Mac, `grep -r` in the sandbox; secrets never
+  listed). A save carries the version it read and is refused (409) if the
+  file changed since — the chat edits the same files — offering to reload or
+  overwrite (D-131). Saving on this Mac goes through the same checks as the
+  chat's writes; in the sandbox only under `/opt/nexus`, as the agent user.
+  Files, Preview and files opened apart stay mounted while hidden; unsaved
+  edits outlive the panel for the app's session.
+- **Preview** works wherever the app runs: on this Mac, an address bar (a bare
+  port is enough) with the running apps' URLs as shortcuts; in the sandbox,
+  the browser running inside it (spec 23), started when Preview opens, so
+  `localhost` is the sandbox's own and no public tunnel is needed.
 - Details shows and edits the project: repositories and folders (add a folder
   or a Git URL — cloned at once — or remove one from the project, files kept),
   the skills its sandboxes load, and its Telegram chat / Slack channel

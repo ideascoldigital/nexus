@@ -17,6 +17,8 @@ export type PanelTab = {
   title?: string;
   /** A terminal's shell on the terminal server, reattached when the tab comes back. */
   session?: string;
+  /** A file opened apart from the Files surface: where it is. */
+  file?: { source: "local" | "sandbox"; sandboxId?: string; root: string; path: string };
 };
 
 export type PanelMemory = {
