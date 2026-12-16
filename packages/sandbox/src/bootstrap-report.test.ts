@@ -33,21 +33,29 @@ const bashAvailable = (() => {
  * Runs the helpers plus `script` in a real bash, with SANDBOX_ROOT redirected
  * into a temp dir, and returns the report lines it produced.
  */
-function runHelpers(script: string): {
+function runHelpers(
+  script: string,
+  opts: { uptime?: string } = {},
+): {
   stdout: string;
   report: string;
 } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-report-"));
   const reportPath = path.join(dir, "bootstrap-report.jsonl");
+  // Stands in for the kernel's clock, which a test cannot set.
+  const uptimePath = path.join(dir, "uptime");
+  if (opts.uptime !== undefined) fs.writeFileSync(uptimePath, opts.uptime);
+  let helpers = renderStepHelpers()
+    .split(BOOTSTRAP_REPORT_PATH)
+    .join(reportPath)
+    .split("mkdir -p /opt/nexus 2>/dev/null || true")
+    .join(`mkdir -p ${dir} 2>/dev/null || true`);
+  if (opts.uptime !== undefined) helpers = helpers.split("/proc/uptime").join(uptimePath);
   const source = [
     "set -u",
     // The real preamble defines this; the helpers call it on a fatal step.
     'nexus_bootstrap_fatal() { echo "FATAL:$1"; }',
-    renderStepHelpers()
-      .split(BOOTSTRAP_REPORT_PATH)
-      .join(reportPath)
-      .split("mkdir -p /opt/nexus 2>/dev/null || true")
-      .join(`mkdir -p ${dir} 2>/dev/null || true`),
+    helpers,
     script,
   ].join("\n");
 
@@ -218,6 +226,21 @@ test("a duration is never negative, whichever granularity the samples got", { sk
     "nexus_elapsed 1000 1125\nnexus_elapsed 1795485275713 1795485275000\nnexus_elapsed",
   );
   assert.deepEqual(stdout.trim().split("\n"), ["125", "0", "0"]);
+});
+
+test("durations come from the uptime clock, which NTP cannot step back", { skip: !bashAvailable }, () => {
+  // Seconds since boot with two decimals. "0.09" also proves the leading zero
+  // is not read as octal, which bash would reject as "09".
+  assert.equal(runHelpers("nexus_millis", { uptime: "12345.67 98765.43\n" }).stdout.trim(), "12345670");
+  assert.equal(runHelpers("nexus_millis", { uptime: "0.09 0.01\n" }).stdout.trim(), "90");
+});
+
+test("an uptime that is not seconds since boot falls back to the wall clock", { skip: !bashAvailable }, () => {
+  for (const uptime of ["", "garbage\n", "12345 0\n", "1.5 0\n"]) {
+    const millis = runHelpers("nexus_millis", { uptime }).stdout.trim();
+    assert.match(millis, /^\d+$/, `uptime ${JSON.stringify(uptime)} gave ${millis}`);
+    assert.ok(Number(millis) > 1_700_000_000_000, `uptime ${JSON.stringify(uptime)} was not ignored`);
+  }
 });
 
 test("a command with quotes survives stepChain", { skip: !bashAvailable }, () => {
