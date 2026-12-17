@@ -50,10 +50,11 @@ export type AutoUpdateState = {
 };
 
 const FIRST_CHECK_DELAY_MS = 60 * 1000;
-// Hourly: a published release reaches open apps the same afternoon. One
-// unauthenticated GitHub call an hour is far under its 60/h limit, and the
-// download only happens when there is something new.
-const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+// Every 15 minutes: hourly left a release published just after a check unseen
+// for most of an hour, which reads as "the update never came". Four
+// unauthenticated GitHub calls an hour are still far under its 60/h limit, and
+// the download only happens when there is something new.
+const CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
 // Next bundles route handlers and instrumentation separately, so a plain
 // module-level variable would be one copy per bundle — the install route and
@@ -179,7 +180,7 @@ async function runInstall({ force = false }: { force?: boolean }): Promise<AutoU
   return autoUpdateState();
 }
 
-/** Start the background loop: one check shortly after boot, then every hour. */
+/** Start the background loop: one check shortly after boot, then every 15 minutes. */
 export function startAutoUpdater(): void {
   const s = shared();
   if (s.started) return;
@@ -195,5 +196,5 @@ export function startAutoUpdater(): void {
   // window coming up, and a 200 MB download competes with all of it.
   setTimeout(tick, FIRST_CHECK_DELAY_MS).unref();
   setInterval(tick, CHECK_INTERVAL_MS).unref();
-  console.log("[auto-update] on — first check in 60s, then every hour");
+  console.log("[auto-update] on — first check in 60s, then every 15 minutes");
 }

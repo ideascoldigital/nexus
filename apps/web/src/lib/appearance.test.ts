@@ -1,10 +1,16 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
 import {
   APPEARANCE_BOOT_SCRIPT,
+  DARK_THEME_KEY,
+  DARK_THEMES,
   LAYOUT_WIDTH_KEY,
+  LIGHT_THEME_KEY,
+  LIGHT_THEMES,
   THEME_KEY,
   ZOOM_KEY,
   parseZoom,
@@ -26,18 +32,18 @@ function boot(stored: Record<string, string>, opts: { prefersDark?: boolean; sto
     matchMedia: () => ({ matches: opts.prefersDark ?? true }),
     document: { documentElement: { dataset, classList: { remove: (c: string) => classes.delete(c) } } },
   });
-  return { layout: dataset.layout, dark: classes.has("dark") };
+  return { layout: dataset.layout, dark: classes.has("dark"), darkTheme: dataset.darkTheme, lightTheme: dataset.lightTheme };
 }
 
 test("nothing stored is the designed default: contained and dark", () => {
-  assert.deepEqual(boot({}), { layout: undefined, dark: true });
+  assert.deepEqual(boot({}), { layout: undefined, dark: true, darkTheme: undefined, lightTheme: undefined });
 });
 
 test("stored preferences are in place before first paint", () => {
   assert.deepEqual(
     boot({ [LAYOUT_WIDTH_KEY]: "full", [ZOOM_KEY]: "1.25", [THEME_KEY]: "light" }),
     // Zoom is not the boot script's: it belongs to the desktop shell.
-    { layout: "full", dark: false },
+    { layout: "full", dark: false, darkTheme: undefined, lightTheme: undefined },
   );
 });
 
@@ -83,4 +89,29 @@ test("the appearance bridge is mounted by the root layout, so every view gets ‚å
   const zoomControl = await readFile(new URL("../components/layout/zoom-control.tsx", import.meta.url), "utf8");
   const control = zoomControl.slice(zoomControl.indexOf("export function ZoomControl"));
   assert.doesNotMatch(control, /installAppearanceBridge/);
+});
+
+test("the chosen palettes are on <html> before first paint; the default leaves no attribute", () => {
+  const b = boot({ [DARK_THEME_KEY]: "midnight", [LIGHT_THEME_KEY]: "paper" });
+  assert.equal(b.darkTheme, "midnight");
+  assert.equal(b.lightTheme, "paper");
+  assert.equal(boot({ [DARK_THEME_KEY]: "nexus" }).darkTheme, undefined);
+});
+
+test("every palette has its CSS block, opening with its swatch's colors", () => {
+  const css = readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
+  const check = (selector: string, swatch: (typeof DARK_THEMES)[keyof typeof DARK_THEMES]) => {
+    const block = css.split(selector + " {")[1]?.split("}")[0];
+    assert.ok(block, `missing ${selector}`);
+    for (const [name, value] of Object.entries({ ...swatch, primary: swatch.accent })) {
+      if (name === "accent") continue;
+      assert.match(block!, new RegExp(`--${name}: ${value.replace(/[().]/g, "\\$&")};`), `${selector} --${name}`);
+    }
+  };
+  for (const [id, swatch] of Object.entries(DARK_THEMES)) {
+    if (id !== "nexus") check(`html.dark[data-dark-theme="${id}"]`, swatch);
+  }
+  for (const [id, swatch] of Object.entries(LIGHT_THEMES)) {
+    if (id !== "nexus") check(`html:not(.dark)[data-light-theme="${id}"]`, swatch);
+  }
 });

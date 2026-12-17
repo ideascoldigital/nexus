@@ -25,13 +25,23 @@ import {
 } from "@/components/ui/card";
 import { useCanZoom, useZoom } from "@/components/layout/zoom-control";
 import {
+  DARK_THEMES,
+  darkThemeStore,
+  LIGHT_THEMES,
   layoutWidthStore,
+  lightThemeStore,
+  pickDarkTheme,
+  pickLightTheme,
   themeStore,
   zoomStore,
   ZOOM_STEPS,
+  type DarkTheme,
   type LayoutWidth,
+  type LightTheme,
   type Theme,
+  type ThemeSwatch,
 } from "@/lib/appearance";
+import type { Key } from "@/i18n/translate";
 import { LOCALES, LOCALE_NAMES, type Locale } from "@/i18n/locale";
 import { useLocale, useSetLocale, useT } from "@/i18n/provider";
 
@@ -76,6 +86,78 @@ function Choice<T extends string>({
   );
 }
 
+/** Each palette's name, shared with the ⌘K palette. */
+export const THEME_NAME_KEY: Record<DarkTheme | LightTheme, Key<"settings">> = {
+  nexus: "themeNameNexus",
+  midnight: "themeNameMidnight",
+  dim: "themeNameDim",
+  forest: "themeNameForest",
+  ember: "themeNameEmber",
+  black: "themeNameBlack",
+  paper: "themeNamePaper",
+  mist: "themeNameMist",
+  sage: "themeNameSage",
+  lilac: "themeNameLilac",
+};
+
+/** A palette drawn small: its surface, a card on it, a line of text and its accent. */
+export function ThemePreview({ swatch, className = "" }: { swatch: ThemeSwatch; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={`relative block overflow-hidden rounded-md border border-border/60 ${className}`}
+      style={{ background: swatch.background }}
+    >
+      <span className="absolute inset-x-2 top-2 bottom-0 rounded-t-sm" style={{ background: swatch.card }}>
+        <span className="absolute top-2 left-2 h-1 w-1/2 rounded-full opacity-80" style={{ background: swatch.foreground }} />
+        <span className="absolute top-4 left-2 h-1 w-1/3 rounded-full opacity-40" style={{ background: swatch.foreground }} />
+        <span className="absolute right-2 bottom-2 h-2.5 w-6 rounded-full" style={{ background: swatch.accent }} />
+      </span>
+    </span>
+  );
+}
+
+function Swatches<T extends string>({
+  label,
+  themes,
+  value,
+  onPick,
+}: {
+  label: string;
+  themes: Record<T, ThemeSwatch>;
+  value: T;
+  onPick: (id: T) => void;
+}) {
+  const t = useT("settings");
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium">{label}</p>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        {(Object.keys(themes) as T[]).map((id) => {
+          const selected = id === value;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onPick(id)}
+              aria-pressed={selected}
+              className={`rounded-lg border p-1.5 text-left transition-colors ${
+                selected ? "border-primary/60 bg-primary/10" : "border-border/60 hover:border-border"
+              }`}
+            >
+              <ThemePreview swatch={themes[id]} className="h-12" />
+              <span className="mt-1.5 flex items-center gap-1 px-0.5 text-[11px]">
+                {t(THEME_NAME_KEY[id as DarkTheme | LightTheme])}
+                {selected && <Check className="ml-auto h-3 w-3 text-primary" />}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** Width, zoom and theme. Per viewer (this browser / this app), applied at once. */
 export function AppearanceSection() {
   const width = useSyncExternalStore(
@@ -84,6 +166,8 @@ export function AppearanceSection() {
     () => "contained" as LayoutWidth,
   );
   const theme = useSyncExternalStore(themeStore.subscribe, themeStore.get, () => "dark" as Theme);
+  const darkTheme = useSyncExternalStore(darkThemeStore.subscribe, darkThemeStore.get, () => "nexus" as DarkTheme);
+  const lightTheme = useSyncExternalStore(lightThemeStore.subscribe, lightThemeStore.get, () => "nexus" as LightTheme);
   const zoom = useZoom();
   const canZoom = useCanZoom();
   const t = useT("settings");
@@ -132,6 +216,10 @@ export function AppearanceSection() {
               { value: "system", title: t("appearanceThemeSystem"), desc: t("appearanceThemeSystemDesc"), icon: Monitor },
             ]}
           />
+          <div className="mt-5 space-y-4">
+            <Swatches label={t("appearanceDarkPalette")} themes={DARK_THEMES} value={darkTheme} onPick={pickDarkTheme} />
+            <Swatches label={t("appearanceLightPalette")} themes={LIGHT_THEMES} value={lightTheme} onPick={pickLightTheme} />
+          </div>
         </CardContent>
       </Card>
 
