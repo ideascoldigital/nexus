@@ -8,7 +8,7 @@
 // it opens on its setup log, and adds a terminal once the machine is running.
 // Its left edge drags to resize it; the width is remembered per viewer.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import {
@@ -34,6 +34,7 @@ import { PreviewSurface } from "@/components/bots/preview-surface";
 import { ProcessesSurface } from "@/components/bots/processes-surface";
 import { ProjectDetailsPanel } from "@/components/bots/project-details-panel";
 import { ProjectTodos } from "@/components/bots/project-todos";
+import { TerminalPanes } from "@/components/bots/terminal-panes";
 import { PullRequestsSurface } from "@/components/bots/pull-requests-surface";
 import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/ui/resize-handle";
@@ -45,6 +46,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { dockerTerminalTarget } from "@/lib/terminal-target";
 import { endTerminalSession } from "@/components/terminal/terminal-sessions";
 import { newSessionId, readPanelMemory, writePanelMemory } from "@/lib/panel-memory";
+import { paneLeaves, removePane, splitPane, tabPanes, type PaneLeaf, type PaneNode } from "@/lib/panel-panes";
 import { cn } from "@/lib/utils";
 import { getSandboxes, type SandboxSummary } from "@/services/sandbox";
 
@@ -82,6 +84,9 @@ type Tab = {
   /** A terminal's shell, which outlives the panel until the tab is closed (lib/panel-memory). */
   session?: string;
   file?: { source: "local" | "sandbox"; sandboxId?: string; root: string; path: string };
+  /** A terminal split into panes, each its own shell (lib/panel-panes); absent while it is one. */
+  panes?: PaneNode;
+  activePane?: string;
 };
 
 /** Commands the chat's Run card starts on this Mac, each in its repository's folder. */
@@ -152,6 +157,8 @@ const newTab = (kind: Tab["kind"], tabs: Tab[], extra: Partial<Tab> = {}): Tab =
   ...(kind === "terminal" ? { session: newSessionId() } : {}),
   ...extra,
 });
+/** A new pane's id and the split's that holds it, unique like a tab's. */
+const paneStamp = () => `${Date.now().toString(36)}-${seq++}`;
 const tabLabel = (t: Tab) => {
   if (t.title) return t.title;
   if (t.file) return t.file.path.slice(t.file.path.lastIndexOf("/") + 1);
@@ -243,11 +250,62 @@ export function ProjectSandboxPanel({
   const closeTab = (id: string) => {
     // Closing the tab is what ends its shell; leaving the panel does not.
     const closing = tabs.find((t) => t.id === id);
-    if (closing?.session) endTerminalSession(closing.session);
+    if (closing?.kind === "terminal") {
+      for (const pane of paneLeaves(tabPanes(closing))) if (pane.session) endTerminalSession(pane.session);
+    } else if (closing?.session) endTerminalSession(closing.session);
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
     if (active === id) setActive(rest.at(-1)?.id ?? null);
   };
+
+  /** Another shell beside this pane (right) or under it (down), in the same place. */
+  const splitTerminal = (tabId: string, pane: PaneLeaf, dir: "horizontal" | "vertical") => {
+    const stamp = paneStamp();
+    const added: PaneLeaf = { kind: "leaf", id: `pane-${stamp}`, session: newSessionId(), cwd: pane.cwd, local: pane.local };
+    setTabs((ts) =>
+      ts.map((t) => {
+        if (t.id !== tabId) return t;
+        const panes = splitPane(tabPanes(t), pane.id, dir, added, `split-${stamp}`);
+        return panes ? { ...t, panes, activePane: added.id } : t;
+      }),
+    );
+  };
+  /** Closing a pane ends its shell; the last one closes the tab. */
+  const closePane = (tabId: string, pane: PaneLeaf) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    const panes = removePane(tabPanes(tab), pane.id);
+    if (!panes) return closeTab(tabId);
+    if (pane.session) endTerminalSession(pane.session);
+    const activePane = tab.activePane && tab.activePane !== pane.id ? tab.activePane : paneLeaves(panes)[0]!.id;
+    setTabs(tabs.map((t) => (t.id === tabId ? { ...t, panes, activePane } : t)));
+  };
+  const activatePane = (tabId: string, paneId: string) =>
+    setTabs((ts) => ts.map((t) => (t.id === tabId && t.activePane !== paneId ? { ...t, activePane: paneId } : t)));
+  /** Where a pane's shell opens, or null while it cannot (a sandbox that is not up yet). */
+  const paneWhere = (pane: PaneLeaf): string | null =>
+    // A terminal opened before the project loaded starts in its folder once known.
+    pane.local ? pane.cwd || here || "" : (pane.cwd ?? null) || null;
+
+  // Each shell is mounted once and moved into its pane's slot, so a split or a
+  // closed neighbour never restarts it (the same as the project page's terminals).
+  const [slots, setSlots] = useState<Record<string, HTMLElement>>({});
+  const slotCallbacks = useRef(new Map<string, (el: HTMLElement | null) => void>());
+  const slotRef = useCallback((paneId: string) => {
+    let cb = slotCallbacks.current.get(paneId);
+    if (!cb) {
+      cb = (el) =>
+        setSlots((prev) => {
+          if ((prev[paneId] ?? null) === el) return prev;
+          const next = { ...prev };
+          if (el) next[paneId] = el;
+          else delete next[paneId];
+          return next;
+        });
+      slotCallbacks.current.set(paneId, cb);
+    }
+    return cb;
+  }, []);
 
   // Follow the sandbox (state adjusted while rendering, not in an effect):
   // its first appearance opens the setup log while it boots, or a terminal if
@@ -487,21 +545,41 @@ export function ProjectSandboxPanel({
         {tabs
           .filter((t) => t.kind === "terminal")
           .map((t) => {
-            // A terminal opened before the project loaded starts in its folder once known.
-            const where = t.local ? t.cwd || here || "" : t.cwd;
+            const panes = tabPanes(t);
             return (
               <div key={t.id} className={cn("absolute inset-0", t.id === active ? "block" : "hidden")}>
-                {where || t.local ? (
-                  <RealTerminal
-                    key={`${t.id}:${where}`}
-                    workingDirectory={where || undefined}
-                    initialCommand={t.command}
-                    sessionId={t.session}
-                  />
-                ) : (
-                  <Centered>The terminal opens when the sandbox is running.</Centered>
-                )}
+                <TerminalPanes
+                  node={panes}
+                  activePane={t.activePane ?? t.id}
+                  split={panes.kind === "split"}
+                  onActivate={(id) => activatePane(t.id, id)}
+                  onSplit={(pane, dir) => splitTerminal(t.id, pane, dir)}
+                  onNewTerminal={(pane) => openSurface("terminal", pane.local)}
+                  onClose={(pane) => closePane(t.id, pane)}
+                  slot={(pane) =>
+                    paneWhere(pane) === null ? (
+                      <Centered>The terminal opens when the sandbox is running.</Centered>
+                    ) : (
+                      <div ref={slotRef(pane.id)} className="h-full w-full" />
+                    )
+                  }
+                />
               </div>
+            );
+          })}
+        {tabs
+          .filter((t) => t.kind === "terminal")
+          .flatMap((t) => paneLeaves(tabPanes(t)))
+          .map((pane) => {
+            const where = paneWhere(pane);
+            return where === null ? null : (
+              <RealTerminal
+                key={`${pane.id}:${where}`}
+                workingDirectory={where || undefined}
+                initialCommand={pane.command}
+                sessionId={pane.session}
+                slot={slots[pane.id] ?? null}
+              />
             );
           })}
         {/* Files, preview and files opened apart stay mounted while hidden:

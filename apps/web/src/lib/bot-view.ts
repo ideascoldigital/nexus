@@ -92,6 +92,18 @@ export function describeRunsOn(dockerHost: string | null | undefined): {
     : { kind: "local", label: dockerHost.replace(/^unix:\/\//i, "") };
 }
 
+/**
+ * The computer a bot's screen shows: the one that is up or coming up, else the
+ * latest. A woken computer keeps its old createdAt, so going by date alone let
+ * a newer one that failed cover a computer that was ready and working.
+ * `sessions` newest first.
+ */
+export function shownSession<S extends { status: string }>(sessions: S[]): S | null {
+  // Callers pass the bot's active sessions and its latest one, read apart: a
+  // window of recent rows could hold only failures and miss the one that is up.
+  return sessions.find((s) => s.status === "ready") ?? sessions.find((s) => s.status === "starting") ?? sessions[0] ?? null;
+}
+
 export function shapeSession(
   s: {
     id: string;

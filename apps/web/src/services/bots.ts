@@ -127,12 +127,22 @@ export type BotThreadReply = {
   finishedAt: string | null;
 };
 
+/** A teammate's reply whose cards still wait for you, shown in the team's chat (spec 43). */
+export type BotApproval = {
+  bot: Pick<Bot, "id" | "name" | "color" | "shape">;
+  run: BotRun;
+  /** The runs its cards were handed to, so each card follows its own. */
+  sendRuns: BotRun[];
+};
+
 export type BotFeed = {
   bot: Bot;
   session: BotSession | null;
   runs: BotRun[];
   routines: BotRoutine[];
   threads: BotThreadReply[];
+  /** Only on a team's chat; empty elsewhere. */
+  approvals?: BotApproval[];
 };
 
 export type BotInput = {
@@ -217,6 +227,21 @@ export const approveBotMailBatch = (
   runId: string,
   body: { action: "send" | "draft"; items: { index: number; mail: MailDraft }[]; preview?: boolean },
 ) => call<{ ok: true } & MailBatchPlan>(`/api/bots/${id}/runs/${runId}/mail`, { method: "POST", body: JSON.stringify(body) });
+
+/**
+ * Approve several touches of one reply at once (D-126). Nothing leaves in this
+ * call: each gets its turn at the channel's pace and the tick hands them to the
+ * bot one at a time. With `preview` the plan comes back and nothing is written.
+ */
+export const approveBotTouchBatch = (
+  id: string,
+  runId: string,
+  body: { items: { index: number; touch: TouchDraft }[]; preview?: boolean },
+) =>
+  call<{ ok: true } & MailBatchPlan>(`/api/bots/${id}/runs/${runId}/touch`, {
+    method: "POST",
+    body: JSON.stringify({ action: "send", ...body }),
+  });
 
 /** Approve or discard a touch card (spec 43). The tap is this call, not chat text. */
 export const actOnBotTouch = (

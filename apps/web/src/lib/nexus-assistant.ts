@@ -51,6 +51,7 @@ import type { NexusApps } from "@/lib/nexus-apps";
 import { nexusApps } from "@/services/nexus-apps";
 import { collectLocalImages } from "@/lib/bot-files";
 import { announceRun } from "@/services/run-announce";
+import { TEAM_APPROVALS_NOTE } from "@/lib/bot-approvals";
 import { leadChainNote } from "@/lib/bot-chain";
 import { chainForBot } from "@/services/teams";
 import { carrySession } from "@/lib/claude-profiles";
@@ -247,7 +248,12 @@ async function drain(botId: string): Promise<void> {
         : withTeamNote(run.prompt, teammates);
     // The chat that looks after a team starts its chain at the right end (D-130).
     const chain = await chainForBot(botId).catch(() => null);
-    const prompt = chain ? `${asked}\n\n${leadChainNote(chain)}` : asked;
+    const notes = [
+      ...(chain ? [leadChainNote(chain)] : []),
+      // Its teammates' cards are shown in this chat (team-approvals.tsx).
+      ...(run.bot.kind === "nexus" && run.bot.teamId ? [TEAM_APPROVALS_NOTE] : []),
+    ];
+    const prompt = notes.length ? `${asked}\n\n${notes.join("\n")}` : asked;
     const started = Date.now();
     let outcome: RunOutcome;
     try {

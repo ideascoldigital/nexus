@@ -54,7 +54,9 @@ import { MentionMenu } from "@/components/bots/bot-mention-menu";
 import { ModelPicker } from "@/components/bots/model-picker";
 import { MailBatch } from "@/components/bots/bot-mail-batch";
 import { MailCard } from "@/components/bots/bot-mail-card";
+import { TouchBatch } from "@/components/bots/bot-touch-batch";
 import { TouchCard } from "@/components/bots/bot-touch-card";
+import { TeamApprovals } from "@/components/bots/team-approvals";
 import { SubagentsCard } from "@/components/bots/subagents-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -634,6 +636,8 @@ export function BotChat({
           })}
           {/* Cleared and nothing said since: the line belongs at the end. */}
           {cleared !== null && last && new Date(last.createdAt) < cleared && <MemoryCleared />}
+          {/* A team's chat: what its teammates prepared for you to approve, right here. */}
+          <TeamApprovals approvals={feed?.approvals ?? []} onOpenBot={onOpenBot} onChange={onChange} />
         </div>
       </div>
 
@@ -1378,21 +1382,35 @@ const RunMessages = memo(function RunMessages({
     );
   // Messages waiting for a yes (spec 43), the same shape as the email cards.
   const touchState = parseTouchState(run.touchState);
-  const touches = reply?.touches.map((t, i) => (
-    <TouchCard
-      key={`t${i}`}
-      botId={bot.id}
-      runId={run.id}
-      index={i}
-      draft={t}
-      state={touchState[i]}
-      sendRun={(() => {
-        const s = touchState[i];
-        return s?.status === "sent" ? runsById.get(s.runId) : undefined;
-      })()}
-      onChange={onChange}
-    />
-  ));
+  const touchSendRun = (i: number) => {
+    const s = touchState[i];
+    return s?.status === "sent" ? runsById.get(s.runId) : undefined;
+  };
+  // Two or more read as one list and are approved once (D-126), like the emails.
+  const touches =
+    (reply?.touches.length ?? 0) > 1 ? (
+      <TouchBatch
+        botId={bot.id}
+        runId={run.id}
+        drafts={reply!.touches}
+        state={touchState}
+        sendRunFor={touchSendRun}
+        onChange={onChange}
+      />
+    ) : (
+      reply?.touches.map((t, i) => (
+        <TouchCard
+          key={`t${i}`}
+          botId={bot.id}
+          runId={run.id}
+          index={i}
+          draft={t}
+          state={touchState[i]}
+          sendRun={touchSendRun(i)}
+          onChange={onChange}
+        />
+      ))
+    );
   const hidden = hidePrompt || quiet;
   return (
     <>

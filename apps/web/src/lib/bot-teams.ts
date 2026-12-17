@@ -16,7 +16,7 @@
 import matter from "gray-matter";
 import { z } from "zod";
 
-import { parseHours } from "@/lib/bot-budget";
+import { parseHours, parsePause } from "@/lib/bot-budget";
 import { liveChain } from "@/lib/bot-chain";
 import { BOT_COLORS, BOT_SHAPES } from "@/lib/bot-shapes";
 
@@ -376,10 +376,15 @@ export type LimitEdit = {
   maxTouches?: number;
   perProspectPerDay?: number;
   hours?: string | null;
+  /** The wait between one message and the next ("5m", "90s", "3-6m"); null drops it and the window paces them. */
+  pause?: string | null;
   stopAfter?: number;
   /** The order the bots work in, by name; empty for none. */
   chain?: string[];
 };
+
+/** The longest wait between messages a channel may declare; a batch is clamped further (bot-pace.ts). */
+export const PAUSE_MAX_MS = 2 * 60 * 60_000;
 
 /**
  * Apply one edit to a team's definition. Pure: returns the next definition, or
@@ -396,6 +401,7 @@ export function applyLimitEdit(def: TeamDef, edit: LimitEdit): { def: TeamDef | 
     edit.maxTouches !== undefined ||
     edit.perProspectPerDay !== undefined ||
     edit.hours !== undefined ||
+    edit.pause !== undefined ||
     edit.stopAfter !== undefined;
 
   /** A number the sheet offers: whole and at least one. Its ceiling is the format's. */
@@ -437,6 +443,14 @@ export function applyLimitEdit(def: TeamDef, edit: LimitEdit): { def: TeamDef | 
         if (edit.hours === null || edit.hours.trim() === "") delete c.limits.hours;
         else if (!parseHours(edit.hours)) errors.push("The window reads like 08:00-12:00, and has to end the same day");
         else c.limits.hours = edit.hours.trim();
+      }
+      if (edit.pause !== undefined) {
+        const text = edit.pause?.replace(/\s+/g, "") ?? "";
+        const p = text ? parsePause(text) : null;
+        if (!text) delete c.limits.pause_between_actions;
+        else if (!p) errors.push("The pause reads like 5m, 90s or 3-6m");
+        else if (p.maxMs > PAUSE_MAX_MS) errors.push("The pause: 2 hours is the most");
+        else c.limits.pause_between_actions = text;
       }
       if (edit.stopAfter !== undefined) {
         if (!Number.isInteger(edit.stopAfter) || edit.stopAfter < BREAKER_MIN_MESSAGES) {

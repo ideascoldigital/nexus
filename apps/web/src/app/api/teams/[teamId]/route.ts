@@ -18,6 +18,7 @@ const limitEditSchema = z
     maxTouches: z.number().optional(),
     perProspectPerDay: z.number().optional(),
     hours: z.string().trim().max(40).nullable().optional(),
+    pause: z.string().trim().max(20).nullable().optional(),
     stopAfter: z.number().optional(),
     chain: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   })

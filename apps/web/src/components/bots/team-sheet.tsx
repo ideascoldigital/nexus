@@ -141,7 +141,11 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                     what={`Cadence · at most ${n(channelLimits.max_touches)} touches${
                       n(channelLimits.per_prospect_per_day) ? `, ${n(channelLimits.per_prospect_per_day)} a day` : ""
                     }`}
-                    where={typeof channelLimits.hours === "string" ? `Only between ${channelLimits.hours}` : "Any time of day"}
+                    where={`${typeof channelLimits.hours === "string" ? `Only between ${channelLimits.hours}` : "Any time of day"}${
+                      typeof channelLimits.pause_between_actions === "string"
+                        ? ` · ${channelLimits.pause_between_actions} between messages`
+                        : ""
+                    }`}
                     action="Change"
                     fields={[
                       { key: "maxTouches", label: "Touches per prospect, in all", value: String(n(channelLimits.max_touches) ?? "") },
@@ -153,6 +157,14 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                         kind: "text",
                         placeholder: "08:00-12:00",
                         hint: "Empty = any time of day",
+                      },
+                      {
+                        key: "pause",
+                        label: "Between messages",
+                        value: typeof channelLimits.pause_between_actions === "string" ? channelLimits.pause_between_actions : "",
+                        kind: "text",
+                        placeholder: "5m",
+                        hint: "Like 5m, 90s or 3-6m · empty = spread over the hours · always 1–30 min",
                       },
                     ]}
                     extra={{ channelId: channel?.id }}

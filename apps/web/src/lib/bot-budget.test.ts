@@ -29,6 +29,9 @@ test("hours parse, and a missing window means always", () => {
 test("pauses parse in seconds or ms", () => {
   assert.deepEqual(parsePause("4-8s"), { minMs: 4000, maxMs: 8000 });
   assert.deepEqual(parsePause("500ms"), { minMs: 500, maxMs: 500 });
+  assert.deepEqual(parsePause("5m"), { minMs: 300_000, maxMs: 300_000 });
+  assert.deepEqual(parsePause("3-6 min"), { minMs: 180_000, maxMs: 360_000 });
+  assert.equal(parsePause("5 minutos"), null);
   assert.equal(parsePause("8-4s"), null);
   assert.equal(parsePause(undefined), null);
 });

@@ -117,6 +117,14 @@ test("null clears the writing window; a missing hours leaves it alone", async ()
   assert.ok(!("hours" in seen[1]!), "nothing was said about hours, so nothing is sent");
 });
 
+test("the pause goes to the host as written, and null clears it", async () => {
+  const { ctx: c, seen } = updateCtx();
+  await callTool(c, ["teams:write"], "nexux_update_team", { pause: "3-6m" });
+  assert.deepEqual(seen[0], { pause: "3-6m" });
+  await callTool(c, ["teams:write"], "nexux_update_team", { pause: null });
+  assert.deepEqual(seen[1], { pause: null });
+});
+
 test("the numbers are clamped before they reach the host", async () => {
   const { ctx: c, seen } = updateCtx();
   await callTool(c, ["teams:write"], "nexux_update_team", { maxTouches: 9999, newRowsPerDay: 0 });

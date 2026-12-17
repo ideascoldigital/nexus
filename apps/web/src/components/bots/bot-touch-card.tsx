@@ -11,7 +11,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Check, Loader2, MessageSquare, X } from "lucide-react";
+import { Check, Clock, Loader2, MessageSquare, X } from "lucide-react";
 
 import { useToast } from "@/hooks/use-toast";
 import { channelById } from "@/lib/bot-channels";
@@ -28,11 +28,17 @@ type Props = {
   /** The run that sends this card, once you pressed Send (from the feed). */
   sendRun: BotRun | undefined;
   onChange: () => void;
+  /** Inside a batch (bot-touch-batch.tsx): the text lives in the list, which approves it with the rest. */
+  value?: TouchDraft;
+  onEdit?: (touch: TouchDraft) => void;
+  hideActions?: boolean;
 };
 
-export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange }: Props) {
+export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange, value, onEdit, hideActions }: Props) {
   const { toast } = useToast();
-  const [touch, setTouch] = useState<TouchDraft>(draft);
+  const [own, setOwn] = useState<TouchDraft>(draft);
+  const touch = value ?? own;
+  const setTouch: (touch: TouchDraft) => void = onEdit ?? setOwn;
   const box = useRef<HTMLTextAreaElement>(null);
   const act = useMutation({
     mutationFn: (action: "send" | "discard") =>
@@ -67,10 +73,13 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
 
   const sent = state?.status === "sent" ? state : null;
   const delivered = state?.status === "delivered" ? state : null;
+  const scheduled = state?.status === "scheduled" ? state : null;
   const failed = sent && (sendRun?.status === "error" || sendRun?.status === "canceled");
-  const locked = Boolean((sent && !failed) || delivered);
+  const locked = Boolean((sent && !failed) || delivered || scheduled);
   const shown = delivered
     ? delivered.touch
+    : scheduled
+      ? scheduled.touch
     : locked && sendRun
       ? (touchRun(sendRun.prompt)?.touch ?? touch)
       : touch;
@@ -124,47 +133,56 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
         </p>
       ) : null}
 
-      <div className="mt-3 flex items-center gap-2 border-t border-border bg-muted/30 px-4 py-2.5">
-        {locked ? (
-          <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-            {sendRun?.status === "completed" || delivered ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                Enviado
-              </>
-            ) : (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Enviando…
-              </>
-            )}
-          </span>
-        ) : (
-          <>
-            <button
-              type="button"
-              disabled={busy || !touch.text.trim()}
-              onClick={() => act.mutate("send")}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-50"
-            >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              {failed ? "Reintentar" : "Enviar"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => act.mutate("discard")}
-              className="min-h-9 rounded-lg px-3 text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-50"
-            >
-              Descartar
-            </button>
-            <span className="flex-1" />
-            <span className="text-[10.5px] text-muted-foreground">
-              {channel && channel.caps.identity !== "business_account" ? "sale desde tu cuenta" : ""}
+      {hideActions ? (
+        <div className="h-3" />
+      ) : (
+        <div className="mt-3 flex items-center gap-2 border-t border-border bg-muted/30 px-4 py-2.5">
+          {scheduled ? (
+            <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+              <Clock className="h-3.5 w-3.5" />
+              Sale a las {new Date(scheduled.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
             </span>
-          </>
-        )}
-      </div>
+          ) : locked ? (
+            <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+              {sendRun?.status === "completed" || delivered ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Enviado
+                </>
+              ) : (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Enviando…
+                </>
+              )}
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy || !touch.text.trim()}
+                onClick={() => act.mutate("send")}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {failed ? "Reintentar" : "Enviar"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => act.mutate("discard")}
+                className="min-h-9 rounded-lg px-3 text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+              >
+                Descartar
+              </button>
+              <span className="flex-1" />
+              <span className="text-[10.5px] text-muted-foreground">
+                {channel && channel.caps.identity !== "business_account" ? "sale desde tu cuenta" : ""}
+              </span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
