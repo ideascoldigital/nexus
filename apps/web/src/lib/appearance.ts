@@ -8,6 +8,10 @@
  *   (globals.css).
  * - theme → the `dark` class on <html>; "system" follows the OS and keeps
  *   following it.
+ * - palette → which dark and which light theme: `data-dark-theme` /
+ *   `data-light-theme` on <html>, picked up by the palette blocks in
+ *   globals.css. The mode chooses between the two, so "system" switches
+ *   palettes with the OS too.
  * - zoom  → desktop app only: the webview's own zoom, through the shell's
  *   `set_zoom` command. Not CSS `zoom`: the layout is sized in viewport units
  *   (the shell is `h-svh`, dialogs are `max-h-[90vh]`), and those scale with
@@ -28,6 +32,34 @@ export type Theme = "dark" | "light" | "system";
 export const LAYOUT_WIDTH_KEY = "nexux:layout-width";
 export const ZOOM_KEY = "nexux:zoom";
 export const THEME_KEY = "nexux:theme";
+export const DARK_THEME_KEY = "nexux:theme-dark";
+export const LIGHT_THEME_KEY = "nexux:theme-light";
+
+/** What a palette looks like in its picker, and the color its CSS block opens with. */
+export type ThemeSwatch = { background: string; card: string; foreground: string; accent: string };
+
+// The swatches repeat the first colors of each block in globals.css
+// (appearance.test.ts keeps them in step); "nexus" is the designed default and
+// has no block of its own.
+export const DARK_THEMES = {
+  nexus: { background: "oklch(0.175 0 0)", card: "oklch(0.235 0 0)", foreground: "oklch(0.96 0 0)", accent: "oklch(0.93 0 0)" },
+  midnight: { background: "oklch(0.165 0.03 262)", card: "oklch(0.21 0.03 262)", foreground: "oklch(0.95 0.009 262)", accent: "oklch(0.72 0.14 250)" },
+  dim: { background: "oklch(0.25 0.008 265)", card: "oklch(0.295 0.008 265)", foreground: "oklch(0.95 0.0024 265)", accent: "oklch(0.8 0.09 285)" },
+  forest: { background: "oklch(0.17 0.022 165)", card: "oklch(0.215 0.022 165)", foreground: "oklch(0.95 0.0066 165)", accent: "oklch(0.76 0.13 158)" },
+  ember: { background: "oklch(0.17 0.014 55)", card: "oklch(0.215 0.014 55)", foreground: "oklch(0.95 0.0042 55)", accent: "oklch(0.8 0.13 65)" },
+  black: { background: "oklch(0.08 0 0)", card: "oklch(0.125 0 0)", foreground: "oklch(0.95 0 0)", accent: "oklch(0.95 0 0)" },
+} satisfies Record<string, ThemeSwatch>;
+
+export const LIGHT_THEMES = {
+  nexus: { background: "oklch(1 0 0)", card: "oklch(0.97 0 0)", foreground: "oklch(0.145 0 0)", accent: "oklch(0.205 0 0)" },
+  paper: { background: "oklch(0.975 0.014 85)", card: "oklch(0.99 0.007 85)", foreground: "oklch(0.2 0.021 85)", accent: "oklch(0.55 0.13 45)" },
+  mist: { background: "oklch(0.975 0.008 240)", card: "oklch(0.99 0.004 240)", foreground: "oklch(0.2 0.012 240)", accent: "oklch(0.52 0.15 255)" },
+  sage: { background: "oklch(0.975 0.013 150)", card: "oklch(0.99 0.0065 150)", foreground: "oklch(0.2 0.0195 150)", accent: "oklch(0.5 0.11 155)" },
+  lilac: { background: "oklch(0.975 0.012 305)", card: "oklch(0.99 0.006 305)", foreground: "oklch(0.2 0.018 305)", accent: "oklch(0.52 0.17 300)" },
+} satisfies Record<string, ThemeSwatch>;
+
+export type DarkTheme = keyof typeof DARK_THEMES;
+export type LightTheme = keyof typeof LIGHT_THEMES;
 
 /**
  * The steps ⌘+ / ⌘− walk through, as a browser's own zoom does. 50%–200%:
@@ -60,6 +92,8 @@ export function resolveTheme(theme: Theme, prefersDark: boolean): "dark" | "ligh
 export const APPEARANCE_BOOT_SCRIPT = `try{var d=document.documentElement,s=localStorage;
 if(s.getItem(${JSON.stringify(LAYOUT_WIDTH_KEY)})==="full")d.dataset.layout="full";
 var t=s.getItem(${JSON.stringify(THEME_KEY)});if(t==="light"||(t==="system"&&!matchMedia("(prefers-color-scheme: dark)").matches))d.classList.remove("dark");
+var dt=s.getItem(${JSON.stringify(DARK_THEME_KEY)});if(dt&&dt!=="nexus")d.dataset.darkTheme=dt;
+var lt=s.getItem(${JSON.stringify(LIGHT_THEME_KEY)});if(lt&&lt!=="nexus")d.dataset.lightTheme=lt;
 }catch(e){}`;
 
 // --- the desktop shell ---------------------------------------------------------
@@ -154,6 +188,35 @@ export const themeStore = persisted<Theme>(
   (raw) => (raw === "light" || raw === "system" ? raw : "dark"),
   applyTheme,
 );
+
+function palette<T extends string>(key: string, themes: Record<T, ThemeSwatch>, attr: "darkTheme" | "lightTheme") {
+  return persisted<T>(
+    key,
+    (raw) => (raw && raw in themes ? (raw as T) : ("nexus" as T)),
+    (id) => {
+      if (id === "nexus") delete document.documentElement.dataset[attr];
+      else document.documentElement.dataset[attr] = id;
+    },
+  );
+}
+
+export const darkThemeStore = palette<DarkTheme>(DARK_THEME_KEY, DARK_THEMES, "darkTheme");
+export const lightThemeStore = palette<LightTheme>(LIGHT_THEME_KEY, LIGHT_THEMES, "lightTheme");
+
+/**
+ * Picking a dark palette while the mode is set to light would change nothing
+ * on screen, so it brings the dark mode along. "system" is left alone: the
+ * OS decides, and the palette waits for it.
+ */
+export function pickDarkTheme(id: DarkTheme) {
+  darkThemeStore.set(id);
+  if (themeStore.get() === "light") themeStore.set("dark");
+}
+
+export function pickLightTheme(id: LightTheme) {
+  lightThemeStore.set(id);
+  if (themeStore.get() === "dark") themeStore.set("light");
+}
 
 /**
  * Wiring that lives for the whole page: the desktop menu's zoom hook,
