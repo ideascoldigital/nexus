@@ -1,6 +1,7 @@
 import { prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { isTeamChat } from "@/lib/bot-groups";
 import { handoffPrefix } from "@/lib/bot-handoffs";
 import { ACTIVE_SESSION_STATUSES, botBootProgress, deleteBotConversation, enqueueBotPrompt } from "@/lib/bot-manager";
 import { shapeRoutine, shapeRun, shapeSession, shapeThreadReply, shownSession } from "@/lib/bot-view";
@@ -38,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
       select: { id: true, botId: true, prompt: true, status: true, result: true, error: true, createdAt: true, finishedAt: true },
     }),
     // A team's chat (spec 43): its teammates' cards still waiting for you, to act on here.
-    bot.kind === "nexus" && bot.teamId ? teamApprovals(bot.teamId, bot.id) : Promise.resolve([]),
+    isTeamChat(bot) ? teamApprovals(bot.teamId!, bot.id) : Promise.resolve([]),
   ]);
   return NextResponse.json({
     bot,

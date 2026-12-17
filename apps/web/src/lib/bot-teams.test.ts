@@ -6,6 +6,7 @@ import {
   approvalFor,
   capturedTeam,
   checkRefs,
+  membershipProblem,
   missingNeeds,
   parseTeam,
   renameInTeam,
@@ -13,6 +14,7 @@ import {
   sheetTitle,
   teamPlan,
   teamSlug,
+  withoutMember,
   type TeamDef,
 } from "./bot-teams";
 
@@ -328,4 +330,47 @@ test("the pause between messages is changed, checked and cleared", () => {
   assert.match(applyLimitEdit(team, { pause: "cinco minutos" }).errors[0]!, /reads like 5m/);
   assert.match(applyLimitEdit(team, { pause: "3h" }).errors[0]!, /reads like/);
   assert.match(applyLimitEdit(team, { pause: "180m" }).errors[0]!, /2 hours is the most/);
+});
+
+// ---- Moving a bot in or out of a team (D-136) ---------------------------------
+
+const bot = (o: Partial<{ id: string; name: string; kind: string; teamId: string | null; projectId: string | null; workspaceId: string }> = {}) => ({
+  id: "b1",
+  name: "Lucia",
+  kind: "bot",
+  teamId: null,
+  projectId: null,
+  workspaceId: "ws",
+  ...o,
+});
+const ventas = { id: "t1", name: "Ventas", workspaceId: "ws", memberNames: ["Mateo"] };
+
+test("any bot may join a team of its workspace", () => {
+  assert.equal(membershipProblem({ bot: bot(), from: null, to: ventas }), null);
+  assert.equal(membershipProblem({ bot: bot({ kind: "nexus", projectId: "p1" }), from: null, to: ventas }), null);
+  assert.deepEqual(membershipProblem({ bot: bot(), from: null, to: { ...ventas, workspaceId: "other" } }), { code: "otherWorkspace" });
+});
+
+test("the team's chat is the team, and a chat with nothing built would become one", () => {
+  assert.deepEqual(membershipProblem({ bot: bot({ kind: "nexus", teamId: "t0" }), from: { name: "X", holder: null }, to: null }), { code: "teamChat" });
+  assert.deepEqual(membershipProblem({ bot: bot({ kind: "nexus" }), from: null, to: ventas }), { code: "setupChat" });
+});
+
+test("two bots of a team never share a name, whatever the case", () => {
+  assert.deepEqual(membershipProblem({ bot: bot({ name: "mateo" }), from: null, to: ventas }), { code: "nameTaken", team: "Ventas", name: "mateo" });
+});
+
+test("the bot holding the channel: refused when alone, asked when another can carry it", () => {
+  const leaving = bot({ teamId: "t1" });
+  const from = (alone: boolean) => ({ name: "Ventas", holder: { id: "b1", alone } });
+  assert.deepEqual(membershipProblem({ bot: leaving, from: from(true), to: null }), { code: "channelOnly", team: "Ventas", name: "Lucia" });
+  assert.deepEqual(membershipProblem({ bot: leaving, from: from(false), to: null }), { code: "channelShared", team: "Ventas", name: "Lucia" });
+  assert.equal(membershipProblem({ bot: leaving, from: from(false), to: null, confirmed: true }), null);
+});
+
+test("leaving takes a bot out of the order, and an order of one is dropped", () => {
+  const def = { chain: ["A", "B", "C"] } as unknown as TeamDef;
+  assert.deepEqual(withoutMember(def, "B").chain, ["A", "C"]);
+  assert.equal(withoutMember({ chain: ["A", "B"] } as unknown as TeamDef, "B").chain, undefined);
+  assert.equal(withoutMember(def, "Z"), def);
 });

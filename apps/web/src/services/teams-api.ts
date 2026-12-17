@@ -3,7 +3,7 @@
 // share. With no team installed, the list is empty and nothing changes on screen.
 
 import type { ChannelCapabilities } from "@/lib/bot-channels";
-import type { LimitEdit } from "@/lib/bot-teams";
+import type { LimitEdit, MembershipProblem } from "@/lib/bot-teams";
 
 export type TeamListItem = {
   id: string;
@@ -39,6 +39,8 @@ export type TeamDetail = {
     name: string;
     role: string | null;
     kind: string;
+    /** Set on a project's chat that is a member (D-136). */
+    projectId: string | null;
     color: string;
     shape: string;
     skills: string[];
@@ -104,3 +106,25 @@ export const updateTeamLimits = (id: string, edit: LimitEdit) =>
  */
 export const deleteTeam = (id: string, opts?: { bots?: "delete" | "keep" }) =>
   call<{ ok: true; botsDeleted: number }>(`/api/teams/${id}${opts?.bots === "delete" ? "?bots=delete" : ""}`, { method: "DELETE" });
+
+/** A refused move, with the reason as a code the UI says in its own words. */
+export class TeamMoveError extends Error {
+  constructor(
+    message: string,
+    readonly problem: MembershipProblem | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/** Put a bot in a team, move it, or take it out with `null` (D-136). */
+export async function setBotTeam(botId: string, teamId: string | null, opts: { confirmed?: boolean } = {}): Promise<{ teamId: string | null }> {
+  const res = await fetch(`/api/bots/${botId}/team`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ teamId, ...(opts.confirmed ? { confirmed: true } : {}) }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new TeamMoveError(body?.error ?? res.statusText, body?.problem);
+  return body as { teamId: string | null };
+}

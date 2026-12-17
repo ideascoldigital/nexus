@@ -52,7 +52,8 @@ import { nexusApps } from "@/services/nexus-apps";
 import { collectLocalImages } from "@/lib/bot-files";
 import { announceRun } from "@/services/run-announce";
 import { TEAM_APPROVALS_NOTE } from "@/lib/bot-approvals";
-import { leadChainNote } from "@/lib/bot-chain";
+import { chainNote, leadChainNote } from "@/lib/bot-chain";
+import { isTeamChat } from "@/lib/bot-groups";
 import { chainForBot } from "@/services/teams";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
@@ -246,12 +247,17 @@ async function drain(botId: string): Promise<void> {
       : answer
         ? replyForClaude(answer)
         : withTeamNote(run.prompt, teammates);
-    // The chat that looks after a team starts its chain at the right end (D-130).
+    // The chat that looks after a team starts its chain at the right end
+    // (D-130); a project's chat that is a member (D-136) is one more step in it,
+    // told who comes after it like any teammate.
     const chain = await chainForBot(botId).catch(() => null);
+    const lead = isTeamChat(run.bot);
+    const step = !lead && chain ? chainNote(chain, run.bot.name) : null;
     const notes = [
-      ...(chain ? [leadChainNote(chain)] : []),
+      ...(lead && chain ? [leadChainNote(chain)] : []),
+      ...(step ? [step] : []),
       // Its teammates' cards are shown in this chat (team-approvals.tsx).
-      ...(run.bot.kind === "nexus" && run.bot.teamId ? [TEAM_APPROVALS_NOTE] : []),
+      ...(lead ? [TEAM_APPROVALS_NOTE] : []),
     ];
     const prompt = notes.length ? `${asked}\n\n${notes.join("\n")}` : asked;
     const started = Date.now();

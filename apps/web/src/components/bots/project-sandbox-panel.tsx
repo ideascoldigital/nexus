@@ -194,8 +194,8 @@ export function ProjectSandboxPanel({
   onClose,
 }: {
   projectId: string;
-  /** The chat's face and id, for the Settings surface. */
-  bot: { id?: string; shape: BotShape; color: string };
+  /** The chat's face and id, for the Settings surface; the rest for its team. */
+  bot: { id?: string; shape: BotShape; color: string; name?: string; kind?: string; teamId?: string | null; projectId?: string | null };
   /** A surface the chat header asked for (Sandbox ▾); bumps open one. `run`: terminals to start commands in. */
   open: { kind: SurfaceKind; at: number; run?: RunRequest[] } | null;
   expanded: boolean;
