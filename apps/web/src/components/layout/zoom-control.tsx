@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Minus, Plus } from "lucide-react";
 
+import { useT } from "@/i18n/provider";
 import { canZoom, installAppearanceBridge, zoomStore } from "@/lib/appearance";
 
 export function useZoom(): number {
@@ -32,18 +33,19 @@ export function AppearanceBridge() {
 export function ZoomControl() {
   const zoom = useZoom();
   const native = useCanZoom();
+  const t = useT("layout");
 
   // In a browser, its own ⌘+ / ⌘− is the zoom; a second one here would fight it.
   if (!native) return null;
 
   return (
-    <span className="flex items-center font-mono" aria-label="Zoom">
+    <span className="flex items-center font-mono" aria-label={t("zoom")}>
       <button
         type="button"
         className="tap-target rounded-sm px-0.5 hover:bg-accent hover:text-foreground"
         onClick={() => zoomStore.step("out")}
-        title="Zoom out (⌘−)"
-        aria-label="Zoom out"
+        title={`${t("zoomOut")} (⌘−)`}
+        aria-label={t("zoomOut")}
       >
         <Minus className="size-3" />
       </button>
@@ -51,7 +53,7 @@ export function ZoomControl() {
         type="button"
         className="tap-target min-w-[2.75rem] rounded-sm px-1 text-center hover:bg-accent hover:text-foreground"
         onClick={() => zoomStore.step("reset")}
-        title="Reset zoom (⌘0)"
+        title={`${t("zoomReset")} (⌘0)`}
       >
         {Math.round(zoom * 100)}%
       </button>
@@ -59,8 +61,8 @@ export function ZoomControl() {
         type="button"
         className="tap-target rounded-sm px-0.5 hover:bg-accent hover:text-foreground"
         onClick={() => zoomStore.step("in")}
-        title="Zoom in (⌘+)"
-        aria-label="Zoom in"
+        title={`${t("zoomIn")} (⌘+)`}
+        aria-label={t("zoomIn")}
       >
         <Plus className="size-3" />
       </button>

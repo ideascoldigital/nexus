@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   CalendarClock,
   Loader2,
@@ -28,6 +29,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { getFeatures } from "@/services/features";
 import {
   createSchedule,
@@ -38,21 +41,24 @@ import {
 } from "@/services/schedules";
 
 const CRON_PRESETS = [
-  { label: "Cada noche (02:00)", cron: "0 2 * * *" },
-  { label: "Weekdays 09:00", cron: "0 9 * * 1-5" },
-  { label: "Cada hora", cron: "0 * * * *" },
-  { label: "Lunes 08:00", cron: "0 8 * * 1" },
-];
+  { label: "schedulePresetNightly", cron: "0 2 * * *" },
+  { label: "schedulePresetWeekdays", cron: "0 9 * * 1-5" },
+  { label: "schedulePresetHourly", cron: "0 * * * *" },
+  { label: "schedulePresetMonday", cron: "0 8 * * 1" },
+] as const;
 
-function cadenceLabel(s: TaskScheduleSummary): string {
-  if (s.cron) return `cron ${s.cron}`;
-  if (s.runAt) return `una vez · ${new Date(s.runAt).toLocaleString()}`;
+function cadenceLabel(t: Translator<"projects">, s: TaskScheduleSummary): string {
+  if (s.cron) return t("scheduleCadenceCron", { cron: s.cron });
+  if (s.runAt) return t("scheduleCadenceOnce", { date: new Date(s.runAt).toLocaleString(t.locale) });
   return "—";
 }
 
 export function ScheduledTasksCard({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("projects");
+  const tc = useT("common");
+  const dateLocale = t.locale === "es" ? es : undefined;
   const [creating, setCreating] = useState(false);
 
   // Form state
@@ -94,11 +100,11 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
       setCreating(false);
       setFeatureId("");
       setPrompt("");
-      toast({ title: "Schedule created" });
+      toast({ title: t("scheduleCreated") });
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not create",
+        title: t("scheduleCreateFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -123,7 +129,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
         <CardTitle className="flex items-center justify-between text-sm font-medium">
           <span className="flex items-center gap-2">
             <CalendarClock className="h-4 w-4 text-primary" />
-            Scheduled tasks
+            {t("scheduleTitle")}
           </span>
           <Button
             size="sm"
@@ -131,7 +137,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
             className="gap-1.5"
             onClick={() => setCreating((v) => !v)}
           >
-            {creating ? "Cancel" : "New schedule"}
+            {creating ? tc("cancel") : t("scheduleNew")}
           </Button>
         </CardTitle>
       </CardHeader>
@@ -139,7 +145,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
         {creating && (
           <div className="space-y-3 rounded-md border border-border/50 bg-muted/20 p-3">
             <div className="grid gap-1.5">
-              <Label className="text-xs">Feature (or leave empty and use a prompt)</Label>
+              <Label className="text-xs">{t("scheduleFeatureLabel")}</Label>
               <Select
                 value={featureId || "none"}
                 onValueChange={(v) => setFeatureId(v === "none" ? "" : (v ?? ""))}
@@ -148,14 +154,14 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
                   <SelectValue>
                     {(value) =>
                       value === "none" || !value
-                        ? "No feature — free prompt"
+                        ? t("scheduleNoFeature")
                         : (features.data?.find((f) => f.id === value)?.title ??
                           String(value))
                     }
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">No feature — free prompt</SelectItem>
+                  <SelectItem value="none">{t("scheduleNoFeature")}</SelectItem>
                   {(features.data ?? []).map((f) => (
                     <SelectItem key={f.id} value={f.id}>
                       {f.title}
@@ -166,13 +172,13 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="schedule-prompt" className="text-xs">
-                Prompt {featureId ? "(opcional — reemplaza el de la feature)" : ""}
+                {featureId ? t("schedulePromptOverride") : t("schedulePrompt")}
               </Label>
               <Textarea
                 id="schedule-prompt"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="e.g. Actualiza las dependencias y abre un PR si los tests pasan."
+                placeholder={t("schedulePromptPlaceholder")}
                 rows={2}
                 className="text-xs"
               />
@@ -180,19 +186,19 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
-                <Label className="text-xs">Cadencia</Label>
+                <Label className="text-xs">{t("scheduleCadence")}</Label>
                 <Select
                   value={mode}
                   onValueChange={(v) => v && setMode(v as "cron" | "once")}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue>
-                      {(v) => (v === "cron" ? "Recurrente (cron)" : "Una vez")}
+                      {(v) => (v === "cron" ? t("scheduleRecurring") : t("scheduleOnce"))}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cron">Recurrente (cron)</SelectItem>
-                    <SelectItem value="once">Una vez</SelectItem>
+                    <SelectItem value="cron">{t("scheduleRecurring")}</SelectItem>
+                    <SelectItem value="once">{t("scheduleOnce")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -208,7 +214,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="local">local (Docker, gratis)</SelectItem>
+                    <SelectItem value="local">{t("scheduleProviderLocal")}</SelectItem>
                     <SelectItem value="civo">civo</SelectItem>
                     <SelectItem value="aws">aws</SelectItem>
                   </SelectContent>
@@ -219,7 +225,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
             {mode === "cron" ? (
               <div className="grid gap-1.5">
                 <Label htmlFor="schedule-cron" className="text-xs">
-                  Cron expression
+                  {t("scheduleCronExpression")}
                 </Label>
                 <Input
                   id="schedule-cron"
@@ -240,7 +246,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
                           : "border-border/60 text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      {p.label}
+                      {t(p.label)}
                     </button>
                   ))}
                 </div>
@@ -248,7 +254,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
             ) : (
               <div className="grid gap-1.5">
                 <Label htmlFor="schedule-runat" className="text-xs">
-                  Fecha y hora
+                  {t("scheduleDateTime")}
                 </Label>
                 <Input
                   id="schedule-runat"
@@ -263,7 +269,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
             <label className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/20 px-3 py-2">
               <span className="flex items-center gap-1.5 text-xs">
                 <Recycle className="h-3.5 w-3.5 text-primary" />
-                Ephemeral — destroy the sandbox when the task finishes
+                {t("scheduleEphemeral")}
               </span>
               <Switch size="sm" checked={ephemeral} onCheckedChange={setEphemeral} />
             </label>
@@ -280,7 +286,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
                 className="gap-1.5"
               >
                 {createMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Crear schedule
+                {t("scheduleCreate")}
               </Button>
             </div>
           </div>
@@ -288,9 +294,7 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
 
         {list.length === 0 && !creating && (
           <p className="text-xs text-muted-foreground">
-            No schedules yet. Schedule a task and Nexus runs the whole
-            cycle: launches the sandbox, runs Claude, opens the PR and
-            destroys the sandbox.
+            {t("scheduleEmpty")}
           </p>
         )}
 
@@ -311,27 +315,27 @@ export function ScheduledTasksCard({ projectId }: { projectId: string }) {
                 {s.feature?.title ?? s.prompt?.slice(0, 60) ?? "—"}
               </p>
               <p className="font-mono text-[10px] text-muted-foreground">
-                {cadenceLabel(s)} · {s.provider}
-                {s.ephemeral ? " · ephemeral" : ""}
+                {cadenceLabel(t, s)} · {s.provider}
+                {s.ephemeral ? ` · ${t("scheduleEphemeralTag")}` : ""}
                 {s.enabled && s.nextRunAt
-                  ? ` · next ${formatDistanceToNow(new Date(s.nextRunAt), { addSuffix: true })}`
+                  ? ` · ${t("scheduleNextRun", { when: formatDistanceToNow(new Date(s.nextRunAt), { addSuffix: true, locale: dateLocale }) })}`
                   : ""}
                 {s.lastRunAt
-                  ? ` · last ${formatDistanceToNow(new Date(s.lastRunAt), { addSuffix: true })}`
+                  ? ` · ${t("scheduleLastRun", { when: formatDistanceToNow(new Date(s.lastRunAt), { addSuffix: true, locale: dateLocale }) })}`
                   : ""}
               </p>
             </div>
             {s.ephemeral && (
               <Badge variant="outline" className="text-[9px] text-primary border-primary/30">
                 <Recycle className="mr-1 h-2.5 w-2.5" />
-                auto-destroy
+                {t("scheduleAutoDestroy")}
               </Badge>
             )}
             <button
               type="button"
               onClick={() => deleteMutation.mutate(s.id)}
               className="p-1 text-muted-foreground/50 transition-colors hover:text-destructive"
-              title="Delete schedule"
+              title={t("scheduleDelete")}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

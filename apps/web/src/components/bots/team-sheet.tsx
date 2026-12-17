@@ -16,6 +16,7 @@ import { useState } from "react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useT } from "@/i18n/provider";
 import type { LimitEdit } from "@/lib/bot-teams";
 import type { BotShape } from "@/lib/bot-shapes";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,8 @@ const n = (v: unknown) => (typeof v === "number" ? v : undefined);
 type OpenRow = "quota" | "cadence" | "breaker" | null;
 
 export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
+  const t = useT("teams");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [open, setOpen] = useState<OpenRow>(null);
   const [confirming, setConfirming] = useState(false);
@@ -84,7 +87,7 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
     <Dialog open={Boolean(teamId)} onOpenChange={(o) => !o && close()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{data?.name ?? "Team"}</DialogTitle>
+          <DialogTitle>{data?.name ?? t("sheetTitleFallback")}</DialogTitle>
         </DialogHeader>
 
         {isLoading || !data ? (
@@ -95,42 +98,49 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
 
             <section>
               <h3 className="pb-2 text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                What they share
+                {t("sheetWhatTheyShare")}
               </h3>
               <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
                 <Row
-                  what={data.channel ? `Channel · ${data.channel.label}` : "Channel · not picked yet"}
-                  where={data.channel?.note ?? "Its bots will ask you for one the day they need it"}
-                  action={data.channel?.caps.browser && data.channelBot ? `${data.channelBot.name} holds it` : ""}
+                  what={data.channel ? t("sheetChannel", { label: data.channel.label }) : t("sheetChannelNotPicked")}
+                  where={data.channel?.note ?? t("sheetChannelNoneHint")}
+                  action={data.channel?.caps.browser && data.channelBot ? t("sheetChannelHeldBy", { name: data.channelBot.name }) : ""}
                   onAction={data.channel?.caps.browser && data.channelBot ? () => onPickBot?.(data.channelBot!.id) : undefined}
                 />
                 {/* A browser channel is not a connector to configure: it is their
                     phone linked to one bot's browser. Say where that happens. */}
                 {data.channel?.caps.browser && data.channelBot ? (
                   <Row
-                    what={`Signed in from ${data.channelBot.name}`}
-                    where={`You open its computer, ${data.channelBot.name} goes to ${data.channel.url?.replace(/^https:\/\//, "") ?? "the site"} and you scan the QR with your phone`}
-                    action="Open"
+                    what={t("sheetSignedInFrom", { name: data.channelBot.name })}
+                    where={t("sheetSignInHow", {
+                      name: data.channelBot.name,
+                      site: data.channel.url?.replace(/^https:\/\//, "") ?? t("sheetTheSite"),
+                    })}
+                    action={tc("open")}
                     onAction={() => onPickBot?.(data.channelBot!.id)}
                   />
                 ) : null}
                 {data.store ? (
                   <Row
-                    what={`Sheet · ${data.store.name}`}
-                    where={data.store.tabs.map((t) => t.name).join(" · ")}
-                    action={data.sheetId ? "Open in Sheets" : "Not created"}
+                    what={t("sheetSheet", { name: data.store.name })}
+                    where={data.store.tabs.map((tab) => tab.name).join(" · ")}
+                    action={data.sheetId ? t("sheetOpenInSheets") : t("sheetNotCreated")}
                     href={data.sheetId ? `https://docs.google.com/spreadsheets/d/${data.sheetId}` : undefined}
                   />
                 ) : null}
                 {n(sourceLimits.new_rows_per_day) !== undefined && (
                   <Row
-                    what={`Cap · ${n(sourceLimits.new_rows_per_day)} new rows a day`}
-                    where={`Counted as they are written to the sheet${
-                      data.today.length ? ` · today ${data.today.map((t) => `${t.source} ${t.used}`).join(", ")}` : ""
-                    }`}
-                    action="Change"
+                    what={t("sheetCap", { n: n(sourceLimits.new_rows_per_day) ?? "" })}
+                    where={
+                      data.today.length
+                        ? t("sheetCapCountedToday", {
+                            today: data.today.map((x) => `${x.source} ${x.used}`).join(", "),
+                          })
+                        : t("sheetCapCounted")
+                    }
+                    action={tc("change")}
                     fields={[
-                      { key: "newRowsPerDay", label: "New rows a day", value: String(n(sourceLimits.new_rows_per_day) ?? "") },
+                      { key: "newRowsPerDay", label: t("sheetFieldNewRowsPerDay"), value: String(n(sourceLimits.new_rows_per_day) ?? "") },
                     ]}
                     extra={{ sourceId: source?.id }}
                     {...row("quota")}
@@ -138,33 +148,38 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                 )}
                 {n(channelLimits.max_touches) !== undefined && (
                   <Row
-                    what={`Cadence · at most ${n(channelLimits.max_touches)} touches${
-                      n(channelLimits.per_prospect_per_day) ? `, ${n(channelLimits.per_prospect_per_day)} a day` : ""
-                    }`}
-                    where={`${typeof channelLimits.hours === "string" ? `Only between ${channelLimits.hours}` : "Any time of day"}${
+                    what={
+                      n(channelLimits.per_prospect_per_day)
+                        ? t("sheetCadencePerDay", {
+                            max: n(channelLimits.max_touches) ?? "",
+                            perDay: n(channelLimits.per_prospect_per_day) ?? "",
+                          })
+                        : t("sheetCadence", { max: n(channelLimits.max_touches) ?? "" })
+                    }
+                    where={`${typeof channelLimits.hours === "string" ? t("sheetOnlyBetween", { hours: channelLimits.hours }) : t("sheetAnyTime")}${
                       typeof channelLimits.pause_between_actions === "string"
-                        ? ` · ${channelLimits.pause_between_actions} between messages`
+                        ? ` · ${t("sheetPauseBetween", { pause: channelLimits.pause_between_actions })}`
                         : ""
                     }`}
-                    action="Change"
+                    action={tc("change")}
                     fields={[
-                      { key: "maxTouches", label: "Touches per prospect, in all", value: String(n(channelLimits.max_touches) ?? "") },
-                      { key: "perProspectPerDay", label: "At most, in a day", value: String(n(channelLimits.per_prospect_per_day) ?? "") },
+                      { key: "maxTouches", label: t("sheetFieldMaxTouches"), value: String(n(channelLimits.max_touches) ?? "") },
+                      { key: "perProspectPerDay", label: t("sheetFieldPerDay"), value: String(n(channelLimits.per_prospect_per_day) ?? "") },
                       {
                         key: "hours",
-                        label: "Only between",
+                        label: t("sheetFieldHours"),
                         value: typeof channelLimits.hours === "string" ? channelLimits.hours : "",
                         kind: "text",
                         placeholder: "08:00-12:00",
-                        hint: "Empty = any time of day",
+                        hint: t("sheetFieldHoursHint"),
                       },
                       {
                         key: "pause",
-                        label: "Between messages",
+                        label: t("sheetFieldPause"),
                         value: typeof channelLimits.pause_between_actions === "string" ? channelLimits.pause_between_actions : "",
                         kind: "text",
                         placeholder: "5m",
-                        hint: "Like 5m, 90s or 3-6m · empty = spread over the hours · always 1–30 min",
+                        hint: t("sheetFieldPauseHint"),
                       },
                     ]}
                     extra={{ channelId: channel?.id }}
@@ -173,33 +188,33 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                 )}
                 {stop ? (
                   <Row
-                    what="Stops if nobody answers"
-                    where={`${stop.replies_in_last} messages in a row with ${stop.equals} replies`}
-                    action="Change"
-                    fields={[{ key: "stopAfter", label: "Messages in a row with no reply", value: String(stop.replies_in_last) }]}
+                    what={t("sheetBreaker")}
+                    where={t("sheetBreakerWhere", { n: stop.replies_in_last, equals: stop.equals })}
+                    action={tc("change")}
+                    fields={[{ key: "stopAfter", label: t("sheetFieldStopAfter"), value: String(stop.replies_in_last) }]}
                     extra={{ channelId: channel?.id }}
-                    note="It can be moved, not switched off: what gets a WhatsApp number banned is reports, and the number is yours."
+                    note={t("sheetBreakerNote")}
                     {...row("breaker")}
                   />
                 ) : null}
                 <Row
-                  what="Approval · every message"
+                  what={t("sheetApproval")}
                   where={
                     data.channel && data.channel.caps.identity !== "business_account"
-                      ? "Cannot be switched off on a channel that goes out as you"
-                      : "Every message is left for you on a card"
+                      ? t("sheetApprovalAsYou")
+                      : t("sheetApprovalOnCard")
                   }
-                  action="Fixed"
+                  action={t("sheetFixed")}
                 />
               </dl>
               <p className="pt-2 text-[10.5px] leading-relaxed text-muted-foreground">
-                What you change here holds for this team, from its next turn. The TEAM.md it came from is left alone.
+                {t("sheetChangesHold")}
               </p>
             </section>
 
             <section>
               <h3 className="pb-2 text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                Its bots
+                {t("sheetItsBots")}
               </h3>
               <div className="space-y-2">
                 {data.bots.map((b) => (
@@ -215,8 +230,8 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                       {b.role ? <span className="text-muted-foreground"> — {b.role}</span> : null}
                     </span>
                     <span className="shrink-0 text-[10.5px] text-muted-foreground">
-                      {b.kind === "assistant" ? "assistant" : "with a computer"}
-                      {b.routines.length ? ` · ${b.routines.length} routine${b.routines.length > 1 ? "s" : ""}` : ""}
+                      {b.kind === "assistant" ? t("sheetKindAssistant") : t("sheetKindComputer")}
+                      {b.routines.length ? ` · ${t("sheetRoutines", { count: b.routines.length })}` : ""}
                     </span>
                   </button>
                 ))}
@@ -225,18 +240,18 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                 <p className="pt-2 text-[11.5px] leading-relaxed">
                   {data.chain.join(" → ")}
                   <span className="block text-[10.5px] text-muted-foreground">
-                    Each one wakes the next when it finishes. Ask the team&apos;s chat to change the order.
+                    {t("sheetChainHint")}
                   </span>
                 </p>
               ) : null}
               <p className="pt-2 text-[10.5px] leading-relaxed text-muted-foreground">
-                What each one does — its job, its instructions, its routines — is changed by opening it.
+                {t("sheetBotsEditHint")}
               </p>
             </section>
 
             {data.measuredOn ? (
               <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                Measured on {data.measuredOn}. Change channel and it is worth measuring again.
+                {t("sheetMeasuredOn", { date: data.measuredOn })}
               </p>
             ) : null}
 
@@ -246,10 +261,10 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                 className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[13px] font-semibold text-primary-foreground"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export as a team
+                {t("sheetExport")}
               </a>
               <p className="text-center text-[10.5px] leading-relaxed text-muted-foreground">
-                Gives you the TEAM.md as things stand today, this included.
+                {t("sheetExportHint")}
               </p>
             </div>
 
@@ -260,8 +275,7 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
               {confirming ? (
                 <div className="space-y-2">
                   <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-                    {data.bots.length === 1 ? "One bot belongs" : `${data.bots.length} bots belong`} to {data.name}.
-                    Deleting them stops their computers and takes their chats with them. Your folders and sheets stay as they are.
+                    {t("sheetDeleteIntro", { count: data.bots.length, name: data.name })}
                   </p>
                   <button
                     type="button"
@@ -270,7 +284,7 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                     className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-destructive px-4 text-[13px] font-semibold text-destructive-foreground disabled:opacity-60"
                   >
                     {remove.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                    Delete the team and {data.bots.length === 1 ? "its bot" : `its ${data.bots.length} bots`}
+                    {t("sheetDeleteTeamAndBots", { count: data.bots.length })}
                   </button>
                   <div className="flex gap-2">
                     <button
@@ -279,7 +293,7 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                       onClick={() => remove.mutate("keep")}
                       className="min-h-9 flex-1 rounded-lg border border-border px-3 text-[12.5px] disabled:opacity-60"
                     >
-                      Just ungroup them
+                      {t("sheetUngroup")}
                     </button>
                     <button
                       type="button"
@@ -290,7 +304,7 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                       }}
                       className="min-h-9 rounded-lg px-3 text-[12.5px] text-muted-foreground hover:bg-accent"
                     >
-                      Cancel
+                      {tc("cancel")}
                     </button>
                   </div>
                   {remove.error ? <p className="text-[11.5px] text-destructive">{remove.error.message}</p> : null}
@@ -301,7 +315,7 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                   onClick={() => setConfirming(true)}
                   className="text-[11.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                 >
-                  Delete this team
+                  {t("sheetDeleteTeam")}
                 </button>
               )}
             </div>
@@ -342,6 +356,7 @@ type RowProps = {
 };
 
 function Row({ what, where, action, href, onAction, fields, extra, note, open, onOpen, onCancel, onSave, saving, error }: RowProps) {
+  const tc = useT("common");
   const label = (
     <>
       <dt className="min-w-0 flex-1">
@@ -349,7 +364,7 @@ function Row({ what, where, action, href, onAction, fields, extra, note, open, o
         <span className="block truncate text-[11px] text-muted-foreground">{where}</span>
       </dt>
       <dd className={cn("shrink-0 text-[11.5px]", fields || onAction ? "text-foreground underline-offset-2 group-hover:underline" : "text-muted-foreground")}>
-        {open ? "Cancel" : action}
+        {open ? tc("cancel") : action}
       </dd>
     </>
   );
@@ -406,6 +421,7 @@ function LimitForm({
   onSave: (edit: LimitEdit) => void;
   onCancel: () => void;
 }) {
+  const tc = useT("common");
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.key, f.value])),
   );
@@ -448,7 +464,7 @@ function LimitForm({
       {error ? <p className="pt-2.5 text-[11px] leading-relaxed text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2 pt-3">
         <button type="button" onClick={onCancel} className="h-8 rounded-md px-3 text-[12px] text-muted-foreground hover:bg-accent">
-          Cancel
+          {tc("cancel")}
         </button>
         <button
           type="button"
@@ -457,7 +473,7 @@ function LimitForm({
           className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-60"
         >
           {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-          Save
+          {tc("save")}
         </button>
       </div>
     </div>

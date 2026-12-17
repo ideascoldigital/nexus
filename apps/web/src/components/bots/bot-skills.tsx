@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import type { SlashOption } from "@/lib/bot-skills";
 import { cn } from "@/lib/utils";
 import { getBotSkills, installBotSkill, setBotSkills, type BotSkill } from "@/services/bots";
@@ -38,11 +39,20 @@ export function SlashMenu({
   onHover: (i: number) => void;
   onPick: (o: SlashOption) => void;
 }) {
+  const t = useT("bots");
   if (options.length === 0) return null;
+  const describe = (o: SlashOption) =>
+    o.kind === "skills"
+      ? t("slashSkills")
+      : o.kind === "clear"
+        ? t("slashClear")
+        : o.kind === "compact"
+          ? t("slashCompact")
+          : o.description;
   return (
     <div
       role="listbox"
-      aria-label="Commands"
+      aria-label={t("slashMenuLabel")}
       className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 shadow-lg"
     >
       {options.map((o, i) => (
@@ -70,7 +80,7 @@ export function SlashMenu({
             <Wand2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           )}
           <span className="shrink-0 font-mono text-[12.5px]">/{o.command}</span>
-          <span className="min-w-0 truncate text-[12px] text-muted-foreground">{o.description}</span>
+          <span className="min-w-0 truncate text-[12px] text-muted-foreground">{describe(o)}</span>
         </button>
       ))}
     </div>
@@ -88,7 +98,6 @@ function useDebounced(value: string, ms: number) {
   return v;
 }
 
-const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : n >= 1_000 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 
 /** /skills: switch library skills on and off for this bot, or install one from skills.sh. */
 export function BotSkillsDialog({
@@ -105,6 +114,7 @@ export function BotSkillsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT("bots");
   const { toast } = useToast();
   const qc = useQueryClient();
   const [tab, setTab] = useState<"library" | "install">("library");
@@ -128,7 +138,7 @@ export function BotSkillsDialog({
       return setBotSkills(botId, [...on]);
     },
     onSuccess: done,
-    onError: failed("Could not change the skills"),
+    onError: failed(t("skillsChangeFailed")),
   });
   const install = useMutation({
     mutationFn: (id: string) => installBotSkill(botId, id),
@@ -137,11 +147,17 @@ export function BotSkillsDialog({
       const name = id.split("/").pop();
       toast(
         projectName
-          ? { title: `“${name}” is installed in ${projectName}`, description: `The chat uses it whenever it fits. To ask for it now, type /${name}.` }
-          : { title: `${botName} has “${name}”`, description: `It uses it when a task fits. To ask for it now, type /${name} in the chat.` },
+          ? {
+              title: t("skillsInstalledProject", { skill: name ?? "", project: projectName }),
+              description: t("skillsInstalledProjectHint", { skill: name ?? "" }),
+            }
+          : {
+              title: t("skillsInstalledBot", { skill: name ?? "", name: botName }),
+              description: t("skillsInstalledBotHint", { skill: name ?? "" }),
+            },
       );
     },
-    onError: failed("Could not install the skill"),
+    onError: failed(t("skillsInstallFailed")),
   });
 
   const results = useQuery({
@@ -149,7 +165,7 @@ export function BotSkillsDialog({
     queryFn: async () => {
       const res = await fetch(`/api/skills/registry?q=${encodeURIComponent(debounced)}`);
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Search failed");
+      if (!res.ok) throw new Error(body.error ?? t("skillsSearchFailed"));
       return body.skills as RegistrySkill[];
     },
     enabled: open && tab === "install" && debounced.length >= 2,
@@ -168,18 +184,18 @@ export function BotSkillsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[80vh] flex-col gap-3 sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{projectName ? `${projectName}'s skills` : `${botName}'s skills`}</DialogTitle>
+          <DialogTitle>{t("skillsTitle", { name: projectName || botName })}</DialogTitle>
           <DialogDescription>
             {projectName
-              ? "Skills turned on here are installed in the project: its chat follows them in every message. Type “/name” to ask for one."
-              : "Loaded skills go into its computer before its next message, and it uses them when they fit. Type “/name” in the chat to ask for one."}
+              ? t("skillsProjectIntro")
+              : t("skillsBotIntro")}
           </DialogDescription>
         </DialogHeader>
         <div className="flex gap-1 rounded-full bg-muted p-0.5 text-[12.5px]">
           {(
             [
-              ["library", `Library${loadedCount ? ` · ${loadedCount} loaded` : ""}`],
-              ["install", "Install from skills.sh"],
+              ["library", loadedCount ? t("skillsTabLibraryLoaded", { count: loadedCount }) : t("skillsTabLibrary")],
+              ["install", t("skillsTabInstall")],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -200,13 +216,13 @@ export function BotSkillsDialog({
           <>
             <div className="relative">
               <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter skills" className="pl-8" />
+              <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("skillsFilter")} className="pl-8" />
             </div>
             <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
               {skills.isLoading && <Loader2 className="mx-auto my-6 h-4 w-4 animate-spin text-muted-foreground" />}
               {skills.data && list.length === 0 && (
                 <p className="py-6 text-center text-[12.5px] text-muted-foreground">
-                  {filter ? "No skill matches." : "The library is empty — install one from skills.sh."}
+                  {filter ? t("skillsNoMatch") : t("skillsLibraryEmpty")}
                 </p>
               )}
               {list.map((s) => (
@@ -224,7 +240,7 @@ export function BotSkillsDialog({
                     checked={s.loaded}
                     disabled={toggle.isPending}
                     onCheckedChange={() => toggle.mutate(s)}
-                    aria-label={`Load ${s.name}`}
+                    aria-label={t("skillsLoadLabel", { skill: s.name })}
                     className="mt-0.5"
                   />
                 </label>
@@ -239,20 +255,20 @@ export function BotSkillsDialog({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search skills.sh — pdf, frontend, testing…"
+                placeholder={t("skillsSearchPlaceholder")}
                 className="pl-8"
               />
             </div>
             <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
               {debounced.length < 2 && (
-                <p className="py-6 text-center text-[12.5px] text-muted-foreground">Type at least two letters.</p>
+                <p className="py-6 text-center text-[12.5px] text-muted-foreground">{t("skillsTypeTwo")}</p>
               )}
               {results.isFetching && <Loader2 className="mx-auto my-6 h-4 w-4 animate-spin text-muted-foreground" />}
               {results.error && (
                 <p className="py-6 text-center text-[12.5px] text-destructive">{(results.error as Error).message}</p>
               )}
               {results.data?.length === 0 && (
-                <p className="py-6 text-center text-[12.5px] text-muted-foreground">Nothing found.</p>
+                <p className="py-6 text-center text-[12.5px] text-muted-foreground">{t("skillsNothingFound")}</p>
               )}
               {results.data?.map((r) => {
                 const have = names.has(r.name.toLowerCase());
@@ -262,7 +278,10 @@ export function BotSkillsDialog({
                     <span className="min-w-0 flex-1">
                       <span className="block font-mono text-[12.5px]">{r.name}</span>
                       <span className="block truncate text-[11.5px] text-muted-foreground">
-                        {r.source} · {fmt(r.installs)} installs
+                        {t("skillsInstalls", {
+                          source: r.source,
+                          installs: new Intl.NumberFormat(t.locale, { notation: "compact", maximumFractionDigits: 1 }).format(r.installs),
+                        })}
                       </span>
                     </span>
                     <button
@@ -272,15 +291,14 @@ export function BotSkillsDialog({
                       className="flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[12px] hover:bg-accent disabled:opacity-50"
                     >
                       {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
-                      {have ? "Load" : "Install & load"}
+                      {have ? t("skillsLoad") : t("skillsInstallLoad")}
                     </button>
                   </div>
                 );
               })}
             </div>
             <p className="text-[11.5px] text-muted-foreground">
-              Installed skills join this workspace&apos;s library, so other bots and projects can use them too. Read a
-              skill before loading it: the bot follows what it says.
+              {t("skillsInstallFooter")}
             </p>
           </>
         )}

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import type { TerminalNode } from "./terminal-types";
+import { useT } from "@/i18n/provider";
 
 interface TerminalPaneProps {
   node: TerminalNode;
@@ -20,6 +21,7 @@ interface TerminalPaneProps {
 
 export function TerminalPane(props: TerminalPaneProps) {
   const { node } = props;
+  const t = useT("integrations");
 
   if (node.kind === "leaf") {
     const isActive = node.id === props.activeLeafId;
@@ -41,7 +43,7 @@ export function TerminalPane(props: TerminalPaneProps) {
                 e.stopPropagation();
                 props.onSplit(node.id, "horizontal");
               }}
-              title="Split right"
+              title={t("termSplitRight")}
               className="rounded p-0.5 hover:bg-accent"
             >
               <SplitSquareHorizontal className="h-3 w-3" />
@@ -52,7 +54,7 @@ export function TerminalPane(props: TerminalPaneProps) {
                 e.stopPropagation();
                 props.onSplit(node.id, "vertical");
               }}
-              title="Split down"
+              title={t("termSplitDown")}
               className="rounded p-0.5 hover:bg-accent"
             >
               <SplitSquareVertical className="h-3 w-3" />
@@ -63,7 +65,7 @@ export function TerminalPane(props: TerminalPaneProps) {
                 e.stopPropagation();
                 props.onClose(node.id);
               }}
-              title="Close pane"
+              title={t("termClosePane")}
               className="rounded p-0.5 hover:bg-destructive/20"
             >
               <X className="h-3 w-3" />

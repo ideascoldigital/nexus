@@ -9,6 +9,7 @@ import { BotFileChip, BotFileSaveButton } from "@/components/ui/bot-file-chip";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { parseLocalFileLink } from "@/lib/local-file-link";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +59,7 @@ export function ImageLightbox({
   onIndex: (i: number) => void;
   onClose: () => void;
 }) {
+  const t = useT("layout");
   const many = images.length > 1;
   const current = index === null ? null : images[index];
   const go = (step: number) => {
@@ -85,7 +87,7 @@ export function ImageLightbox({
         {current && (
           <>
             <DialogTitle className="flex items-center gap-2 truncate pr-8 text-[13px]">
-              <span className="truncate">{current.alt || "Image"}</span>
+              <span className="truncate">{current.alt || t("imageDefault")}</span>
               {many && (
                 <span className="shrink-0 font-normal text-muted-foreground">
                   {index! + 1} / {images.length}
@@ -105,7 +107,7 @@ export function ImageLightbox({
                   <button
                     type="button"
                     onClick={() => go(-1)}
-                    aria-label="Previous image"
+                    aria-label={t("imagePrevious")}
                     className="absolute top-1/2 left-2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition-colors outline-none hover:bg-black/75 focus-visible:ring-2 focus-visible:ring-white/70"
                   >
                     <ChevronLeft className="h-5 w-5" />
@@ -113,7 +115,7 @@ export function ImageLightbox({
                   <button
                     type="button"
                     onClick={() => go(1)}
-                    aria-label="Next image"
+                    aria-label={t("imageNext")}
                     className="absolute top-1/2 right-2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition-colors outline-none hover:bg-black/75 focus-visible:ring-2 focus-visible:ring-white/70"
                   >
                     <ChevronRight className="h-5 w-5" />
@@ -132,7 +134,7 @@ export function ImageLightbox({
                   className="inline-flex w-fit items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Download
+                  {t("imageDownload")}
                 </a>
               )}
               {many && (
@@ -141,7 +143,7 @@ export function ImageLightbox({
                     <button
                       key={im.src}
                       type="button"
-                      aria-label={`Image ${i + 1}`}
+                      aria-label={t("imageNumber", { n: i + 1 })}
                       onClick={() => onIndex(i)}
                       className={cn(
                         "h-1.5 w-1.5 rounded-full transition-colors",
@@ -162,10 +164,11 @@ export function ImageLightbox({
 }
 
 function MissingImage({ alt }: { alt?: string }) {
+  const t = useT("layout");
   return (
     <span className="my-1 inline-flex items-center gap-1.5 text-[11px] text-muted-foreground italic">
       <FileWarning className="h-3.5 w-3.5" />
-      {alt || "Image"} (no longer available)
+      {t("imageGone", { name: alt || t("imageDefault") })}
     </span>
   );
 }
@@ -176,7 +179,8 @@ function MissingImage({ alt }: { alt?: string }) {
  * of a broken picture.
  */
 function LocalImageLink({ src, alt }: { src: string; alt?: string }) {
-  const name = alt || parseLocalFileLink(src)?.path.split("/").pop() || "Image";
+  const t = useT("layout");
+  const name = alt || parseLocalFileLink(src)?.path.split("/").pop() || t("imageDefault");
   return (
     <LocalFileAnchor
       href={src}
@@ -281,11 +285,12 @@ function hastText(node: HastNode | undefined): string {
 /** A link to a file on this Mac: opens it in the editor (at its line), not as a page. */
 function LocalFileAnchor({ href, children, className }: { href: string; children: React.ReactNode; className: string }) {
   const { toast } = useToast();
+  const t = useT("layout");
   const target = parseLocalFileLink(href)!;
   return (
     <a
       href={href}
-      title={`Open ${target.path}${target.line ? `:${target.line}` : ""}`}
+      title={t("fileOpenPath", { path: `${target.path}${target.line ? `:${target.line}` : ""}` })}
       className={className}
       onClick={async (e) => {
         e.preventDefault();
@@ -302,7 +307,7 @@ function LocalFileAnchor({ href, children, className }: { href: string; children
         }).catch(() => null);
         if (!res?.ok) {
           const body = res ? await res.json().catch(() => ({})) : {};
-          toast({ title: "Could not open the file", description: body.error ?? "Nexus did not answer", variant: "destructive" });
+          toast({ title: t("fileOpenFailed"), description: body.error ?? t("fileNoAnswer"), variant: "destructive" });
         }
       }}
     >

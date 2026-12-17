@@ -12,6 +12,7 @@ import { ExternalLink, Laptop, Play, RotateCw } from "lucide-react";
 import { useLocalProcesses } from "@/components/bots/local-processes-strip";
 import { SandboxBrowserPanel } from "@/components/projects/sandbox-browser";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import type { SandboxSummary } from "@/services/sandbox";
 import { openExternal } from "@/services/updates";
@@ -60,6 +61,7 @@ export function PreviewSurface({
   visible: boolean;
   onOpenProcesses: () => void;
 }) {
+  const t = useT("botPanel");
   const processes = useLocalProcesses(projectId);
   const apps = (processes.data ?? []).filter((p) => p.running && p.url);
   const running = sandbox?.status === "running";
@@ -73,8 +75,8 @@ export function PreviewSurface({
         <div className="flex shrink-0 gap-1 border-b border-border px-2 py-1.5">
           {(
             [
-              { id: "mac", label: "This Mac" },
-              { id: "sandbox", label: "Sandbox" },
+              { id: "mac", label: t("previewThisMac") },
+              { id: "sandbox", label: t("previewSandbox") },
             ] as const
           ).map((o) => (
             <button
@@ -118,6 +120,7 @@ function LocalPreview({
   apps: { label: string; url: string }[];
   onOpenProcesses: () => void;
 }) {
+  const t = useT("botPanel");
   const [chosen, setChosen] = useState<string>(() => lastAddress(projectId));
   // Nothing chosen yet: the first app that runs is the page.
   const url = chosen || apps[0]?.url || "";
@@ -144,7 +147,7 @@ function LocalPreview({
           placeholder="localhost:3000"
           className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring"
         />
-        <Button size="icon-sm" variant="ghost" className="rounded-md" disabled={!url} onClick={() => setReloads((n) => n + 1)} title="Reload" aria-label="Reload">
+        <Button size="icon-sm" variant="ghost" className="rounded-md" disabled={!url} onClick={() => setReloads((n) => n + 1)} title={t("previewReload")} aria-label={t("previewReload")}>
           <RotateCw className="h-3.5 w-3.5" />
         </Button>
         <Button
@@ -153,8 +156,8 @@ function LocalPreview({
           className="rounded-md"
           disabled={!url}
           onClick={() => url && void openExternal(url)}
-          title="Open in your browser"
-          aria-label="Open in your browser"
+          title={t("previewOpenInBrowser")}
+          aria-label={t("previewOpenInBrowser")}
         >
           <ExternalLink className="h-3.5 w-3.5" />
         </Button>
@@ -182,7 +185,7 @@ function LocalPreview({
           <iframe
             key={`${url}#${reloads}`}
             src={url}
-            title="Preview"
+            title={t("previewFrameTitle")}
             className="h-full w-full bg-white"
             // A dev server's page, from this machine: it needs its scripts,
             // forms and popups, and nothing of Nexus's own origin.
@@ -190,9 +193,9 @@ function LocalPreview({
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
-            <p className="max-w-72">Type the address of the app — a port like <code>3000</code> is enough — or run it from Processes and it shows here.</p>
+            <p className="max-w-72">{t.rich("previewEmpty", undefined, { code: (c) => <code>{c}</code> })}</p>
             <Button size="sm" variant="outline" onClick={onOpenProcesses}>
-              <Play className="h-3.5 w-3.5" /> Processes
+              <Play className="h-3.5 w-3.5" /> {t("processesTitle")}
             </Button>
           </div>
         )}

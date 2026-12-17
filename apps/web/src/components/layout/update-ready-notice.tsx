@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, Loader2, RotateCw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/provider";
 import {
   getAutoUpdateState,
   installUpdate,
@@ -31,6 +32,7 @@ export function UpdateReadyNotice() {
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useT("layout");
 
   const load = useCallback(
     () =>
@@ -97,18 +99,18 @@ export function UpdateReadyNotice() {
 
   const title =
     kind === "downloading"
-      ? `Downloading Nexus ${state.tag}…`
+      ? t("updateDownloading", { tag: state.tag ?? "" })
       : kind === "installed"
-        ? `Nexus ${state.tag} is installed`
-        : `Nexus ${state.tag} is available`;
+        ? t("updateInstalled", { tag: state.tag ?? "" })
+        : t("updateAvailable", { tag: state.tag ?? "" });
   const detail =
     kind === "downloading"
-      ? "It installs by itself; you can keep working."
+      ? t("updateDownloadingDetail")
       : kind === "installed"
         ? state.canRestart
-          ? "Restart to start using it. If you don't, it applies the next time you open Nexus."
-          : "Quit and reopen Nexus to start using it."
-        : "It could not install by itself. Try again with one click.";
+          ? t("updateRestartDetail")
+          : t("updateReopenDetail")
+        : t("updateFailedDetail");
 
   return (
     <div
@@ -131,7 +133,7 @@ export function UpdateReadyNotice() {
           type="button"
           onClick={() => setDismissed(key)}
           className="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-          aria-label="Dismiss"
+          aria-label={t("dismiss")}
         >
           <X className="size-4" aria-hidden />
         </button>
@@ -139,22 +141,22 @@ export function UpdateReadyNotice() {
       {kind === "installed" && state.canRestart && (
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={() => setDismissed(key)}>
-            Later
+            {t("updateLater")}
           </Button>
           <Button size="sm" onClick={restart} disabled={busy}>
             {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RotateCw className="size-3.5" aria-hidden />}
-            Restart
+            {t("updateRestart")}
           </Button>
         </div>
       )}
       {kind === "failed" && (
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={() => setDismissed(key)}>
-            Later
+            {t("updateLater")}
           </Button>
           <Button size="sm" onClick={install} disabled={busy}>
             {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
-            Install
+            {t("updateInstall")}
           </Button>
         </div>
       )}

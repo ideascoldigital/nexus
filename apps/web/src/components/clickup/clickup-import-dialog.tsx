@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { CheckSquare, ExternalLink, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 import {
   CachedClickUpTask,
@@ -38,6 +40,15 @@ function mapPriority(priority: string | null): string {
     return priority;
   }
   return "medium";
+}
+
+function featureStatusLabel(t: Translator<"integrations">, status: string): string {
+  if (status === "backlog") return t("featureStatusBacklog");
+  if (status === "todo") return t("featureStatusTodo");
+  if (status === "in_progress") return t("featureStatusInProgress");
+  if (status === "in_review") return t("featureStatusInReview");
+  if (status === "done") return t("featureStatusDone");
+  return status;
 }
 
 interface ReviewTask {
@@ -75,6 +86,8 @@ export function ClickUpImportDialog({
   const [review, setReview] = useState<ReviewTask[] | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
   const browser = useClickUpBrowser(open);
 
   const selectedList = browser.lists.find((l) => l.id === browser.listId);
@@ -142,14 +155,14 @@ export function ClickUpImportDialog({
       if (!res.ok) {
         const err = await res.json();
         throw new Error(
-          typeof err.error === "string" ? err.error : "Import failed"
+          typeof err.error === "string" ? err.error : t("importFailed")
         );
       }
       return res.json() as Promise<{ featureCount: number }>;
     },
     onSuccess: (data) => {
       toast({
-        title: `Imported ${data.featureCount} feature${data.featureCount === 1 ? "" : "s"} from ClickUp`,
+        title: t("cuImportedFeatures", { count: data.featureCount }),
       });
       queryClient.invalidateQueries({ queryKey: ["features", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dev-phases", projectId] });
@@ -157,7 +170,7 @@ export function ClickUpImportDialog({
       setReview(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Import failed", description: err.message, variant: "destructive" });
+      toast({ title: t("importFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -166,18 +179,17 @@ export function ClickUpImportDialog({
       {controlledOpen === undefined && (
         <DialogTrigger nativeButton render={<Button variant="outline" size="sm" className="gap-1.5" />}>
           <CheckSquare className="h-4 w-4" />
-          Import from ClickUp
+          {t("cuImportTrigger")}
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckSquare className="h-5 w-5" />
-            Import ClickUp tasks as features
+            {t("cuImportTitle")}
           </DialogTitle>
           <DialogDescription>
-            Pick a list, choose which tasks to import, and they become features
-            — optionally grouped under a new phase named after the list.
+            {t("cuImportDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -187,34 +199,34 @@ export function ClickUpImportDialog({
           {!browser.accountId ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
               <CheckSquare className="h-8 w-8 mx-auto mb-2 opacity-40" />
-              Select a ClickUp account to get started.
+              {t("cuSelectAccountToStart")}
               <br />
               <a
                 href="/settings?tab=integrations"
                 className="text-primary hover:underline mt-1 inline-block"
               >
-                Connect an account in Settings →
+                {t("cuConnectAccountInSettings")}
               </a>
             </div>
           ) : !browser.listId ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              Pick a workspace, space and list to load its tasks.
+              {t("cuPickListToLoad")}
             </div>
           ) : tasksLoading ? (
             <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground border rounded-md">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading tasks...
+              {t("cuLoadingTasks")}
             </div>
           ) : !review || review.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              No cached tasks for this list yet.
+              {t("cuNoCachedTasks")}
               <br />
               <button
                 onClick={() => browser.syncMutation.mutate()}
                 className="text-primary hover:underline mt-1"
                 disabled={browser.syncMutation.isPending}
               >
-                Sync from ClickUp →
+                {t("cuSyncFromClickUp")}
               </button>
             </div>
           ) : (
@@ -226,17 +238,17 @@ export function ClickUpImportDialog({
                     checked={createPhase}
                     onChange={(e) => setCreatePhase(e.target.checked)}
                     className="h-3.5 w-3.5 accent-primary"
-                    title="Group imported features under a new phase"
+                    title={t("importGroupUnderPhase")}
                   />
                   <Input
                     value={phaseName}
                     onChange={(e) => setPhaseName(e.target.value)}
-                    placeholder="Phase name"
+                    placeholder={t("importPhaseName")}
                     className="h-7 flex-1 text-sm font-medium"
                     disabled={!createPhase}
                   />
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    {included.length}/{review.length} tasks
+                    {t("cuTasksCount", { included: included.length, count: review.length })}
                   </span>
                 </div>
                 {createPhase && (
@@ -244,13 +256,13 @@ export function ClickUpImportDialog({
                     value={phaseGoal}
                     onChange={(e) => setPhaseGoal(e.target.value)}
                     rows={1}
-                    placeholder="Phase goal (optional)"
+                    placeholder={t("importPhaseGoal")}
                     className="text-xs"
                   />
                 )}
                 {!createPhase && (
                   <p className="text-xs text-muted-foreground">
-                    Features will be imported without a phase.
+                    {t("importWithoutPhase")}
                   </p>
                 )}
               </div>
@@ -273,7 +285,7 @@ export function ClickUpImportDialog({
                         checked={task.included}
                         onChange={(e) => patchTask(i, { included: e.target.checked })}
                         className="h-3.5 w-3.5 shrink-0 accent-primary"
-                        title="Import this task"
+                        title={t("cuImportThisTask")}
                       />
                       <TaskStateIcon statusType={task.statusType} />
                       <Input
@@ -288,7 +300,7 @@ export function ClickUpImportDialog({
                         </Badge>
                       )}
                       <Badge variant="secondary" className="text-xs py-0 shrink-0">
-                        → {task.status}
+                        → {featureStatusLabel(t, task.status)}
                       </Badge>
                       <a
                         href={task.url}
@@ -308,7 +320,7 @@ export function ClickUpImportDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => importMutation.mutate()}
@@ -317,7 +329,9 @@ export function ClickUpImportDialog({
             {importMutation.isPending && (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             )}
-            Import {included.length > 0 ? `${included.length} ` : ""}as features
+            {included.length > 0
+              ? t("importAsFeaturesCount", { count: included.length })
+              : t("importAsFeatures")}
           </Button>
         </DialogFooter>
       </DialogContent>

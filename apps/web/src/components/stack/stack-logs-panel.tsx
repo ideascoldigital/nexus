@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Eraser } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/provider";
 import { streamStackLogs } from "@/services/stack";
 import type { StackLogLine } from "@/lib/stack/types";
 
@@ -41,6 +42,7 @@ type Props = {
 type ClientLogLine = StackLogLine & { key: number };
 
 export function StackLogsPanel({ projectId, active, onOpenChange }: Props) {
+  const t = useT("features");
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<ClientLogLine[]>([]);
   const [filter, setFilter] = useState<string>("all");
@@ -109,7 +111,7 @@ export function StackLogsPanel({ projectId, active, onOpenChange }: Props) {
           className="h-7 px-2 text-sm"
           onClick={() => setOpen((o) => !o)}
         >
-          Logs ({lines.length})
+          {t("logsTitle", { count: lines.length })}
         </Button>
         {open ? (
           <>
@@ -124,7 +126,7 @@ export function StackLogsPanel({ projectId, active, onOpenChange }: Props) {
                       : "bg-transparent text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {s}
+                  {s === "all" ? t("logsAll") : s}
                 </button>
               ))}
             </div>
@@ -134,7 +136,7 @@ export function StackLogsPanel({ projectId, active, onOpenChange }: Props) {
               variant="ghost"
               className="h-6 px-1.5"
               onClick={() => setLines([])}
-              title="Clear"
+              title={t("logsClear")}
             >
               <Eraser className="h-3 w-3" />
             </Button>
@@ -148,7 +150,7 @@ export function StackLogsPanel({ projectId, active, onOpenChange }: Props) {
           className="min-h-0 flex-1 overflow-auto border-t bg-black/40 px-3 py-2 font-mono text-[13px] leading-5"
         >
           {visible.length === 0 ? (
-            <span className="text-muted-foreground">No output yet.</span>
+            <span className="text-muted-foreground">{t("logsEmpty")}</span>
           ) : (
             visible.map((l) => (
               <div key={l.key} className="whitespace-pre-wrap break-all">

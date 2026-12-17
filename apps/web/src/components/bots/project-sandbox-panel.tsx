@@ -40,6 +40,8 @@ import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Key, Translator } from "@/i18n/translate";
 import { BOTS_KEYS, clampDockWidth, PROJECT_PANEL_DEFAULT_WIDTH } from "@/lib/bot-layout";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -59,15 +61,15 @@ export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "processes"
 /** Kept for the chat header's "Sandbox ▾" menu, which opens one of these. */
 export type SandboxTab = "terminal" | "log";
 
-const SURFACES: { kind: SurfaceKind; label: string; key: string; icon: typeof SquareTerminal }[] = [
-  { kind: "terminal", label: "Terminal", key: "T", icon: SquareTerminal },
-  { kind: "files", label: "Files", key: "F", icon: FileIcon },
-  { kind: "log", label: "Setup log", key: "L", icon: ScrollText },
-  { kind: "preview", label: "Preview", key: "P", icon: Globe },
-  { kind: "processes", label: "Processes", key: "O", icon: Activity },
-  { kind: "prs", label: "Pull requests", key: "R", icon: GitPullRequest },
-  { kind: "tasks", label: "Tasks", key: "K", icon: ListTodo },
-  { kind: "settings", label: "Settings", key: "S", icon: Settings },
+const SURFACES: { kind: SurfaceKind; label: Key<"botPanel">; key: string; icon: typeof SquareTerminal }[] = [
+  { kind: "terminal", label: "surfaceTerminal", key: "T", icon: SquareTerminal },
+  { kind: "files", label: "surfaceFiles", key: "F", icon: FileIcon },
+  { kind: "log", label: "setupLog", key: "L", icon: ScrollText },
+  { kind: "preview", label: "surfacePreview", key: "P", icon: Globe },
+  { kind: "processes", label: "processesTitle", key: "O", icon: Activity },
+  { kind: "prs", label: "surfacePullRequests", key: "R", icon: GitPullRequest },
+  { kind: "tasks", label: "todosTitle", key: "K", icon: ListTodo },
+  { kind: "settings", label: "surfaceSettings", key: "S", icon: Settings },
 ];
 
 /** A terminal keeps the place it opened in: this Mac or the sandbox. */
@@ -102,6 +104,22 @@ function localFolder(p: ProjectFolders | undefined): string | null {
   if (!p) return null;
   const repo = p.repositories.find((r) => r.isMain && r.localPath) ?? p.repositories.find((r) => r.localPath);
   return repo?.localPath ?? p.workspacePath ?? null;
+}
+
+const STATUS_LABEL: Record<string, Key<"botPanel">> = {
+  pending: "sandboxStatusPending",
+  provisioning: "sandboxStatusProvisioning",
+  running: "sandboxStatusRunning",
+  stopped: "sandboxStatusStopped",
+  error: "sandboxStatusError",
+  destroying: "sandboxStatusDestroying",
+  destroyed: "sandboxStatusDestroyed",
+};
+
+/** A sandbox's status as words; one this list does not know shows as it is. */
+export function sandboxStatusLabel(t: Translator<"botPanel">, status: string): string {
+  const key = STATUS_LABEL[status];
+  return key ? t(key) : status;
 }
 
 const STATUS_DOT: Record<string, string> = {
@@ -159,11 +177,12 @@ const newTab = (kind: Tab["kind"], tabs: Tab[], extra: Partial<Tab> = {}): Tab =
 });
 /** A new pane's id and the split's that holds it, unique like a tab's. */
 const paneStamp = () => `${Date.now().toString(36)}-${seq++}`;
-const tabLabel = (t: Tab) => {
-  if (t.title) return t.title;
-  if (t.file) return t.file.path.slice(t.file.path.lastIndexOf("/") + 1);
-  const base = SURFACES.find((s) => s.kind === t.kind)?.label ?? t.kind;
-  return t.kind === "terminal" && t.n > 1 ? `${base} ${t.n}` : base;
+const tabLabel = (t: Translator<"botPanel">, tab: Tab) => {
+  if (tab.title) return tab.title;
+  if (tab.file) return tab.file.path.slice(tab.file.path.lastIndexOf("/") + 1);
+  if (tab.kind === "terminal" && tab.n > 1) return t("surfaceTerminalN", { n: tab.n });
+  const label = SURFACES.find((s) => s.kind === tab.kind)?.label;
+  return label ? t(label) : tab.kind;
 };
 
 export function ProjectSandboxPanel({
@@ -183,6 +202,7 @@ export function ProjectSandboxPanel({
   onExpand: (expanded: boolean) => void;
   onClose: () => void;
 }) {
+  const t = useT("botPanel");
   const sandboxes = useProjectSandboxes(projectId);
   // Dragged by its left edge; kept inside what the window allows, so the chat keeps its room.
   const [width, setWidth] = useState(() =>
@@ -191,8 +211,8 @@ export function ProjectSandboxPanel({
       : clampDockWidth(readWidth(), window.innerWidth),
   );
   useEffect(() => {
-    const t = setTimeout(() => writeWidth(width), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeWidth(width), 300);
+    return () => clearTimeout(timer);
   }, [width]);
   useEffect(() => {
     const onResize = () => setWidth((w) => clampDockWidth(w, window.innerWidth));
@@ -210,7 +230,7 @@ export function ProjectSandboxPanel({
     queryKey: ["project", projectId],
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}`);
-      if (!res.ok) throw new Error("Could not load the project");
+      if (!res.ok) throw new Error(t("cardLoadFailed"));
       return (await res.json()) as ProjectFolders;
     },
   });
@@ -357,7 +377,7 @@ export function ProjectSandboxPanel({
         void qc.invalidateQueries({ queryKey: ["local-processes", projectId] });
         if (started[0]) openProcess(started[0]);
       })
-      .catch((err) => toast({ title: "Could not start it", description: (err as Error).message, variant: "destructive" }));
+      .catch((err) => toast({ title: t("panelStartFailed"), description: (err as Error).message, variant: "destructive" }));
   };
 
   // The chat header's Sandbox ▾ asked for a surface.
@@ -374,8 +394,8 @@ export function ProjectSandboxPanel({
     const el = rootRef.current;
     if (!el) return;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea, select, .xterm, .cm-editor, [contenteditable]")) return;
+      const target = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || target.closest("input, textarea, select, .xterm, .cm-editor, [contenteditable]")) return;
       const s = SURFACES.find((x) => x.key === e.key.toUpperCase());
       if (s) {
         e.preventDefault();
@@ -414,7 +434,7 @@ export function ProjectSandboxPanel({
       {!expanded && (
         <ResizeHandle
           side="left"
-          label="Resize the panel"
+          label={t("panelResize")}
           onResize={(x) => {
             const right = rootRef.current?.getBoundingClientRect().right ?? window.innerWidth;
             setWidth(clampDockWidth(right - x, window.innerWidth));
@@ -425,30 +445,30 @@ export function ProjectSandboxPanel({
       {/* Tabs, "+", and the panel's own controls. */}
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {tabs.map((t) => {
-            const Icon = SURFACES.find((s) => s.kind === t.kind)?.icon ?? FileIcon;
+          {tabs.map((tab) => {
+            const Icon = SURFACES.find((s) => s.kind === tab.kind)?.icon ?? FileIcon;
             return (
               <div
-                key={t.id}
+                key={tab.id}
                 className={cn(
                   "group flex shrink-0 items-center gap-1.5 rounded-md py-1 pr-1 pl-2 text-[12.5px] transition-colors",
-                  t.id === active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                  tab.id === active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <button type="button" className="flex items-center gap-1.5" onClick={() => setActive(t.id)} title={t.file?.path}>
-                  {t.file ? (
-                    <FileGlyph name={tabLabel(t)} />
-                  ) : t.kind === "terminal" && t.local && cwd ? (
+                <button type="button" className="flex items-center gap-1.5" onClick={() => setActive(tab.id)} title={tab.file?.path}>
+                  {tab.file ? (
+                    <FileGlyph name={tabLabel(t, tab)} />
+                  ) : tab.kind === "terminal" && tab.local && cwd ? (
                     <Laptop className="h-3.5 w-3.5" />
                   ) : (
                     <Icon className="h-3.5 w-3.5" />
                   )}
-                  {tabLabel(t)}
+                  {tabLabel(t, tab)}
                 </button>
                 <button
                   type="button"
-                  onClick={() => closeTab(t.id)}
-                  aria-label={`Close ${tabLabel(t)}`}
+                  onClick={() => closeTab(tab.id)}
+                  aria-label={t("panelCloseTab", { label: tabLabel(t, tab) })}
                   className="rounded p-0.5 opacity-0 group-hover:opacity-100 hover:bg-background/60"
                 >
                   <X className="h-3 w-3" />
@@ -458,7 +478,7 @@ export function ProjectSandboxPanel({
           })}
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button size="icon-sm" variant="ghost" className="shrink-0 rounded-md" aria-label="Open a surface" />}
+              render={<Button size="icon-sm" variant="ghost" className="shrink-0 rounded-md" aria-label={t("panelOpenSurface")} />}
             >
               <Plus className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
@@ -466,14 +486,14 @@ export function ProjectSandboxPanel({
               {SURFACES.map((s) => (
                 <DropdownMenuItem key={s.kind} onClick={() => openSurface(s.kind)}>
                   <s.icon />
-                  <span className="flex-1">{s.kind === "terminal" && cwd ? "Terminal in the sandbox" : s.label}</span>
+                  <span className="flex-1">{s.kind === "terminal" && cwd ? t("surfaceTerminalSandbox") : t(s.label)}</span>
                   <kbd className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">{s.key}</kbd>
                 </DropdownMenuItem>
               ))}
               {cwd && (
                 <DropdownMenuItem onClick={() => openSurface("terminal", true)}>
                   <Laptop />
-                  <span className="flex-1">Terminal on this Mac</span>
+                  <span className="flex-1">{t("surfaceTerminalMac")}</span>
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -484,12 +504,12 @@ export function ProjectSandboxPanel({
           variant="ghost"
           className="rounded-md"
           onClick={() => onExpand(!expanded)}
-          aria-label={expanded ? "Back beside the chat" : "Expand"}
-          title={expanded ? "Back beside the chat" : "Expand"}
+          aria-label={expanded ? t("panelCollapse") : t("panelExpand")}
+          title={expanded ? t("panelCollapse") : t("panelExpand")}
         >
           {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </Button>
-        <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={onClose} aria-label="Close the panel">
+        <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={onClose} aria-label={t("panelClose")}>
           <X className="h-3.5 w-3.5" />
         </Button>
       </header>
@@ -514,10 +534,10 @@ export function ProjectSandboxPanel({
           </div>
         ) : !activeTab ? (
           <div className="flex h-full flex-col items-center justify-center gap-3">
-            <p className="text-[13px] font-medium">Open a surface</p>
+            <p className="text-[13px] font-medium">{t("panelOpenSurface")}</p>
             {!current && !sandboxes.isLoading && (
               <p className="-mt-1 max-w-64 text-center text-[11.5px] text-muted-foreground">
-                Terminal, Files and Preview work on this Mac. The setup log needs a sandbox — ask the chat to run one.
+                {t("panelEmptyHint")}
               </p>
             )}
             <div className="w-64 space-y-0.5">
@@ -529,7 +549,7 @@ export function ProjectSandboxPanel({
                   className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <s.icon className="h-4 w-4" />
-                  <span className="flex-1">{s.label}</span>
+                  <span className="flex-1">{t(s.label)}</span>
                   <kbd className="rounded bg-muted px-1.5 text-[10px]">{s.key}</kbd>
                 </button>
               ))}
@@ -537,28 +557,28 @@ export function ProjectSandboxPanel({
           </div>
         ) : !current && activeTab.kind === "log" ? (
           <Centered>
-            {sandboxes.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "This needs a sandbox — ask the chat to run the project."}
+            {sandboxes.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("panelNeedsSandbox")}
           </Centered>
         ) : null}
 
         {/* Terminals stay mounted while hidden, so their shells live on. */}
         {tabs
-          .filter((t) => t.kind === "terminal")
-          .map((t) => {
-            const panes = tabPanes(t);
+          .filter((tab) => tab.kind === "terminal")
+          .map((tab) => {
+            const panes = tabPanes(tab);
             return (
-              <div key={t.id} className={cn("absolute inset-0", t.id === active ? "block" : "hidden")}>
+              <div key={tab.id} className={cn("absolute inset-0", tab.id === active ? "block" : "hidden")}>
                 <TerminalPanes
                   node={panes}
-                  activePane={t.activePane ?? t.id}
+                  activePane={tab.activePane ?? tab.id}
                   split={panes.kind === "split"}
-                  onActivate={(id) => activatePane(t.id, id)}
-                  onSplit={(pane, dir) => splitTerminal(t.id, pane, dir)}
+                  onActivate={(id) => activatePane(tab.id, id)}
+                  onSplit={(pane, dir) => splitTerminal(tab.id, pane, dir)}
                   onNewTerminal={(pane) => openSurface("terminal", pane.local)}
-                  onClose={(pane) => closePane(t.id, pane)}
+                  onClose={(pane) => closePane(tab.id, pane)}
                   slot={(pane) =>
                     paneWhere(pane) === null ? (
-                      <Centered>The terminal opens when the sandbox is running.</Centered>
+                      <Centered>{t("panelTerminalWaits")}</Centered>
                     ) : (
                       <div ref={slotRef(pane.id)} className="h-full w-full" />
                     )
@@ -589,11 +609,11 @@ export function ProjectSandboxPanel({
             {current?.status === "running" && (
               <div className="flex shrink-0 gap-1 border-b border-border px-2 py-1.5">
                 {[
-                  { local: true, label: "This Mac" },
-                  { local: false, label: "Sandbox" },
+                  { local: true, label: t("previewThisMac") },
+                  { local: false, label: t("previewSandbox") },
                 ].map((o) => (
                   <button
-                    key={o.label}
+                    key={String(o.local)}
                     type="button"
                     onClick={() => setFilesLocal(o.local)}
                     className={cn(
@@ -628,20 +648,20 @@ export function ProjectSandboxPanel({
           </div>
         )}
         {tabs
-          .filter((t) => t.kind === "file" && t.file)
-          .map((t) => {
-            const f = t.file!;
+          .filter((tab) => tab.kind === "file" && tab.file)
+          .map((tab) => {
+            const f = tab.file!;
             const ok = f.source === "local" || (current?.status === "running" && current.id === f.sandboxId);
             return (
-              <div key={t.id} className={cn("absolute inset-0", t.id === active ? "block" : "hidden")}>
+              <div key={tab.id} className={cn("absolute inset-0", tab.id === active ? "block" : "hidden")}>
                 {ok ? (
                   <FileApart
                     source={f.source === "local" ? { kind: "local", projectId } : { kind: "sandbox", projectId, sandboxId: f.sandboxId! }}
                     file={{ root: f.root, path: f.path }}
-                    visible={t.id === active}
+                    visible={tab.id === active}
                   />
                 ) : (
-                  <Centered>This file is in a sandbox that is not running.</Centered>
+                  <Centered>{t("panelFileSandboxDown")}</Centered>
                 )}
               </div>
             );
@@ -665,7 +685,7 @@ export function ProjectSandboxPanel({
         <footer className="flex h-7 shrink-0 items-center gap-1.5 border-t border-border px-3 text-[11px] text-muted-foreground">
           <Laptop className="h-3 w-3 shrink-0" />
           <span className="truncate font-mono" title={here}>
-            This Mac · {here.replace(/^\/Users\/[^/]+/, "~")}
+            {t("panelFooterThisMac", { path: here.replace(/^\/Users\/[^/]+/, "~") })}
           </span>
         </footer>
       )}
@@ -678,11 +698,11 @@ export function ProjectSandboxPanel({
               className="w-auto max-w-full border-transparent bg-transparent font-mono text-xs dark:bg-transparent"
               value={current.id}
               onChange={(v) => setPicked({ id: v, newest })}
-              options={live.map((s) => ({ value: s.id, label: `${s.name} · ${s.status}` }))}
+              options={live.map((s) => ({ value: s.id, label: `${s.name} · ${sandboxStatusLabel(t, s.status)}` }))}
             />
           ) : (
             <span className="truncate font-mono">
-              {current.name} · {current.status}
+              {current.name} · {sandboxStatusLabel(t, current.status)}
             </span>
           )}
         </footer>
@@ -701,13 +721,14 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 /** Nexus's provisioning steps, then the bootstrap log from inside the machine; follows its end. */
 function SetupLogSurface({ projectId, sandbox }: { projectId: string; sandbox: SandboxSummary }) {
+  const t = useT("botPanel");
   const booting = sandbox.status === "provisioning" || sandbox.status === "pending";
   const provisioning = useQuery({
     queryKey: ["sandbox-row-log", sandbox.id],
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}/sandboxes/${sandbox.id}`);
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the sandbox");
+      if (!res.ok) throw new Error(body.error ?? t("sandboxReadFailed"));
       return (body.log as string) ?? "";
     },
     refetchInterval: booting ? 3000 : false,
@@ -717,7 +738,7 @@ function SetupLogSurface({ projectId, sandbox }: { projectId: string; sandbox: S
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}/sandboxes/${sandbox.id}/bootstrap-log`);
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the setup log");
+      if (!res.ok) throw new Error(body.error ?? t("setupLogReadFailed"));
       return body as { log: string; complete: boolean; failed: boolean };
     },
     // Only once the machine exists; before that there is nothing inside to read.
@@ -725,9 +746,9 @@ function SetupLogSurface({ projectId, sandbox }: { projectId: string; sandbox: S
     refetchInterval: (q) => (q.state.data?.complete || q.state.data?.failed ? false : 4000),
     retry: false,
   });
-  const failed = sandbox.status === "error" ? (sandbox.error ?? "Failed") : null;
+  const failed = sandbox.status === "error" ? (sandbox.error ?? t("logFailed")) : null;
   const text = [
-    failed ? `Failed: ${failed}` : "",
+    failed ? t("logFailedWith", { error: failed }) : "",
     (provisioning.data ?? "").trim(),
     (bootstrap.data?.log ?? (bootstrap.isError ? `(${(bootstrap.error as Error).message})` : "")).trim(),
   ]
@@ -741,7 +762,7 @@ function SetupLogSurface({ projectId, sandbox }: { projectId: string; sandbox: S
       }}
       className="h-full overflow-auto px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground"
     >
-      {text || (booting ? "Starting… the setup log appears here as the machine comes up." : "No setup log.")}
+      {text || (booting ? t("logStarting") : t("logNone"))}
       {booting && <span className="mt-1 block animate-pulse">▍</span>}
     </pre>
   );

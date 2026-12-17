@@ -5,6 +5,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useT } from "@/i18n/provider";
+
 /**
  * Connects once per session URL and tears the connection down on unmount — a
  * leaked RFB keeps a WebSocket open against a forward the server may already
@@ -29,9 +31,10 @@ export function VncScreen({
   /** Stretch to the parent's height instead of sizing to the canvas. */
   fill?: boolean;
 }) {
+  const t = useT("sandboxes");
   const containerRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<{ disconnect: () => void } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"disconnected" | "connect" | { message: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,13 +60,13 @@ export function VncScreen({
         // X server, not to this canvas.
         rfb.background = "transparent";
         rfb.addEventListener("disconnect", () => {
-          if (!cancelled) setError("The session disconnected.");
+          if (!cancelled) setError("disconnected");
         });
         rfbRef.current = rfb;
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not connect");
+          setError(err instanceof Error ? { message: err.message } : "connect");
         }
       });
 
@@ -91,7 +94,11 @@ export function VncScreen({
       <div ref={containerRef} className={className} />
       {error && (
         <p className="absolute inset-x-0 bottom-0 bg-destructive/90 p-1 text-center text-[10px] text-destructive-foreground">
-          {error}
+          {error === "disconnected"
+            ? t("vncDisconnected")
+            : error === "connect"
+              ? t("vncCouldNotConnect")
+              : error.message}
         </p>
       )}
     </div>

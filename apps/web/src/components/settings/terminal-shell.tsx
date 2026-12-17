@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { useT } from "@/i18n/provider";
 
 type ShellOption = {
   id: string;
@@ -35,6 +36,7 @@ type ShellsResponse = {
  */
 export function TerminalShellSection() {
   const queryClient = useQueryClient();
+  const t = useT("settings");
 
   const info = useQuery({
     queryKey: ["terminal-shells"],
@@ -54,7 +56,7 @@ export function TerminalShellSection() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? "Could not save the default shell");
+        throw new Error(body.error ?? t("terminalShellSaveFailed"));
       }
       return res.json();
     },
@@ -77,38 +79,41 @@ export function TerminalShellSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <TerminalIcon className="h-5 w-5" />
-          Terminal
+          {t("terminalShellTitle")}
         </CardTitle>
         <CardDescription>
-          Which shell new terminals open with. Any terminal can still be opened
-          in another one from the <span className="font-medium">New</span> menu.
+          {t.rich("terminalShellDescription", undefined, {
+            b: (c) => <span className="font-medium">{c}</span>,
+          })}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {info.isLoading && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Detecting shells…
+            {t("terminalShellDetecting")}
           </p>
         )}
 
         {info.isError && (
-          <p className="text-sm text-destructive">
-            Could not detect the shells on this machine.
-          </p>
+          <p className="text-sm text-destructive">{t("terminalShellDetectFailed")}</p>
         )}
 
         {storedMissing && (
           <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            The saved shell (<code>{info.data?.storedShellId}</code>) is not
-            available here — using {selected} instead.
+            {t.rich(
+              "terminalShellStoredMissing",
+              { stored: info.data?.storedShellId ?? "", selected: selected ?? "" },
+              { code: (c) => <code>{c}</code> },
+            )}
           </p>
         )}
 
         {shells.length === 1 && (
           <p className="text-sm text-muted-foreground">
-            This machine offers one shell:{" "}
-            <span className="font-medium">{shells[0].label}</span>.
+            {t.rich("terminalShellOnlyOne", { shell: shells[0].label }, {
+              b: (c) => <span className="font-medium">{c}</span>,
+            })}
           </p>
         )}
 
@@ -134,7 +139,7 @@ export function TerminalShellSection() {
                 <span>{shell.label}</span>
                 {shell.id === selected && (
                   <span className="ml-auto text-[10px] uppercase tracking-wide text-muted-foreground">
-                    default
+                    {t("terminalShellDefault")}
                   </span>
                 )}
               </button>
@@ -150,10 +155,7 @@ export function TerminalShellSection() {
 
         {info.data?.platform === "win32" && (
           <p className="text-xs text-muted-foreground">
-            A WSL terminal resolves its directory inside the distro: a Windows
-            path is translated (<code>E:\workspace\x</code> →{" "}
-            <code>/mnt/e/workspace/x</code>), and a path under{" "}
-            <code>\\wsl.localhost\…</code> becomes the Linux path it maps to.
+            {t.rich("terminalShellWslNote", undefined, { code: (c) => <code>{c}</code> })}
           </p>
         )}
       </CardContent>

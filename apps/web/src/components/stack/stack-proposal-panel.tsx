@@ -7,6 +7,7 @@ import { Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { SuggestionCard } from "@/components/stack/stack-assistant-panel";
 import type { StackSuggestion } from "@/lib/stack/types";
 
@@ -18,11 +19,7 @@ type Turn = {
 };
 
 /** Openers, because a blank box is the hardest part of a chat like this. */
-const EXAMPLES = [
-  "postgres and a queue worker",
-  "redis for caching",
-  "a second service for the admin panel",
-];
+const EXAMPLES = ["proposalExampleQueue", "proposalExampleRedis", "proposalExampleAdmin"] as const;
 
 /**
  * Tell it what the project needs; it proposes the nodes.
@@ -43,6 +40,8 @@ export function StackProposalPanel({
   projectId: string;
   onApplySuggestion: (s: StackSuggestion) => boolean;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const { toast } = useToast();
   const [input, setInput] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -57,15 +56,15 @@ export function StackProposalPanel({
         body: JSON.stringify({
           request,
           // Prior turns as context, so "and a cache too" refers to something.
-          history: turns.flatMap((t) => [
-            { role: "user" as const, content: t.request },
-            { role: "assistant" as const, content: t.message },
+          history: turns.flatMap((turn) => [
+            { role: "user" as const, content: turn.request },
+            { role: "assistant" as const, content: turn.message },
           ]),
         }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? "Could not propose a stack");
+        throw new Error(body.error ?? t("proposalFailedStack"));
       }
       return { request, ...(await res.json()) };
     },
@@ -78,7 +77,7 @@ export function StackProposalPanel({
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not propose",
+        title: t("proposalFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -97,12 +96,10 @@ export function StackProposalPanel({
         {turns.length === 0 && !propose.isPending ? (
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              Describe what this project needs to run. It reads your repos, then
-              proposes nodes you can apply — including things the repos do not
-              mention yet.
+              {t("proposalEmpty")}
             </p>
             <div className="space-y-1.5">
-              {EXAMPLES.map((example) => (
+              {EXAMPLES.map((key) => t(key)).map((example) => (
                 <button
                   key={example}
                   type="button"
@@ -127,7 +124,7 @@ export function StackProposalPanel({
             {/* What it actually read, so "it says it checked" is checkable. */}
             {turn.toolCalls.length ? (
               <p className="font-mono text-[10px] text-muted-foreground">
-                read: {turn.toolCalls.join(" · ")}
+                {t("proposalRead", { tools: turn.toolCalls.join(" · ") })}
               </p>
             ) : null}
 
@@ -141,7 +138,7 @@ export function StackProposalPanel({
                   onApply={(sug) => {
                     if (!onApplySuggestion(sug)) return;
                     setAppliedKeys((prev) => new Set(prev).add(key));
-                    toast({ title: "Applied — review and Save" });
+                    toast({ title: t("proposalApplied") });
                   }}
                 />
               );
@@ -152,7 +149,7 @@ export function StackProposalPanel({
         {propose.isPending ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Reading the repos…
+            {t("proposalReading")}
           </div>
         ) : null}
 
@@ -169,14 +166,14 @@ export function StackProposalPanel({
               submit();
             }
           }}
-          placeholder="postgres and a queue worker…"
+          placeholder={t("proposalPlaceholder")}
           disabled={propose.isPending}
         />
         <Button
           size="icon"
           onClick={submit}
           disabled={!input.trim() || propose.isPending}
-          aria-label="Send"
+          aria-label={tc("send")}
         >
           <Send className="h-4 w-4" />
         </Button>

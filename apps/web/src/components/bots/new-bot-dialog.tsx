@@ -13,6 +13,7 @@ import { BotAvatar } from "@/components/bots/bot-avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { BOT_COLORS, BOT_SHAPES, randomBotLook, type BotShape } from "@/lib/bot-shapes";
 import { cn } from "@/lib/utils";
 import { createBot } from "@/services/bots";
@@ -27,6 +28,8 @@ export function NewBotDialog({
   onOpenChange: (open: boolean) => void;
   onCreated: (id: string) => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const { toast } = useToast();
   const qc = useQueryClient();
   const [kind, setKind] = useState<"bot" | "nexus">("bot");
@@ -64,7 +67,7 @@ export function NewBotDialog({
     },
     onError: (err) =>
       toast({
-        title: "Could not create the bot",
+        title: t("newBotCreateFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -84,7 +87,7 @@ export function NewBotDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[440px]">
         <DialogHeader className="border-b border-border px-4 py-3.5">
-          <DialogTitle className="text-[14px] font-semibold">Create New Bot</DialogTitle>
+          <DialogTitle className="text-[14px] font-semibold">{t("newBotTitle")}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col items-center gap-5 px-4 pt-5 pb-6"
@@ -96,8 +99,8 @@ export function NewBotDialog({
           <div className="grid w-full grid-cols-2 gap-2">
             {(
               [
-                ["bot", "Assistant", "A teammate with its own computer and browser"],
-                ["nexus", "Project", "Creates a project with you and runs it in Nexus"],
+                ["bot", t("newBotAssistant"), t("newBotAssistantHint")],
+                ["nexus", t("newBotProject"), t("newBotProjectHint")],
               ] as const
             ).map(([id, label, hint]) => (
               <button
@@ -123,7 +126,7 @@ export function NewBotDialog({
             onClick={() => create.mutate("team")}
             className="-mt-2.5 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
           >
-            Several of them, working together? <span className="underline underline-offset-2">Build a team</span>
+            {t.rich("newBotTeam", undefined, { u: (c) => <span className="underline underline-offset-2">{c}</span> })}
           </button>
 
           <div className="relative">
@@ -134,8 +137,8 @@ export function NewBotDialog({
             <button
               type="button"
               onClick={roll}
-              aria-label="Random shape and color"
-              title="Surprise me — random shape and color"
+              aria-label={t("newBotRandomLabel")}
+              title={t("newBotRandomTitle")}
               className="absolute -right-3 -bottom-1 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-sm transition-all hover:rotate-12 hover:text-foreground active:scale-90"
             >
               <Dices className="h-4 w-4" />
@@ -144,7 +147,7 @@ export function NewBotDialog({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={kind === "nexus" ? "Project name (optional — Nexus asks)" : "Name your Bot"}
+            placeholder={kind === "nexus" ? t("newBotProjectNamePlaceholder") : t("newBotNamePlaceholder")}
             maxLength={60}
             autoFocus
             className="h-9 w-full rounded-lg border border-input bg-transparent px-3 text-center text-[13px] outline-none placeholder:text-muted-foreground focus:border-ring"
@@ -154,7 +157,7 @@ export function NewBotDialog({
               <button
                 key={s}
                 type="button"
-                aria-label={`Shape ${s}`}
+                aria-label={t("newBotShape", { shape: s })}
                 aria-pressed={shape === s}
                 onClick={() => setShape(s)}
                 className={cn(
@@ -171,7 +174,7 @@ export function NewBotDialog({
               <button
                 key={c}
                 type="button"
-                aria-label={`Color ${c}`}
+                aria-label={t("newBotColor", { color: c })}
                 aria-pressed={color === c}
                 onClick={() => setColor(c)}
                 className={cn(
@@ -187,7 +190,7 @@ export function NewBotDialog({
         </form>
         <DialogFooter className="m-0 rounded-none border-t border-border bg-transparent px-4 py-3">
           <Button variant="secondary" className="rounded-full px-4" onClick={() => onOpenChange(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             className="rounded-full px-4"
@@ -195,7 +198,7 @@ export function NewBotDialog({
             onClick={() => create.mutate(undefined)}
           >
             {create.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Create
+            {tc("create")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -217,26 +220,27 @@ function RunsOnSwitch({
   value: string | null;
   onChange: (id: string | null) => void;
 }) {
+  const t = useT("bots");
   const endpoints = useQuery({ queryKey: ["docker-endpoints"], queryFn: getDockerEndpoints });
   const list = endpoints.data ?? [];
   if (list.length === 0) return null;
 
   const options = [
-    { id: null as string | null, label: "This machine", hint: "Its files and sign-ins stay here." },
+    { id: null as string | null, label: t("newBotThisMachine"), hint: t("newBotThisMachineHint") },
     ...list.map((e) => ({
       id: e.id as string | null,
       label: e.name,
       hint:
         e.kind === "remote"
-          ? `On ${e.host.replace(/^ssh:\/\//i, "")} — its files and sign-ins live there.`
-          : "A daemon on this machine, behind its own socket.",
+          ? t("newBotRemoteHint", { host: e.host.replace(/^ssh:\/\//i, "") })
+          : t("newBotLocalDaemonHint"),
     })),
   ];
   const chosen = options.find((o) => o.id === value) ?? options[0];
 
   return (
     <div className="flex flex-col items-center gap-1.5 pt-1">
-      <span className="text-[11px] text-muted-foreground">Its computer runs on</span>
+      <span className="text-[11px] text-muted-foreground">{t("newBotRunsOn")}</span>
       <div className="flex flex-wrap justify-center gap-1">
         {options.map((o) => (
           <button

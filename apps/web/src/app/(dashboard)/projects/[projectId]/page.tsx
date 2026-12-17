@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   BookOpenText,
   ChevronDown,
@@ -62,6 +63,7 @@ import { ProjectDefinition } from "@/components/definition/project-definition";
 import { ProjectSandboxes } from "@/components/projects/project-sandboxes";
 import { TaskNotifier } from "@/components/projects/task-notifier";
 import { ExportProjectDialog } from "@/components/projects/export-project-dialog";
+import { useT } from "@/i18n/provider";
 
 function EditProjectDialog({
   project,
@@ -74,6 +76,8 @@ function EditProjectDialog({
 }) {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
+  const t = useT("layout");
+  const tc = useT("common");
 
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? "");
@@ -138,20 +142,20 @@ function EditProjectDialog({
         nativeButton={true}
         render={
           <Button variant="outline" size="sm" className="gap-1.5">
-            Edit
+            {tc("edit")}
           </Button>
         }
       />
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Edit Project</DialogTitle>
-            <DialogDescription>Update project details.</DialogDescription>
+            <DialogTitle>{t("projectEditTitle")}</DialogTitle>
+            <DialogDescription>{t("projectEditDescription")}</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="edit-name">Name</Label>
+              <Label htmlFor="edit-name">{tc("name")}</Label>
               <Input
                 id="edit-name"
                 value={name}
@@ -160,7 +164,7 @@ function EditProjectDialog({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="edit-description">Description</Label>
+              <Label htmlFor="edit-description">{t("formDescription")}</Label>
               <Textarea
                 id="edit-description"
                 value={description}
@@ -170,7 +174,7 @@ function EditProjectDialog({
             </div>
             {(workspaces.data?.workspaces.length ?? 0) > 1 && (
               <div className="grid gap-2">
-                <Label>Workspace</Label>
+                <Label>{t("sidebarWorkspace")}</Label>
                 <Select
                   value={workspaceId || (workspaces.data?.activeId ?? "")}
                   onValueChange={(v) => setWorkspaceId((v as string) ?? "")}
@@ -193,9 +197,7 @@ function EditProjectDialog({
                   </SelectContent>
                 </Select>
                 <p className="text-[10px] text-muted-foreground">
-                  Moving keeps the project intact (sandboxes, tasks, attached
-                  agents/skills); catalogs and credentials stay per-workspace,
-                  so pick replacements there if needed.
+                  {t("projectMoveHint")}
                 </p>
               </div>
             )}
@@ -213,7 +215,7 @@ function EditProjectDialog({
               disabled={mutation.isPending}
               className="gap-1.5"
             >
-              {mutation.isPending ? "Saving..." : "Save Changes"}
+              {mutation.isPending ? tc("saving") : t("projectSaveChanges")}
             </Button>
           </DialogFooter>
         </form>
@@ -232,6 +234,8 @@ function DeleteProjectDialog({
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
+  const t = useT("layout");
+  const tc = useT("common");
 
   const mutation = useMutation({
     mutationFn: () => deleteProject(projectId),
@@ -248,17 +252,15 @@ function DeleteProjectDialog({
         nativeButton={true}
         render={
           <Button variant="destructive" size="sm" className="gap-1.5">
-            Delete
+            {tc("delete")}
           </Button>
         }
       />
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Delete Project</DialogTitle>
+          <DialogTitle>{t("projectDeleteTitle")}</DialogTitle>
           <DialogDescription>
-            Are you sure you want to delete &quot;{projectName}&quot;? This will
-            permanently remove all features, conversations, and plans associated
-            with this project.
+            {t("projectDeleteBody", { name: projectName })}
           </DialogDescription>
         </DialogHeader>
         {mutation.isError && (
@@ -268,14 +270,14 @@ function DeleteProjectDialog({
         )}
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>
-            Cancel
+            {tc("cancel")}
           </DialogClose>
           <Button
             variant="destructive"
             disabled={mutation.isPending}
             onClick={() => mutation.mutate()}
           >
-            {mutation.isPending ? "Deleting..." : "Delete"}
+            {mutation.isPending ? t("projectDeleting") : tc("delete")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -285,6 +287,7 @@ function DeleteProjectDialog({
 
 /** "● N fuentes" right of the tab bar (prototype's indexStatus). */
 function ProjectIndexStatus({ projectId }: { projectId: string }) {
+  const t = useT("layout");
   const { data } = useQuery({
     queryKey: ["embedding-index-status", projectId],
     queryFn: () => getIndexStatus(projectId),
@@ -293,7 +296,7 @@ function ProjectIndexStatus({ projectId }: { projectId: string }) {
   if (!data || data.total === 0) return null;
   return (
     <span className="hidden sm:block whitespace-nowrap font-mono text-[11px] text-primary">
-      ● {data.total.toLocaleString()} fuentes
+      ● {t("projectSources", { count: data.total })}
     </span>
   );
 }
@@ -304,6 +307,7 @@ export default function ProjectDetailPage({
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = use(params);
+  const t = useT("layout");
 
   const searchParams = useSearchParams();
   // Setup areas (definition/stack/orchestration/search) live as expandable
@@ -447,7 +451,7 @@ export default function ProjectDetailPage({
   if (isLoading) {
     return (
       <>
-        <AppHeader title="Loading..." />
+        <AppHeader title={t("pageLoading")} />
         <div className="flex-1 overflow-auto">
           <div className="mx-auto w-full max-w-page px-4 py-6 space-y-4">
             <Skeleton className="h-8 w-48" />
@@ -461,19 +465,19 @@ export default function ProjectDetailPage({
   if (isError || !project) {
     return (
       <>
-        <AppHeader title="Project" />
+        <AppHeader title={t("projectsColProject")} />
         <div className="flex-1 overflow-auto">
           <div className="mx-auto w-full max-w-page px-4 py-6 space-y-4">
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <p className="text-sm text-destructive mb-4">
-                Failed to load project.
+                {t("projectLoadFailed")}
               </p>
               <Button
                 variant="outline"
                 size="sm"
                 render={<Link href="/projects" />}
               >
-                Back to Projects
+                {t("projectBack")}
               </Button>
             </div>
           </div>
@@ -505,14 +509,14 @@ export default function ProjectDetailPage({
                 and the overflow never becomes this element's to scroll. */}
             <div className="flex min-w-0 items-center gap-1 overflow-x-auto border-b border-border/60 bg-sidebar/60 px-5 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <TabsList variant="line" className="border-b-0">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
+                <TabsTrigger value="overview">{t("projectTabOverview")}</TabsTrigger>
                 <TabsTrigger value="features">
-                  Features ({project._count.features})
+                  {t("projectTabFeatures", { count: project._count.features })}
                 </TabsTrigger>
-                <TabsTrigger value="sandboxes">Sandboxes</TabsTrigger>
+                <TabsTrigger value="sandboxes">{t("systemSandboxes")}</TabsTrigger>
                 <TabsTrigger value="terminal">
                   <Terminal className="h-3.5 w-3.5 mr-1.5" />
-                  Terminal
+                  {t("pageTerminal")}
                 </TabsTrigger>
               </TabsList>
               <div className="ml-auto flex shrink-0 items-center gap-2 pb-1.5">
@@ -571,9 +575,9 @@ export default function ProjectDetailPage({
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       )}
                       <BookOpenText className="h-4 w-4 shrink-0 text-primary" />
-                      <span className="text-sm font-medium">Definition</span>
+                      <span className="text-sm font-medium">{t("newProjectStepDefinition")}</span>
                       <span className="hidden sm:block truncate font-mono text-[11px] text-muted-foreground">
-                        documento por fases · chat multi-agente en vivo
+                        {t("projectDefinitionTagline")}
                       </span>
                     </button>
                     {definitionOpen && (
@@ -616,11 +620,13 @@ export default function ProjectDetailPage({
                           {project.description}
                         </p>
                         <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-                          creado{" "}
-                          {formatDistanceToNow(new Date(project.createdAt), {
-                            addSuffix: true,
-                          })}{" "}
-                          · {project._count.features} features
+                          {t("projectCreated", {
+                            when: formatDistanceToNow(new Date(project.createdAt), {
+                              addSuffix: true,
+                              locale: t.locale === "es" ? es : undefined,
+                            }),
+                            count: project._count.features,
+                          })}
                         </p>
                       </CardContent>
                     </Card>
@@ -658,7 +664,7 @@ export default function ProjectDetailPage({
                 <CardHeader>
                   <CardTitle className="text-sm font-medium flex items-center gap-2">
                     <Terminal className="h-4 w-4" />
-                    Project Terminal
+                    {t("projectTerminal")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>

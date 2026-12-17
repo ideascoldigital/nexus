@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   generateComposeFile,
   stackDown,
@@ -63,6 +64,8 @@ export function StackToolbar({
   proposeOpen,
   onTogglePropose,
 }: Props) {
+  const t = useT("features");
+  const tc = useT("common");
   const { toast } = useToast();
   const [preview, setPreview] = useState<ComposeResult | null>(null);
   const [validation, setValidation] = useState<StackValidation | null>(null);
@@ -78,7 +81,7 @@ export function StackToolbar({
     onSuccess: setPreview,
     onError: (err: Error) =>
       toast({
-        title: "Compose generation failed",
+        title: t("toolbarComposeFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -95,7 +98,7 @@ export function StackToolbar({
     onSuccess: setValidation,
     onError: (err: Error) =>
       toast({
-        title: "Validation failed",
+        title: t("toolbarValidationFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -115,7 +118,7 @@ export function StackToolbar({
     },
     onError: (err: Error) =>
       toast({
-        title: "Repair failed",
+        title: t("toolbarRepairFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -128,14 +131,14 @@ export function StackToolbar({
     },
     onSuccess: (res) => {
       toast({
-        title: "Stack starting",
+        title: t("toolbarStackStarting"),
         description: res.warnings?.length ? res.warnings.join("\n") : undefined,
       });
       onStatusChanged();
     },
     onError: (err: Error) =>
       toast({
-        title: "Failed to start stack",
+        title: t("toolbarStartFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -150,12 +153,12 @@ export function StackToolbar({
     },
     onSuccess: () =>
       toast({
-        title: "Installing and building",
-        description: "Progress is in the logs panel.",
+        title: t("toolbarPreparing"),
+        description: t("toolbarPreparingDescription"),
       }),
     onError: (err: Error) =>
       toast({
-        title: "Failed to prepare stack",
+        title: t("toolbarPrepareFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -164,12 +167,12 @@ export function StackToolbar({
   const downMutation = useMutation({
     mutationFn: () => stackDown(projectId),
     onSuccess: () => {
-      toast({ title: "Stack stopped" });
+      toast({ title: t("toolbarStackStopped") });
       onStatusChanged();
     },
     onError: (err: Error) =>
       toast({
-        title: "Failed to stop stack",
+        title: t("toolbarStopFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -190,11 +193,11 @@ export function StackToolbar({
             doing on a phone — and at 375px it wrapped to one word per line and
             pushed the actions out of reach. */}
         <span className="hidden sm:inline">
-          Drag repos &amp; services onto the canvas. Connect app → dependency.
+          {t("toolbarDragHint")}
         </span>
         {running ? (
           <Badge className="text-xs bg-emerald-600 hover:bg-emerald-600">
-            Running {runningCount}/{totalCount}
+            {t("toolbarRunningCount", { running: runningCount, total: totalCount })}
           </Badge>
         ) : null}
       </div>
@@ -206,18 +209,18 @@ export function StackToolbar({
         <Button
           size="sm"
           variant={proposeOpen ? "default" : "outline"}
-          title="Describe what the project needs; get nodes you can apply"
+          title={t("toolbarProposeTitle")}
           onClick={onTogglePropose}
         >
           <Sparkles className="h-3.5 w-3.5 mr-1.5" />
-          Propose
+          {t("toolbarPropose")}
         </Button>
         <Button
           size="sm"
           variant={assistantOpen ? "default" : "outline"}
           onClick={onToggleAssistant}
         >
-          Assistant
+          {t("formAssistant")}
         </Button>
         <Button
           size="sm"
@@ -226,12 +229,12 @@ export function StackToolbar({
           disabled={previewMutation.isPending}
         >
           {previewMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-          Preview compose
+          {t("toolbarPreviewCompose")}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          title="Check the definition, and what the last sandbox recorded"
+          title={t("toolbarValidateTitle")}
           onClick={() => validateMutation.mutate()}
           disabled={validateMutation.isPending}
         >
@@ -240,12 +243,12 @@ export function StackToolbar({
           ) : (
             <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
           )}
-          Validate
+          {t("toolbarValidate")}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          title="Let an agent read the failures and patch the definition"
+          title={t("toolbarRepairTitle")}
           onClick={() => repairMutation.mutate()}
           disabled={repairMutation.isPending}
         >
@@ -254,19 +257,19 @@ export function StackToolbar({
           ) : (
             <Wrench className="h-3.5 w-3.5 mr-1.5" />
           )}
-          Repair
+          {t("toolbarRepair")}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          title="Run the install and build phases on the canvas"
+          title={t("toolbarPrepareTitle")}
           onClick={() => prepareMutation.mutate()}
           disabled={prepareMutation.isPending}
         >
           {prepareMutation.isPending && (
             <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
           )}
-          Prepare
+          {t("toolbarPrepare")}
         </Button>
         {running ? (
           <Button
@@ -276,7 +279,7 @@ export function StackToolbar({
             disabled={downMutation.isPending}
           >
             {downMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-            Down
+            {t("toolbarDown")}
           </Button>
         ) : (
           <Button
@@ -287,12 +290,12 @@ export function StackToolbar({
             disabled={upMutation.isPending}
           >
             {upMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-            Up
+            {t("toolbarUp")}
           </Button>
         )}
         <Button size="sm" onClick={() => onSave()} disabled={!dirty || saving}>
           {saving && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-          Save
+          {tc("save")}
         </Button>
       </div>
 
@@ -306,28 +309,28 @@ export function StackToolbar({
                 <AlertTriangle className="h-4 w-4 text-amber-500" />
               )}
               {repair?.ok
-                ? "Repaired — validation passes"
-                : "Could not finish the repair"}
+                ? t("repairOk")
+                : t("repairNotFinished")}
             </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-4 max-h-[60vh] overflow-auto">
             {repair?.stoppedBecause ? (
               <div className="text-xs text-muted-foreground">
-                Stopped: {repair.stoppedBecause}.
+                {t("repairStopped", { reason: repair.stoppedBecause })}
               </div>
             ) : null}
 
             {repair?.rounds.length === 0 ? (
               <div className="text-xs text-muted-foreground">
-                Nothing needed fixing.
+                {t("repairNothingToFix")}
               </div>
             ) : null}
 
             {repair?.rounds.map((round) => (
               <div key={round.round} className="rounded-md border p-3 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-medium">
-                  <span>Round {round.round}</span>
+                  <span>{t("repairRound", { round: round.round })}</span>
                   {round.ok ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                   ) : null}
@@ -337,10 +340,10 @@ export function StackToolbar({
                     decision out of nowhere. */}
                 <details className="text-xs">
                   <summary className="cursor-pointer text-muted-foreground">
-                    What validation reported
+                    {t("repairWhatValidationReported")}
                   </summary>
                   <pre className="mt-1 max-h-32 overflow-auto rounded border bg-black/40 p-2 text-[11px] font-mono whitespace-pre-wrap">
-                    {round.problem || "(nothing)"}
+                    {round.problem || t("repairNothing")}
                   </pre>
                 </details>
 
@@ -363,14 +366,14 @@ export function StackToolbar({
                   </div>
                 ) : (
                   <div className="text-xs text-muted-foreground">
-                    Nothing was applied.
+                    {t("repairNothingApplied")}
                   </div>
                 )}
 
                 {round.refused.length ? (
                   <div className="space-y-1.5 border-t pt-2">
                     <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                      Refused
+                      {t("repairRefused")}
                     </div>
                     {round.refused.map((r, i) => (
                       <div key={i} className="flex items-start gap-1.5 text-xs">
@@ -378,7 +381,7 @@ export function StackToolbar({
                         <div>
                           <div>{r.reason}</div>
                           <div className="text-muted-foreground">
-                            It proposed: {r.suggestion}
+                            {t("repairItProposed", { suggestion: r.suggestion })}
                           </div>
                         </div>
                       </div>
@@ -389,8 +392,7 @@ export function StackToolbar({
             ))}
 
             <p className="text-xs text-muted-foreground">
-              Changes are already on the canvas. Undo one by editing the node —
-              nothing here is staged.
+              {t("repairChangesApplied")}
             </p>
           </div>
         </DialogContent>
@@ -409,8 +411,8 @@ export function StackToolbar({
                 <XCircle className="h-4 w-4 text-red-500" />
               )}
               {validation?.ok
-                ? "The definition holds together"
-                : "The definition has problems"}
+                ? t("validationOk")
+                : t("validationProblems")}
             </DialogTitle>
           </DialogHeader>
 
@@ -437,7 +439,7 @@ export function StackToolbar({
               </div>
             ) : (
               <div className="text-xs text-muted-foreground">
-                No problems found in the definition.
+                {t("validationNoProblems")}
               </div>
             )}
 
@@ -447,11 +449,10 @@ export function StackToolbar({
               provision is, and it may be absent or stale.
             */}
             <div className="rounded-md border p-3 space-y-2">
-              <div className="text-xs font-medium">Last provisioned run</div>
+              <div className="text-xs font-medium">{t("validationLastRun")}</div>
               {!validation?.observed ? (
                 <div className="text-xs text-muted-foreground">
-                  This project has never been provisioned, so nothing has
-                  proven it boots.
+                  {t("validationNeverProvisioned")}
                 </div>
               ) : validation.observed.unavailable ? (
                 <div className="text-xs text-muted-foreground">
@@ -463,23 +464,23 @@ export function StackToolbar({
                     {validation.observed.sandboxName} ·{" "}
                     {new Date(
                       validation.observed.provisionedAt,
-                    ).toLocaleString()}
+                    ).toLocaleString(t.locale)}
                   </div>
                   <div className="flex items-center gap-1.5 text-xs">
                     {validation.observed.booted === true ? (
                       <>
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                        Every app answered on its port.
+                        {t("validationBooted")}
                       </>
                     ) : validation.observed.booted === false ? (
                       <>
                         <XCircle className="h-3.5 w-3.5 text-red-500" />
-                        An app did not answer on its port.
+                        {t("validationNotBooted")}
                       </>
                     ) : (
                       <>
                         <Info className="h-3.5 w-3.5 text-muted-foreground" />
-                        No app declared a port, so nothing was probed.
+                        {t("validationNoPorts")}
                       </>
                     )}
                   </div>
@@ -491,7 +492,7 @@ export function StackToolbar({
                             <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
                             <span className="font-mono">{step.step}</span>
                             <span className="text-muted-foreground">
-                              exit {step.exitCode}
+                              {t("validationExit", { code: step.exitCode })}
                             </span>
                           </div>
                           {step.tail ? (
@@ -504,7 +505,7 @@ export function StackToolbar({
                     </div>
                   ) : (
                     <div className="text-xs text-muted-foreground">
-                      Every recorded step succeeded.
+                      {t("validationAllStepsOk")}
                     </div>
                   )}
                 </div>
@@ -522,7 +523,7 @@ export function StackToolbar({
               <div className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium">
                   <Lock className="h-3.5 w-3.5 text-emerald-500" />
-                  Locked
+                  {t("validationLocked")}
                 </div>
                 <div className="text-xs text-muted-foreground">
                   {validation.lock.summary}
@@ -530,7 +531,7 @@ export function StackToolbar({
                 {validation.lock.changes.length ? (
                   <div className="space-y-1 border-t border-border/40 pt-2">
                     {/* The answer to "it worked on Tuesday". */}
-                    <div className="text-xs">Changed since the last green run:</div>
+                    <div className="text-xs">{t("validationChangedSince")}</div>
                     {validation.lock.changes.map((c, i) => (
                       <div
                         key={i}
@@ -557,7 +558,7 @@ export function StackToolbar({
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-sm">
-              Generated docker-compose.yml
+              {t("previewTitle")}
             </DialogTitle>
           </DialogHeader>
           {preview?.warnings.length ? (
@@ -574,7 +575,7 @@ export function StackToolbar({
             </div>
           ) : null}
           <pre className="max-h-[50vh] overflow-auto rounded-md border bg-black/40 p-3 text-[13px] font-mono whitespace-pre">
-            {preview?.yaml || "# (empty — no docker-mode nodes)"}
+            {preview?.yaml || t("previewEmpty")}
           </pre>
         </DialogContent>
       </Dialog>

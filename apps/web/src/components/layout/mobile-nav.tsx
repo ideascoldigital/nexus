@@ -13,6 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { useT } from "@/i18n/provider";
 
 /**
  * The workspace's destinations, on a phone.
@@ -28,6 +29,7 @@ import {
 export function MobileNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const t = useT("layout");
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -37,7 +39,7 @@ export function MobileNav() {
       {/* The trigger renders its own button (Base UI), so the classes go
           straight on it rather than through asChild. */}
       <SheetTrigger
-        aria-label="Open navigation"
+        aria-label={t("mobileNavOpen")}
         className="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:hidden"
       >
         <Menu className="h-[18px] w-[18px]" />
@@ -45,7 +47,7 @@ export function MobileNav() {
 
       <SheetContent side="left" className="w-[260px] p-0">
         <SheetHeader className="border-b border-border/60 px-4 py-3">
-          <SheetTitle className="text-sm">Navigate</SheetTitle>
+          <SheetTitle className="text-sm">{t("mobileNavTitle")}</SheetTitle>
         </SheetHeader>
 
         <nav className="flex flex-col gap-0.5 p-2">
@@ -66,7 +68,7 @@ export function MobileNav() {
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
+                {t(item.labelKey)}
               </Link>
             );
           })}

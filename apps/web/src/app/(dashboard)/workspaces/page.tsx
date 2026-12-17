@@ -10,6 +10,7 @@ import { Boxes, Check, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/app-header";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import {
   AlertDialog,
@@ -48,6 +49,8 @@ async function activate(id: string) {
 
 export default function WorkspacesPage() {
   const qc = useQueryClient();
+  const t = useT("layout");
+  const tc = useT("common");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<WorkspaceInfo | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceInfo | null>(null);
@@ -76,7 +79,7 @@ export default function WorkspacesPage() {
 
   return (
     <>
-      <AppHeader title="Workspaces" />
+      <AppHeader title={t("paletteWorkspaces")} />
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-page space-y-5 px-4 py-6">
           {/* ---- Hero ---------------------------------------------------- */}
@@ -87,18 +90,16 @@ export default function WorkspacesPage() {
               </div>
               <div>
                 <h1 className="text-base leading-tight font-semibold">
-                  Workspaces
+                  {t("paletteWorkspaces")}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  Isolated spaces — each with its own projects, agents, skills,
-                  credentials and settings. Non-default ones inherit
-                  Personal&apos;s tokens until they define their own.
+                  {t("workspacesIntro")}
                 </p>
               </div>
             </div>
             <Button size="sm" className="gap-1.5" onClick={openCreate}>
               <Plus className="h-3.5 w-3.5" />
-              New workspace
+              {t("switcherNew")}
             </Button>
           </header>
 
@@ -132,18 +133,17 @@ export default function WorkspacesPage() {
                         {isActive && (
                           <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
                             <Check className="h-3 w-3" />
-                            active
+                            {t("workspacesActive")}
                           </span>
                         )}
                         {w.id === "ws-default" && (
                           <span className="shrink-0 rounded-full border border-border/60 px-2 py-0.5 text-[10px] text-muted-foreground">
-                            default
+                            {t("workspacesDefault")}
                           </span>
                         )}
                       </div>
                       <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                        {w.projectCount} project
-                        {w.projectCount !== 1 ? "s" : ""}
+                        {t("paletteProjectCount", { count: w.projectCount })}
                       </p>
                     </div>
                   </div>
@@ -156,7 +156,7 @@ export default function WorkspacesPage() {
                         className="h-7 text-xs"
                         onClick={() => void activate(w.id)}
                       >
-                        Switch to
+                        {t("workspacesSwitchTo")}
                       </Button>
                     )}
                     <Button
@@ -166,7 +166,7 @@ export default function WorkspacesPage() {
                       onClick={() => openEdit(w)}
                     >
                       <Pencil className="h-3 w-3" />
-                      Edit
+                      {tc("edit")}
                     </Button>
                     {deletable && (
                       <Button
@@ -176,7 +176,7 @@ export default function WorkspacesPage() {
                         onClick={() => setDeleteTarget(w)}
                       >
                         <Trash2 className="h-3 w-3" />
-                        Delete
+                        {tc("delete")}
                       </Button>
                     )}
                   </div>
@@ -207,22 +207,20 @@ export default function WorkspacesPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{deleteTarget?.name}”?</AlertDialogTitle>
+            <AlertDialogTitle>{t("workspacesDeleteTitle", { name: deleteTarget?.name ?? "" })}</AlertDialogTitle>
             <AlertDialogDescription>
-              The workspace and its settings are removed permanently. It has no
-              projects, so nothing else is affected — but this cannot be
-              undone.
+              {t("workspacesDeleteBody")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 if (deleteTarget) void remove(deleteTarget.id);
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete workspace
+              {t("workspacesDeleteConfirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

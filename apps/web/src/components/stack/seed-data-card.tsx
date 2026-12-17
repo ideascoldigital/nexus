@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/i18n/provider";
 import { engineOfImage } from "@/lib/seed/format";
 import {
   deleteSeed,
@@ -22,7 +23,7 @@ import {
   type SeedSummary,
 } from "@/services/seeds";
 
-function formatBytes(n: number): string {
+function formatBytes(n: number, locale: string): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   let v = n;
@@ -30,7 +31,8 @@ function formatBytes(n: number): string {
     v /= 1024;
     i++;
   }
-  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  const value = v >= 10 || i === 0 ? Math.round(v) : v.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${value} ${units[i]}`;
 }
 
 const ENGINE_LABEL = { postgres: "PostgreSQL", mysql: "MySQL/MariaDB", mongo: "MongoDB" } as const;
@@ -44,6 +46,7 @@ export function SeedDataCard({
   nodeId: string;
   image: string | null;
 }) {
+  const t = useT("features");
   const engine = engineOfImage(image);
   const saved = !nodeId.startsWith("tmp-");
   const qc = useQueryClient();
@@ -118,15 +121,15 @@ export function SeedDataCard({
       >
         {progress !== null ? (
           <>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Uploading {Math.round(progress * 100)}%
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("seedUploading", { percent: Math.round(progress * 100) })}
           </>
         ) : busy ? (
           <>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking the file…
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("seedChecking")}
           </>
         ) : (
           <>
-            <Upload className="h-3.5 w-3.5" /> {seed ? "Replace with a file…" : "Upload a dump…"}
+            <Upload className="h-3.5 w-3.5" /> {seed ? t("seedReplace") : t("seedUpload")}
           </>
         )}
       </Button>
@@ -134,7 +137,7 @@ export function SeedDataCard({
         <div className="flex gap-1.5">
           <Input
             className="h-8 font-mono text-xs"
-            placeholder="/path/on/this/machine/dump.sql.gz"
+            placeholder={t("seedPathPlaceholder")}
             value={localPath}
             onChange={(e) => setLocalPath(e.target.value)}
             disabled={busy}
@@ -145,23 +148,26 @@ export function SeedDataCard({
             className="h-8 shrink-0 gap-1 px-2 text-xs"
             disabled={busy || !localPath.trim()}
             onClick={() => attach.mutate({ path: localPath.trim() })}
-            title="Read the file where it is — no upload, no size limit"
+            title={t("seedUseTitle")}
           >
-            <FolderOpen className="h-3.5 w-3.5" /> Use
+            <FolderOpen className="h-3.5 w-3.5" /> {t("seedUse")}
           </Button>
         </div>
       )}
       {!seed && (
         <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>Contains real people&apos;s data</span>
+          <span>{t("seedSensitive")}</span>
           <Switch checked={sensitive} onCheckedChange={setSensitive} disabled={busy} />
         </label>
       )}
       <p className="text-[11px] text-muted-foreground">
-        {ENGINE_LABEL[engine]} dump: plain SQL
-        {engine === "postgres" ? " or pg_dump -Fc" : engine === "mongo" ? " — mongodump --archive" : ""}, optionally
-        gzipped. Upload limit {seeds.data ? formatBytes(seeds.data.maxUploadBytes) : "…"}
-        {seeds.data?.canPickLocalFile ? "; a path on this machine has none." : "."}
+        {t(
+          engine === "postgres" ? "seedFormatPostgres" : engine === "mongo" ? "seedFormatMongo" : "seedFormatPlain",
+          { engine: ENGINE_LABEL[engine] },
+        )}{" "}
+        {t(seeds.data?.canPickLocalFile ? "seedUploadLimitLocal" : "seedUploadLimit", {
+          limit: seeds.data ? formatBytes(seeds.data.maxUploadBytes, t.locale) : "…",
+        })}
       </p>
     </div>
   );
@@ -169,10 +175,10 @@ export function SeedDataCard({
   return (
     <div className="space-y-2">
       <Label className="flex items-center gap-1.5 text-sm">
-        <Database className="h-3.5 w-3.5" /> Seed data
+        <Database className="h-3.5 w-3.5" /> {t("seedTitle")}
       </Label>
       {!saved ? (
-        <p className="text-xs text-muted-foreground">Save the canvas to attach a database backup to this service.</p>
+        <p className="text-xs text-muted-foreground">{t("seedSaveFirst")}</p>
       ) : seeds.isLoading ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
       ) : seed ? (
@@ -190,7 +196,7 @@ export function SeedDataCard({
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            A backup every new sandbox restores into this service, before the repos run their migrations.
+            {t("seedDescription")}
           </p>
           {picker}
         </>
@@ -219,6 +225,8 @@ function SeedRow({
   removing: boolean;
   children: React.ReactNode;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   return (
     <div className="space-y-2 rounded-md border bg-muted/20 p-2.5">
       <div className="min-w-0">
@@ -227,16 +235,16 @@ function SeedRow({
         </p>
         <p className="text-[11px] text-muted-foreground">
           {seed.formatLabel}
-          {seed.gzipped ? " (gzip)" : ""} · {formatBytes(seed.sizeBytes)} ·{" "}
-          {new Date(seed.createdAt).toLocaleDateString()}
+          {seed.gzipped ? " (gzip)" : ""} · {formatBytes(seed.sizeBytes, t.locale)} ·{" "}
+          {new Date(seed.createdAt).toLocaleDateString(t.locale)}
         </p>
       </div>
       <label className="flex items-center justify-between gap-2 text-xs">
-        <span>Restore into new sandboxes</span>
+        <span>{t("seedRestore")}</span>
         <Switch checked={seed.enabled} disabled={pending} onCheckedChange={(enabled) => onToggle({ enabled })} />
       </label>
       <label className="flex items-center justify-between gap-2 text-xs">
-        <span>Contains real people&apos;s data</span>
+        <span>{t("seedSensitive")}</span>
         <Switch checked={seed.sensitive} disabled={pending} onCheckedChange={(sensitive) => onToggle({ sensitive })} />
       </label>
       {children}
@@ -249,11 +257,11 @@ function SeedRow({
           onClick={onRemove}
         >
           {removing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-          {confirmRemove ? "Delete the file" : "Remove"}
+          {confirmRemove ? t("seedDeleteFile") : tc("remove")}
         </Button>
         {confirmRemove && (
           <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onCancelRemove}>
-            Cancel
+            {tc("cancel")}
           </Button>
         )}
       </div>

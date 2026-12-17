@@ -69,6 +69,7 @@ import { Input } from "@/components/ui/input";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   BOTS_KEYS,
   DOCK_DEFAULT_WIDTH,
@@ -161,6 +162,8 @@ function isUnread(bot: BotListItem, seenAt: string | undefined): boolean {
 // ---- Page ---------------------------------------------------------------------
 
 export function BotsView() {
+  const t = useT("bots");
+  const tc = useT("common");
   // ⌘K from the dashboard links here with ?bot=<id>.
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -223,8 +226,8 @@ export function BotsView() {
   };
   // Written back once the drag settles, not on every pointer move.
   useEffect(() => {
-    const t = setTimeout(() => writeJson(BOTS_KEYS.inboxWidth, inboxWidth), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeJson(BOTS_KEYS.inboxWidth, inboxWidth), 300);
+    return () => clearTimeout(timer);
   }, [inboxWidth]);
   // Right-click targets: the dialogs live here, one of each, rather than one per row.
   const [renaming, setRenaming] = useState<BotListItem | null>(null);
@@ -255,7 +258,7 @@ export function BotsView() {
     },
     onError: (err) =>
       toast({
-        title: "Could not delete the bot",
+        title: t("panelDeleteFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -280,7 +283,7 @@ export function BotsView() {
         {inboxOpen && (
           <ResizeHandle
             side="right"
-            label="Resize the inbox"
+            label={t("inboxResize")}
             onResize={(x) => setInboxWidth(clampInboxWidth(x))}
             onReset={() => setInboxWidth(INBOX_DEFAULT_WIDTH)}
           />
@@ -306,8 +309,8 @@ export function BotsView() {
               variant="secondary"
               className="rounded-full"
               onClick={() => showInbox(true)}
-              aria-label="Expand the inbox"
-              title="Expand the inbox"
+              aria-label={t("inboxExpand")}
+              title={t("inboxExpand")}
             >
               <PanelLeftOpen className="h-3.5 w-3.5" />
             </Button>
@@ -318,8 +321,8 @@ export function BotsView() {
               variant="ghost"
               className="rounded-full"
               onClick={() => setPaletteOpen(true)}
-              aria-label="Search anything"
-              title="Search anything (⌘K)"
+              aria-label={t("inboxSearch")}
+              title={t("inboxSearchShortcut")}
             >
               <Search className="h-3.5 w-3.5" />
             </Button>
@@ -327,7 +330,7 @@ export function BotsView() {
           {!inboxOpen ? <BotNotificationBell onOpenBot={setSelectedId} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
-                <span className="titlebar-hide">Bots</span>
+                <span className="titlebar-hide">{t("inboxTitle")}</span>
               </span>
               {/* The inbox below is this workspace's team (D-87). Switching
                   reloads /bots rather than the dashboard, so the simple view
@@ -341,8 +344,8 @@ export function BotsView() {
               <BotNotificationBell onOpenBot={setSelectedId} />
               <button
                 type="button"
-                aria-label="New"
-                title="New"
+                aria-label={t("inboxNew")}
+                title={t("inboxNew")}
                 onClick={() => setCreating(true)}
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground transition-colors hover:bg-secondary/80"
               >
@@ -360,10 +363,10 @@ export function BotsView() {
               type="button"
               onClick={() => setPaletteOpen(true)}
               className="flex h-8 w-full items-center gap-2 rounded-full bg-card px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-              title="Search anything (⌘K)"
+              title={t("inboxSearchShortcut")}
             >
               <Search className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-left">Search anything</span>
+              <span className="min-w-0 flex-1 truncate text-left">{t("inboxSearch")}</span>
               <kbd className="rounded bg-muted px-1.5 font-mono text-[10px]">⌘K</kbd>
             </button>
           </div>
@@ -421,7 +424,7 @@ export function BotsView() {
                         <button
                           type="button"
                           onClick={() => toggleTeam(id)}
-                          title={closed ? "Show its bots" : "Fold it shut"}
+                          title={closed ? t("inboxTeamShow") : t("inboxTeamFold")}
                           className="flex min-w-0 flex-1 items-center gap-1 text-left"
                         >
                           <ChevronRight
@@ -434,7 +437,7 @@ export function BotsView() {
                             {section.label}
                           </span>
                           <span className="shrink-0 rounded border border-border px-1 text-[9px] tracking-wide text-muted-foreground">
-                            TEAM
+                            {t("inboxTeamBadge")}
                           </span>
                           {/* Folded, the count is the only thing left saying how big it is. */}
                           {closed && (
@@ -446,8 +449,8 @@ export function BotsView() {
                         <button
                           type="button"
                           onClick={() => setSheetTeam(id)}
-                          aria-label={`What ${section.label} shares`}
-                          title="What they share"
+                          aria-label={t("inboxTeamSharesLabel", { team: section.label })}
+                          title={t("inboxTeamShares")}
                           className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/team:opacity-100"
                         >
                           <SlidersHorizontal className="h-3 w-3" />
@@ -481,11 +484,11 @@ export function BotsView() {
               "flex items-center gap-2 rounded-full py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
               inboxOpen ? "px-2" : "px-2.5",
             )}
-            title="Nexus settings"
-            aria-label="Nexus settings"
+            title={t("inboxNexusSettings")}
+            aria-label={t("inboxNexusSettings")}
           >
             <Settings className="h-3.5 w-3.5" />
-            {inboxOpen && "Settings"}
+            {inboxOpen && tc("settings")}
           </button>
           {inboxOpen && (
             <Button
@@ -493,8 +496,8 @@ export function BotsView() {
               variant="ghost"
               className="ml-auto rounded-full"
               onClick={() => showInbox(false)}
-              aria-label="Collapse the inbox"
-              title="Collapse the inbox"
+              aria-label={t("inboxCollapse")}
+              title={t("inboxCollapse")}
             >
               <PanelLeftClose className="h-3.5 w-3.5" />
             </Button>
@@ -532,7 +535,7 @@ export function BotsView() {
       <Dialog open={panel !== null} onOpenChange={closePanel}>
         <DialogContent className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-5 sm:max-w-[min(1120px,94vw)]">
           <DialogTitle className="sr-only">
-            {panel?.kind === "vault" ? "Vault" : panel?.kind === "apps" ? "Connect apps" : "Settings"}
+            {panel?.kind === "vault" ? "Vault" : panel?.kind === "apps" ? t("inboxConnectApps") : tc("settings")}
           </DialogTitle>
           {/* Keyed so switching from one panel to another starts on its own section. */}
           {panel && <SettingsPanel key={`${panel.kind}:${panel.intent ?? ""}`} panel={panel.kind} initialTab={panel.tab} intent={panel.intent} />}
@@ -544,13 +547,13 @@ export function BotsView() {
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title={`Delete ${deleting?.name ?? "this bot"}?`}
+        title={deleting ? t("panelDeleteConfirm", { name: deleting.name }) : t("inboxDeleteThisBot")}
         description={
           deleting?.kind === "nexus" && deleting.projectId
-            ? "Its project goes with it: the chat, the project and its sandboxes (destroyed). Your folders and repositories on disk stay."
-            : "Its computer and chat history go with it."
+            ? t("inboxDeleteProjectHint")
+            : t("panelDeleteHint")
         }
-        confirmLabel="Delete bot"
+        confirmLabel={t("panelDeleteBot")}
         onConfirm={() => deleting && remove.mutate(deleting.id)}
       />
     </div>
@@ -559,6 +562,8 @@ export function BotsView() {
 
 /** Rename from the inbox, without opening the bot's settings. */
 function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: () => void }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const [name, teamName] = useState(bot?.name ?? "");
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -570,7 +575,7 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
     },
     onError: (err) =>
       toast({
-        title: "Could not rename the bot",
+        title: t("renameFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -580,7 +585,7 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
     <Dialog open={bot !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[420px]">
         <DialogHeader>
-          <DialogTitle>Rename bot</DialogTitle>
+          <DialogTitle>{t("renameTitle")}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -593,16 +598,16 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
             autoFocus
             value={name}
             onChange={(e) => teamName(e.target.value)}
-            placeholder="Name"
+            placeholder={tc("name")}
             maxLength={60}
           />
           <DialogFooter className="mt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+              {tc("cancel")}
             </Button>
             <Button type="submit" disabled={!trimmed || save.isPending}>
               {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Save
+              {tc("save")}
             </Button>
           </DialogFooter>
         </form>
@@ -629,6 +634,7 @@ function InboxRow({
   onRename: () => void;
   onDelete: () => void;
 }) {
+  const t = useT("bots");
   const working = bot.activity === "working" || bot.activity === "starting";
   const asleep = bot.activity === "off";
   const qc = useQueryClient();
@@ -639,12 +645,12 @@ function InboxRow({
   const wake = useMutation({
     mutationFn: () => startBotComputer(bot.id),
     onSuccess: refresh,
-    onError: failed("Could not wake the computer"),
+    onError: failed(t("computerWakeFailed")),
   });
   const sleep = useMutation({
     mutationFn: () => stopBotComputer(bot.id),
     onSuccess: refresh,
-    onError: failed("Could not put the computer to sleep"),
+    onError: failed(t("computerSleepFailed")),
   });
   return (
     <ContextMenu>
@@ -673,7 +679,7 @@ function InboxRow({
           {collapsed && unread && (
             <span
               className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-sidebar"
-              aria-label="Unread"
+              aria-label={t("inboxUnread")}
             />
           )}
         </span>
@@ -682,38 +688,38 @@ function InboxRow({
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13.5px]">{bot.name}</span>
               <span className={cn("block truncate text-[12px]", working ? "text-sky-400" : "text-muted-foreground")}>
-                {working ? (bot.activity === "starting" ? "Waking up…" : "Working…") : (bot.preview ?? bot.role ?? "No messages yet")}
+                {working ? (bot.activity === "starting" ? t("inboxWakingUp") : t("panelWorking")) : (bot.preview ?? bot.role ?? t("inboxNoMessages"))}
               </span>
             </span>
-            {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label="Unread" />}
+            {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label={t("inboxUnread")} />}
           </>
         )}
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={onSelect}>
           <MessageSquare />
-          Open chat
+          {t("inboxOpenChat")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         {asleep ? (
           <ContextMenuItem disabled={wake.isPending} onClick={() => wake.mutate()}>
             <Play />
-            Wake the computer
+            {t("computerWake")}
           </ContextMenuItem>
         ) : (
           <ContextMenuItem disabled={sleep.isPending} onClick={() => sleep.mutate()}>
             <PowerOff />
-            Put the computer to sleep
+            {t("computerSleep")}
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={onRename}>
           <Pencil />
-          Rename…
+          {t("inboxRename")}
         </ContextMenuItem>
         <ContextMenuItem variant="destructive" onClick={onDelete}>
           <Trash2 />
-          Delete bot
+          {t("panelDeleteBot")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -721,19 +727,19 @@ function InboxRow({
 }
 
 function EmptyTeam({ onCreate }: { onCreate: () => void }) {
+  const t = useT("bots");
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-5 p-10 text-center">
       <BotAvatar shape="blob" color="#ec4899" size={84} />
       <div className="max-w-md space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Meet your first bot</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("emptyTitle")}</h1>
         <p className="text-sm text-muted-foreground">
-          An AI teammate with its own computer. Ask it for something, watch it work in its browser,
-          and take control whenever you need to.
+          {t("emptyBody")}
         </p>
       </div>
       <Button onClick={onCreate} className="rounded-full px-4">
         <Plus className="h-4 w-4" />
-        Create a bot
+        {t("emptyCreate")}
       </Button>
     </div>
   );
@@ -760,6 +766,7 @@ function BotWorkspace({
   /** Settings over the bots view, on a section (a chat card's "Open in Vault"). */
   onOpenSettings: (tab: string) => void;
 }) {
+  const t = useT("bots");
   const { toast } = useToast();
   const qc = useQueryClient();
   const feedKey = ["bot-feed", bot.id];
@@ -817,7 +824,7 @@ function BotWorkspace({
         qc.invalidateQueries({ queryKey: ["local-processes", bot.projectId] });
         openProcesses(started);
       })
-      .catch((err) => toast({ title: "Could not start it", description: (err as Error).message, variant: "destructive" }));
+      .catch((err) => toast({ title: t("workspaceStartFailed"), description: (err as Error).message, variant: "destructive" }));
   };
   const [cardOpen, setCardOpen] = useState(false);
   // A wide chat keeps the project card pinned at its top right (and leaves it
@@ -893,12 +900,12 @@ function BotWorkspace({
 
   // A dragged width is written back once the drag settles, not 60 times a second.
   useEffect(() => {
-    const t = setTimeout(() => writeJson(BOTS_KEYS.dockWidth, dockWidth), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeJson(BOTS_KEYS.dockWidth, dockWidth), 300);
+    return () => clearTimeout(timer);
   }, [dockWidth]);
   useEffect(() => {
-    const t = setTimeout(() => writeJson(BOTS_KEYS.panelWidth, panelWidth), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeJson(BOTS_KEYS.panelWidth, panelWidth), 300);
+    return () => clearTimeout(timer);
   }, [panelWidth]);
 
   const refresh = () => {
@@ -907,17 +914,17 @@ function BotWorkspace({
   };
   const onError = (title: string) => (err: unknown) =>
     toast({ title, description: err instanceof Error ? err.message : undefined, variant: "destructive" });
-  const start = useMutation({ mutationFn: () => startBotComputer(bot.id), onSuccess: refresh, onError: onError("Could not wake the computer") });
-  const stop = useMutation({ mutationFn: () => stopBotComputer(bot.id), onSuccess: refresh, onError: onError("Could not stop the computer") });
+  const start = useMutation({ mutationFn: () => startBotComputer(bot.id), onSuccess: refresh, onError: onError(t("computerWakeFailed")) });
+  const stop = useMutation({ mutationFn: () => stopBotComputer(bot.id), onSuccess: refresh, onError: onError(t("computerStopFailed")) });
   // A fresh computer without losing the chat (spec 37) — the usual fix for a
   // wedged desktop, and what the bot asks for itself with a restart block.
-  const restart = useMutation({ mutationFn: () => restartBotComputer(bot.id), onSuccess: refresh, onError: onError("Could not restart the computer") });
+  const restart = useMutation({ mutationFn: () => restartBotComputer(bot.id), onSuccess: refresh, onError: onError(t("computerRestartFailed")) });
   // Back from driving: the bot looks at what you did and carries on. If it is
   // already working (you took over mid-task), it sees the screen on its own.
   const handBack = useMutation({
     mutationFn: () => sendBotPrompt(bot.id, HANDBACK_PROMPT),
     onSuccess: refresh,
-    onError: onError("Could not hand the computer back"),
+    onError: onError(t("computerHandBackFailed")),
   });
   const onHandBack = () => {
     const busy = feed?.runs.some((r) => r.status === "queued" || r.status === "running");

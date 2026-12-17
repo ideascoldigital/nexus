@@ -8,6 +8,7 @@
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { Columns2, Plus, Rows2, Trash2 } from "lucide-react";
 
+import { useT } from "@/i18n/provider";
 import type { PaneLeaf, PaneNode } from "@/lib/panel-panes";
 import { cn } from "@/lib/utils";
 
@@ -57,13 +58,14 @@ function PaneSlot({ first, dir, children }: { first: boolean; dir: "horizontal" 
 }
 
 const ACTIONS = [
-  { key: "right", label: "Split right", icon: Columns2 },
-  { key: "down", label: "Split down", icon: Rows2 },
-  { key: "new", label: "New terminal", icon: Plus },
-  { key: "close", label: "Close this terminal", icon: Trash2 },
+  { key: "right", label: "paneSplitRight", icon: Columns2 },
+  { key: "down", label: "paneSplitDown", icon: Rows2 },
+  { key: "new", label: "paneNewTerminal", icon: Plus },
+  { key: "close", label: "paneCloseTerminal", icon: Trash2 },
 ] as const;
 
 function Pane({ pane, activePane, split, onActivate, onSplit, onNewTerminal, onClose, slot }: Props & { pane: PaneLeaf }) {
+  const t = useT("botPanel");
   const act = (key: (typeof ACTIONS)[number]["key"]) => {
     if (key === "right") onSplit(pane, "horizontal");
     else if (key === "down") onSplit(pane, "vertical");
@@ -88,8 +90,8 @@ function Pane({ pane, activePane, split, onActivate, onSplit, onNewTerminal, onC
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => act(a.key)}
-              title={a.label}
-              aria-label={a.label}
+              title={t(a.label)}
+              aria-label={t(a.label)}
               className={cn(
                 "flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
                 a.key === "close" && "hover:bg-destructive/15 hover:text-destructive",

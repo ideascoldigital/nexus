@@ -6,7 +6,7 @@
 // apps; adding one later is an incremental consent that keeps the others. Bots use them through
 // Nexus — the tokens stay sealed here.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, ChevronRight, ExternalLink, HardDrive, Loader2, Mail, Plus, Sheet, Trash2 } from "lucide-react";
 
@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 import {
   disconnectGoogleAccount,
@@ -33,34 +35,37 @@ const field =
 /** How long the list keeps checking for the account after "Connect". */
 const WAIT_MS = 3 * 60_000;
 
-const APPS: Record<GoogleAppName, { name: string; short: string; tagline: string; icon: typeof Mail; empty: string }> = {
+const APPS: Record<
+  GoogleAppName,
+  { name: string; short: string; tagline: Key<"settings">; icon: typeof Mail; empty: Key<"settings"> }
+> = {
   gmail: {
     name: "Gmail",
     short: "Gmail",
-    tagline: "bots read, draft and send without signing in",
+    tagline: "googleAccountsGmailTagline",
     icon: Mail,
-    empty: "No account yet. Connect one and your bots use Gmail through Nexus instead of their browser.",
+    empty: "googleAccountsGmailEmpty",
   },
   calendar: {
     name: "Google Calendar",
     short: "Calendar",
-    tagline: "bots read the agenda, find free time and schedule",
+    tagline: "googleAccountsCalendarTagline",
     icon: CalendarDays,
-    empty: "No account yet. Connect one and your bots read and schedule on your calendar through Nexus.",
+    empty: "googleAccountsCalendarEmpty",
   },
   drive: {
     name: "Google Drive",
     short: "Drive",
-    tagline: "bots and Nexus find, read and create files",
+    tagline: "googleAccountsDriveTagline",
     icon: HardDrive,
-    empty: "No account yet. Connect one and your bots and Nexus read your Drive and create new files in it, through Nexus.",
+    empty: "googleAccountsDriveEmpty",
   },
   sheets: {
     name: "Google Sheets",
     short: "Sheets",
-    tagline: "bots and Nexus read your spreadsheets, add rows and update cells",
+    tagline: "googleAccountsSheetsTagline",
     icon: Sheet,
-    empty: "No account yet. Connect one and your bots and Nexus keep your spreadsheets up to date, through Nexus.",
+    empty: "googleAccountsSheetsEmpty",
   },
 };
 
@@ -79,6 +84,7 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
   const Icon = meta.icon;
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("settings");
   const { data: app } = useQuery({ queryKey: ["google-app"], queryFn: getGoogleApp });
   // After "Connect": how many accounts had this app when it started, until one
   // more does (a new account, or Calendar added to a Gmail one) or a few
@@ -103,9 +109,9 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
     onSuccess: () => {
       setCountAtStart(withApp(accounts));
       setTimeout(() => setCountAtStart(null), WAIT_MS);
-      toast({ title: "Finish in your browser", description: `Sign in with Google there and allow ${meta.name}. This list updates by itself.` });
+      toast({ title: t("googleAccountsFinishInBrowser"), description: t("googleAccountsFinishInBrowserDesc", { app: meta.name }) });
     },
-    onError: (err) => toast({ title: "Could not start", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("googleAccountsStartFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
 
   const configured = app?.configured ?? false;
@@ -115,7 +121,7 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
       <div className="flex items-center gap-2 px-1">
         <Icon className="h-4 w-4 text-muted-foreground" />
         <span className="text-[13px] font-medium">{meta.name}</span>
-        <span className="text-[12px] text-muted-foreground">— {meta.tagline}</span>
+        <span className="text-[12px] text-muted-foreground">— {t(meta.tagline)}</span>
         {configured && (
           <Button
             size="sm"
@@ -125,7 +131,7 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
             onClick={() => connect.mutate(undefined)}
           >
             {connect.isPending || waitingSince ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            {waitingSince ? "Waiting for Google…" : "Connect account"}
+            {waitingSince ? t("googleAccountsWaiting") : t("googleAccountsConnectAccount")}
           </Button>
         )}
       </div>
@@ -154,20 +160,26 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
           ))}
           {accounts && accounts.length === 0 && (
             <p className="rounded-2xl border border-dashed border-border px-4 py-3 text-[12.5px] text-muted-foreground">
-              {meta.empty}
+              {t(meta.empty)}
             </p>
           )}
           {which !== "gmail" && (
             <p className="px-1 text-[11.5px] text-muted-foreground">
-              Set the app up before {APPS[which].short} existed? Enable the{" "}
-              <button
-                type="button"
-                onClick={() => void openExternal(APIS[which].url)}
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                {APIS[which].label}
-              </button>{" "}
-              in its project too.
+              {t.rich(
+                "googleAccountsEnableApi",
+                { app: APPS[which].short, api: APIS[which].label },
+                {
+                  api: (c) => (
+                    <button
+                      type="button"
+                      onClick={() => void openExternal(APIS[which].url)}
+                      className="underline underline-offset-2 hover:text-foreground"
+                    >
+                      {c}
+                    </button>
+                  ),
+                },
+              )}
             </p>
           )}
           <button
@@ -175,7 +187,7 @@ export function GoogleAccounts({ app: which }: { app: GoogleAppName }) {
             onClick={() => setSetupOpen(true)}
             className="px-1 text-[11.5px] text-muted-foreground hover:text-foreground"
           >
-            Google OAuth app: {app?.clientId?.split("-")[0]}… · change
+            {t("googleAccountsOAuthApp", { id: app?.clientId?.split("-")[0] ?? "" })}
           </button>
         </>
       )}
@@ -200,17 +212,18 @@ function AccountRow({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("settings");
   const [confirm, setConfirm] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["google-accounts"] });
   const bots = useMutation({
     mutationFn: (botIds: string[] | null) => setGoogleAccountBots(account.id, botIds),
     onSuccess: refresh,
-    onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("googleAccountsNotSaved"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const remove = useMutation({
     mutationFn: () => disconnectGoogleAccount(account.id),
     onSuccess: refresh,
-    onError: (err) => toast({ title: "Could not disconnect", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("googleAccountsDisconnectFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const ok = account.status === "connected";
   const missingApp = ok && !account.apps.includes(app);
@@ -225,25 +238,25 @@ function AccountRow({
           <span className="block truncate text-[13.5px] font-medium">{account.email}</span>
           <span className={cn("block text-[12px]", ok ? "text-muted-foreground" : "text-destructive")}>
             {!ok
-              ? "Google revoked access — connect it again"
+              ? t("googleAccountsRevoked")
               : missingApp
-                ? `${appList || "Connected"} only — ${APPS[app].short} not added yet`
-                : `Connected · ${appList}`}
+                ? t("googleAccountsOnly", { apps: appList || t("googleAccountsConnected"), app: APPS[app].short })
+                : t("googleAccountsConnectedApps", { apps: appList })}
           </span>
         </span>
         <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] text-muted-foreground">
-          {account.botIds ? `${account.botIds.length} ${account.botIds.length === 1 ? "bot" : "bots"}` : "All bots"}
+          {account.botIds ? t("googleAccountsBots", { count: account.botIds.length }) : t("googleAccountsAllBots")}
         </span>
         {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
       </button>
       {missingApp && (
         <div className="flex items-center gap-2 border-t border-border/70 px-4 py-2.5">
           <span className="flex-1 text-[12px] text-muted-foreground">
-            Add {APPS[app].name} to this account — Google asks once, and {appList} keeps working.
+            {t("googleAccountsAddAppHint", { app: APPS[app].name, apps: appList })}
           </span>
           <Button size="sm" variant="secondary" className="h-8 rounded-full" disabled={adding} onClick={onAddApp}>
             {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            Add {APPS[app].short}
+            {t("googleAccountsAddApp", { app: APPS[app].short })}
           </Button>
         </div>
       )}
@@ -253,7 +266,7 @@ function AccountRow({
           <div className="flex justify-end">
             <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirm(true)}>
               <Trash2 className="h-3.5 w-3.5" />
-              Disconnect
+              {t("googleAccountsDisconnect")}
             </Button>
           </div>
         </div>
@@ -261,11 +274,13 @@ function AccountRow({
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title={`Disconnect ${account.email}?`}
-        description={`Nexus revokes its access at Google and forgets the tokens. Bots stop using ${
-          account.apps.length ? account.apps.map((a) => APPS[a].name).join(" and ") : "this account"
-        } for it.`}
-        confirmLabel="Disconnect"
+        title={t("googleAccountsDisconnectTitle", { email: account.email })}
+        description={t("googleAccountsDisconnectDescription", {
+          apps: account.apps.length
+            ? new Intl.ListFormat(t.locale, { type: "conjunction" }).format(account.apps.map((a) => APPS[a].name))
+            : t("googleAccountsThisAccount"),
+        })}
+        confirmLabel={t("googleAccountsDisconnect")}
         onConfirm={() => remove.mutate()}
       />
     </div>
@@ -274,14 +289,16 @@ function AccountRow({
 
 function AppSetup({ clientId, onDone, onCancel }: { clientId: string | null; onDone: () => void; onCancel?: () => void }) {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const [id, setId] = useState(clientId ?? "");
   const [secret, setSecret] = useState("");
   const save = useMutation({
     mutationFn: () => saveGoogleApp(id, secret),
     onSuccess: onDone,
-    onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("googleAccountsNotSaved"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
-  const link = (href: string, label: string) => (
+  const link = (href: string, label: ReactNode) => (
     <button type="button" onClick={() => void openExternal(href)} className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground">
       {label}
       <ExternalLink className="h-3 w-3" />
@@ -290,38 +307,51 @@ function AppSetup({ clientId, onDone, onCancel }: { clientId: string | null; onD
   return (
     <div className="space-y-3 rounded-2xl border border-border bg-card/60 px-4 py-3.5">
       <p className="text-[12.5px] text-muted-foreground">
-        Gmail, Google Calendar, Google Drive and Google Sheets need a Google OAuth app of your own — one time, about
-        five minutes, and the same app serves all of them. With a Google Workspace account, make it <span className="text-foreground">Internal</span>:
-        no review by Google, and access does not expire.
+        {t.rich("googleAccountsSetupIntro", undefined, { b: (c) => <span className="text-foreground">{c}</span> })}
       </p>
       <ol className="list-decimal space-y-1 pl-5 text-[12.5px] text-muted-foreground">
-        <li>In {link("https://console.cloud.google.com/projectcreate", "Google Cloud")}, create a project (or pick one).</li>
         <li>
-          Enable the {link(APIS.gmail.url, APIS.gmail.label)}, the {link(APIS.calendar.url, APIS.calendar.label)}, the{" "}
-          {link(APIS.drive.url, APIS.drive.label)} and the {link(APIS.sheets.url, APIS.sheets.label)} — the ones your
-          bots will use.
+          {t.rich("googleAccountsSetupStep1", undefined, {
+            link: (c) => link("https://console.cloud.google.com/projectcreate", c),
+          })}
         </li>
         <li>
-          In {link("https://console.cloud.google.com/auth/branding", "Google Auth Platform")}, set up the app with
-          audience <span className="text-foreground">Internal</span>.
+          {t.rich(
+            "googleAccountsSetupStep2",
+            { gmail: APIS.gmail.label, calendar: APIS.calendar.label, drive: APIS.drive.label, sheets: APIS.sheets.label },
+            {
+              gmail: (c) => link(APIS.gmail.url, c),
+              calendar: (c) => link(APIS.calendar.url, c),
+              drive: (c) => link(APIS.drive.url, c),
+              sheets: (c) => link(APIS.sheets.url, c),
+            },
+          )}
         </li>
         <li>
-          Under {link("https://console.cloud.google.com/auth/clients", "Clients")}, create a client of type{" "}
-          <span className="text-foreground">Desktop app</span>.
+          {t.rich("googleAccountsSetupStep3", undefined, {
+            link: (c) => link("https://console.cloud.google.com/auth/branding", c),
+            b: (c) => <span className="text-foreground">{c}</span>,
+          })}
         </li>
-        <li>Paste its client ID and secret here.</li>
+        <li>
+          {t.rich("googleAccountsSetupStep4", undefined, {
+            link: (c) => link("https://console.cloud.google.com/auth/clients", c),
+            b: (c) => <span className="text-foreground">{c}</span>,
+          })}
+        </li>
+        <li>{t("googleAccountsSetupStep5")}</li>
       </ol>
-      <input className={field} value={id} onChange={(e) => setId(e.target.value)} placeholder="Client ID (…apps.googleusercontent.com)" spellCheck={false} autoComplete="off" />
-      <input className={field} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Client secret" spellCheck={false} autoComplete="off" />
+      <input className={field} value={id} onChange={(e) => setId(e.target.value)} placeholder={t("googleAccountsClientIdPlaceholder")} spellCheck={false} autoComplete="off" />
+      <input className={field} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={t("googleAccountsClientSecretPlaceholder")} spellCheck={false} autoComplete="off" />
       <div className="flex justify-end gap-2">
         {onCancel && (
           <Button size="sm" variant="ghost" onClick={onCancel}>
-            Cancel
+            {tc("cancel")}
           </Button>
         )}
         <Button size="sm" disabled={!id.trim() || !secret.trim() || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Save
+          {tc("save")}
         </Button>
       </div>
     </div>

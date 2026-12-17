@@ -28,6 +28,7 @@ import {
   WorkspaceEditorDialog,
   type WorkspaceInfo,
 } from "@/components/workspaces/workspace-editor-dialog";
+import { useT } from "@/i18n/provider";
 
 async function fetchWorkspaces(): Promise<{
   activeId: string;
@@ -69,6 +70,7 @@ export function WorkspaceSwitcher({
   onNew?: () => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const t = useT("layout");
 
   const { data } = useQuery({
     queryKey: ["workspaces"],
@@ -89,7 +91,7 @@ export function WorkspaceSwitcher({
             ? "mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-lg border border-border/60 bg-background/40 transition-colors hover:border-border"
             : "mx-0.5 mb-2 flex items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-2 text-left transition-colors hover:border-border"
       }
-      aria-label="Switch workspace"
+      aria-label={t("switcherSwitch")}
     >
       <WorkspaceAvatar ws={active} size="md" />
       {!iconOnly && (
@@ -109,7 +111,7 @@ export function WorkspaceSwitcher({
         <Tooltip>
           <TooltipTrigger render={trigger} />
           <TooltipContent side={compact ? "bottom" : "right"}>
-            {active?.name ?? "Workspace"} · switch workspace
+            {t("switcherTooltip", { name: active?.name ?? t("sidebarWorkspace") })}
           </TooltipContent>
         </Tooltip>
       ) : (
@@ -140,7 +142,7 @@ export function WorkspaceSwitcher({
           onClick={() => (onNew ? onNew() : setCreating(true))}
           className="text-muted-foreground"
         >
-          + New workspace
+          + {t("switcherNew")}
         </DropdownMenuItem>
         {/* /workspaces redirects to the bots view (spec 39): management
             lives in Settings → Workspaces there. */}
@@ -151,7 +153,7 @@ export function WorkspaceSwitcher({
           className="gap-2 text-muted-foreground"
         >
           <Settings2 className="h-3.5 w-3.5" />
-          Manage workspaces
+          {t("switcherManage")}
         </DropdownMenuItem>
       </DropdownMenuContent>
 

@@ -12,12 +12,24 @@ import { Input } from "@/components/ui/input";
 import type { Repository } from "@nexux/db";
 import { SERVICE_CATALOG, type ServiceDef } from "@/lib/stack/service-catalog";
 import type { DetectionResult } from "@/lib/stack/types";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 
 export const STACK_DRAG_MIME = "application/x-nexux-stack";
 
 export type StackDragPayload =
   | { kind: "repo"; repositoryId: string; name: string }
   | { kind: "service"; serviceKey: string };
+
+const SERVICE_DESCRIPTION_KEYS: Record<string, Key<"features">> = {
+  postgres: "sidebarServicePostgres",
+  mysql: "sidebarServiceMysql",
+  redis: "sidebarServiceRedis",
+  mongo: "sidebarServiceMongo",
+  ollama: "sidebarServiceOllama",
+  minio: "sidebarServiceMinio",
+  mailpit: "sidebarServiceMailpit",
+};
 
 type Props = {
   repositories: Repository[];
@@ -30,6 +42,7 @@ export function StackSidebar({
   detections,
   onCanvasRepoIds,
 }: Props) {
+  const t = useT("features");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"repos" | "services">("repos");
 
@@ -66,7 +79,7 @@ export function StackSidebar({
           className="flex-1 h-8 text-sm"
           onClick={() => setTab("repos")}
         >
-          Repos ({repositories.length})
+          {t("sidebarRepos", { count: repositories.length })}
         </Button>
         <Button
           size="sm"
@@ -74,7 +87,7 @@ export function StackSidebar({
           className="flex-1 h-8 text-sm"
           onClick={() => setTab("services")}
         >
-          Services
+          {t("sidebarServices")}
         </Button>
       </div>
 
@@ -83,7 +96,7 @@ export function StackSidebar({
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search..."
+          placeholder={t("sidebarSearch")}
           className="h-8 pl-7 text-sm"
         />
       </div>
@@ -92,7 +105,7 @@ export function StackSidebar({
         {tab === "repos" ? (
           filteredRepos.length === 0 ? (
             <div className="text-sm text-muted-foreground text-center py-4">
-              No repositories with a local path
+              {t("sidebarNoRepos")}
             </div>
           ) : (
             filteredRepos.map((r) => {
@@ -124,14 +137,14 @@ export function StackSidebar({
                     </span>
                     {onCanvas ? (
                       <Badge variant="outline" className="text-[11px]">
-                        on canvas
+                        {t("sidebarOnCanvas")}
                       </Badge>
                     ) : null}
                   </div>
                   <div className="flex flex-wrap gap-1 ml-5">
                     {!r.localPath ? (
                       <Badge variant="outline" className="text-[11px]">
-                        no local path
+                        {t("sidebarNoLocalPath")}
                       </Badge>
                     ) : null}
                     {detection?.hasDockerfile ? (
@@ -155,7 +168,11 @@ export function StackSidebar({
             })
           )
         ) : (
-          filteredServices.map((s: ServiceDef) => (
+          filteredServices.map((s: ServiceDef) => {
+            const description = SERVICE_DESCRIPTION_KEYS[s.key]
+              ? t(SERVICE_DESCRIPTION_KEYS[s.key]!)
+              : s.description;
+            return (
             <div
               key={s.key}
               draggable
@@ -163,7 +180,7 @@ export function StackSidebar({
                 onDragStart(e, { kind: "service", serviceKey: s.key })
               }
               className="group flex flex-col gap-0.5 rounded-md border bg-background px-2.5 py-2 text-sm cursor-grab active:cursor-grabbing hover:border-primary/60"
-              title={s.description}
+              title={description}
             >
               <div className="flex items-center gap-2">
                 <GripVertical className="h-3 w-3 text-muted-foreground" />
@@ -173,10 +190,11 @@ export function StackSidebar({
                 </Badge>
               </div>
               <span className="text-xs text-muted-foreground ml-5">
-                {s.description}
+                {description}
               </span>
             </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

@@ -13,21 +13,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useT } from "@/i18n/provider";
 import type { FeaturePrMode } from "@/types";
 
-const PR_MODE_LABELS: Record<FeaturePrMode, string> = {
-  inherit: "Inherit project default",
-  always: "Always open a PR",
-  never: "Never — branch only",
-};
+const PR_MODES: FeaturePrMode[] = ["inherit", "always", "never"];
 
-const PR_MODE_HINTS: Record<FeaturePrMode, string> = {
-  inherit:
-    "Follows Sandbox settings → Create PR. Change it there and this feature follows.",
-  always: "The queue opens a PR for this feature even if the project default is off.",
-  never:
-    "The agent pushes its branch but opens no PR — for spikes and throwaway runs.",
-};
+const PR_MODE_LABEL_KEYS = {
+  inherit: "prModeInherit",
+  always: "prModeAlways",
+  never: "prModeNever",
+} as const;
+
+const PR_MODE_HINT_KEYS = {
+  inherit: "prModeInheritHint",
+  always: "prModeAlwaysHint",
+  never: "prModeNeverHint",
+} as const;
 
 export function PrModeField({
   value,
@@ -38,9 +39,10 @@ export function PrModeField({
   onChange: (mode: FeaturePrMode) => void;
   id?: string;
 }) {
+  const t = useT("features");
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>Pull request</Label>
+      <Label htmlFor={id}>{t("prModeLabel")}</Label>
       <Select
         value={value}
         onValueChange={(val) => onChange(val as FeaturePrMode)}
@@ -49,14 +51,14 @@ export function PrModeField({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {(Object.keys(PR_MODE_LABELS) as FeaturePrMode[]).map((mode) => (
+          {PR_MODES.map((mode) => (
             <SelectItem key={mode} value={mode}>
-              {PR_MODE_LABELS[mode]}
+              {t(PR_MODE_LABEL_KEYS[mode])}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
-      <p className="text-[10px] text-muted-foreground">{PR_MODE_HINTS[value]}</p>
+      <p className="text-[10px] text-muted-foreground">{t(PR_MODE_HINT_KEYS[value])}</p>
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
   Search,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 interface GitHubAccount {
   id: string;
@@ -98,6 +99,8 @@ export function LinkedIssuesList({
 }: IssuePickerProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: linked = [], isLoading } = useQuery<LinkedIssue[]>({
     queryKey: ["feature-issues", featureId],
@@ -116,13 +119,13 @@ export function LinkedIssuesList({
         `/api/projects/${projectId}/features/${featureId}/issues?issueId=${issueId}`,
         { method: "DELETE" }
       );
-      if (!res.ok) throw new Error("Failed to unlink issue");
+      if (!res.ok) throw new Error(t("issueUnlinkFailed"));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["feature-issues", featureId] });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -177,6 +180,8 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
   const [stateFilter, setStateFilter] = useState<"open" | "closed" | "all">("open");
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: accounts = [] } = useQuery<GitHubAccount[]>({
     queryKey: ["github-accounts"],
@@ -226,18 +231,18 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Sync failed");
+        throw new Error(err.error || t("syncFailed"));
       }
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: `Synced ${data.synced} issues from ${data.repo}` });
+      toast({ title: t("syncedIssuesFrom", { count: data.synced, repo: data.repo }) });
       queryClient.invalidateQueries({
         queryKey: ["github-issues", selectedAccount, selectedRepo],
       });
     },
     onError: (err: Error) => {
-      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+      toast({ title: t("syncFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -253,16 +258,16 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
       );
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to link issue");
+        throw new Error(err.error || t("issueLinkFailed"));
       }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["feature-issues", featureId] });
-      toast({ title: "Issue linked to feature" });
+      toast({ title: t("issueLinkedToast") });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -284,16 +289,16 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger nativeButton render={<Button variant="outline" size="sm" className="gap-1.5" />}>
         <GitBranch className="h-3.5 w-3.5" />
-        Link Issues
+        {t("ghIssueLinkTrigger")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GitBranch className="h-5 w-5" />
-            Link GitHub Issues
+            {t("ghIssueLinkTitle")}
           </DialogTitle>
           <DialogDescription>
-            Select issues from your GitHub repositories to associate with this feature.
+            {t("ghIssueLinkDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -308,7 +313,7 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
               }}
             >
               <SelectTrigger className="w-44">
-                <SelectValue placeholder="Select account" />
+                <SelectValue placeholder={t("pickerSelectAccount")} />
               </SelectTrigger>
               <SelectContent>
                 {accounts.map((a) => (
@@ -331,7 +336,7 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
             >
               <SelectTrigger className="flex-1 min-w-40">
                 <SelectValue
-                  placeholder={reposLoading ? "Loading repos..." : "Select repository"}
+                  placeholder={reposLoading ? t("ghLoadingRepos") : t("pickerSelectRepository")}
                 />
               </SelectTrigger>
               <SelectContent>
@@ -357,9 +362,9 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="open">Open</SelectItem>
-                <SelectItem value="closed">Closed</SelectItem>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="open">{t("issueStateOpen")}</SelectItem>
+                <SelectItem value="closed">{t("issueStateClosed")}</SelectItem>
+                <SelectItem value="all">{t("issueStateAll")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -369,7 +374,7 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
                 size="sm"
                 onClick={() => syncMutation.mutate()}
                 disabled={syncMutation.isPending}
-                title="Sync issues from GitHub"
+                title={t("ghSyncIssuesTitle")}
               >
                 {syncMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -385,7 +390,7 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search issues..."
+                placeholder={t("searchIssues")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -398,34 +403,34 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
             {!selectedAccount ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 <GitBranch className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                Select a GitHub account to get started.
+                {t("ghSelectAccountToStart")}
                 <br />
                 <a
                   href="/settings"
                   className="text-primary hover:underline mt-1 inline-block"
                 >
-                  Add an account in Settings →
+                  {t("addAccountInSettings")}
                 </a>
               </div>
             ) : !selectedRepo ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                Select a repository to browse issues.
+                {t("ghIssueSelectRepo")}
               </div>
             ) : issuesLoading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading issues...
+                {t("loadingIssues")}
               </div>
             ) : issues.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                No issues found.
+                {t("noIssuesFound")}
                 <br />
                 <button
                   onClick={() => syncMutation.mutate()}
                   className="text-primary hover:underline mt-1"
                   disabled={syncMutation.isPending}
                 >
-                  Sync from GitHub →
+                  {t("ghSyncFromGitHub")}
                 </button>
               </div>
             ) : (
@@ -459,7 +464,7 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
                           </span>
                           {issue.author && (
                             <span className="text-xs text-muted-foreground">
-                              by {issue.author}
+                              {t("issueByAuthor", { author: issue.author })}
                             </span>
                           )}
                           {issue.labels?.slice(0, 3).map((l) => (
@@ -480,10 +485,10 @@ export function IssuePicker({ projectId, featureId }: IssuePickerProps) {
                         disabled={isLinked || linkMutation.isPending}
                       >
                         {isLinked ? (
-                          "Linked"
+                          t("issueLinked")
                         ) : (
                           <>
-                            Link
+                            {t("issueLink")}
                           </>
                         )}
                       </Button>

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   Bot,
   CircleAlert,
@@ -28,6 +29,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
+import { useT } from "@/i18n/provider";
 import {
   activityHref,
   getActivity,
@@ -46,6 +48,8 @@ export function ActivitySwitcher({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const t = useT("layout");
+  const tc = useT("common");
   // Read once per opening, before marking: computing "unseen" against a mark
   // this very opening just wrote would always come back empty.
   const [seenAt, setSeenAt] = useState<string | null>(null);
@@ -90,27 +94,27 @@ export function ActivitySwitcher({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Active work"
-      description="Agent runs and sandboxes that want your attention"
+      title={t("switcherActiveTitle")}
+      description={t("switcherActiveDescription")}
     >
       {/* CommandDialog renders only the dialog chrome — the cmdk root is the
           consumer's to place, and without it CommandInput has no context to
           subscribe to. */}
       <Command>
-        <CommandInput placeholder="Filter by project, sandbox or prompt…" />
+        <CommandInput placeholder={t("switcherActiveFilter")} />
         <CommandList>
           {activity.isLoading && (
             <div className="flex items-center gap-2 px-4 py-6 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Loading…
+              {tc("loading")}
             </div>
           )}
-          {empty && <CommandEmpty>Nothing running or waiting.</CommandEmpty>}
+          {empty && <CommandEmpty>{t("switcherActiveEmpty")}</CommandEmpty>}
 
           {blocked.length > 0 && (
-            <CommandGroup heading="Waiting on you">
-              {blocked.map((t) => (
-                <Row key={t.id} entry={t} onSelect={go} accent />
+            <CommandGroup heading={t("toastWaitingOnYou")}>
+              {blocked.map((e) => (
+                <Row key={e.id} entry={e} onSelect={go} accent />
               ))}
             </CommandGroup>
           )}
@@ -118,9 +122,9 @@ export function ActivitySwitcher({
           {running.length > 0 && (
             <>
               {blocked.length > 0 && <CommandSeparator />}
-              <CommandGroup heading="Running">
-                {running.map((t) => (
-                  <Row key={t.id} entry={t} onSelect={go} />
+              <CommandGroup heading={t("switcherActiveRunning")}>
+                {running.map((e) => (
+                  <Row key={e.id} entry={e} onSelect={go} />
                 ))}
               </CommandGroup>
             </>
@@ -129,9 +133,9 @@ export function ActivitySwitcher({
           {unseen.length > 0 && (
             <>
               <CommandSeparator />
-              <CommandGroup heading="Finished since you last looked">
-                {unseen.map((t) => (
-                  <Row key={t.id} entry={t} onSelect={go} />
+              <CommandGroup heading={t("switcherActiveUnseen")}>
+                {unseen.map((e) => (
+                  <Row key={e.id} entry={e} onSelect={go} />
                 ))}
               </CommandGroup>
             </>
@@ -140,7 +144,7 @@ export function ActivitySwitcher({
           {idle.length > 0 && (
             <>
               <CommandSeparator />
-              <CommandGroup heading="Idle sandboxes">
+              <CommandGroup heading={t("switcherActiveIdle")}>
                 {idle.map((s) => (
                   <CommandItem
                     key={s.id}
@@ -173,6 +177,7 @@ function Row({
   onSelect: (e: ActivityEntry) => void;
   accent?: boolean;
 }) {
+  const t = useT("layout");
   const dev = entry.taskKind === "dev";
   const Icon = accent ? CircleAlert : dev ? MessageSquareCode : Bot;
   const when = entry.finishedAt ?? entry.updatedAt;
@@ -196,7 +201,7 @@ function Row({
       <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
         {entry.projectName} · {entry.sandboxName}
         {when
-          ? ` · ${formatDistanceToNow(new Date(when), { addSuffix: true })}`
+          ? ` · ${formatDistanceToNow(new Date(when), { addSuffix: true, locale: t.locale === "es" ? es : undefined })}`
           : ""}
       </span>
     </CommandItem>

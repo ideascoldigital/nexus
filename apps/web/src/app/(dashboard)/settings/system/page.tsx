@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Cpu, HardDrive, MemoryStick, Monitor } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useT } from "@/i18n/provider";
 import type { DaemonStatus, SandboxMetric } from "@/lib/sandbox-metrics";
 import type { Metric, SystemMetrics } from "@/lib/system-metrics";
 
@@ -56,6 +57,7 @@ function Gauge({
   label: string;
   metric: Metric | null;
 }) {
+  const t = useT("layout");
   const percent = metric?.usedPercent ?? null;
   const free =
     metric?.totalBytes && metric.usedBytes !== null && metric.usedBytes !== undefined
@@ -79,7 +81,7 @@ function Gauge({
           </span>
           {free !== null && (
             <span className="font-mono text-xs text-muted-foreground">
-              {formatBytes(free)} free
+              {t("meterFree", { free: formatBytes(free) })}
             </span>
           )}
         </div>
@@ -96,7 +98,7 @@ function Gauge({
         )}
         {metric?.totalBytes ? (
           <p className="font-mono text-[10px] text-muted-foreground">
-            {formatBytes(metric.usedBytes)} of {formatBytes(metric.totalBytes)}
+            {t("systemUsedOf", { used: formatBytes(metric.usedBytes), total: formatBytes(metric.totalBytes) })}
           </p>
         ) : null}
       </CardContent>
@@ -106,6 +108,7 @@ function Gauge({
 
 /** One daemon's sandboxes, in the shared column layout. */
 function SandboxRows({ rows }: { rows: SandboxMetric[] }) {
+  const t = useT("layout");
   return (
     <div className="space-y-1">
       {/* One shared column definition, in fixed widths rather than
@@ -116,10 +119,10 @@ function SandboxRows({ rows }: { rows: SandboxMetric[] }) {
       <div
         className={`grid ${SANDBOX_COLS} gap-4 border-b pb-1 font-mono text-[10px] uppercase text-muted-foreground`}
       >
-        <span>name</span>
-        <span className="text-right">cpu</span>
-        <span className="text-right">memory</span>
-        <span className="text-right">disk</span>
+        <span>{t("systemColName")}</span>
+        <span className="text-right">{t("meterCpu")}</span>
+        <span className="text-right">{t("systemColMemory")}</span>
+        <span className="text-right">{t("meterDisk")}</span>
       </div>
       {rows.map((s) => (
         <div
@@ -155,6 +158,8 @@ function SandboxRows({ rows }: { rows: SandboxMetric[] }) {
 }
 
 export default function SystemStatsPage() {
+  const t = useT("layout");
+  const tc = useT("common");
   // Disk per sandbox costs an exec each, which is why the bar never asks for
   // it and this page always does.
   const { data, isLoading, isError } = useQuery<MetricsResponse>({
@@ -176,43 +181,43 @@ export default function SystemStatsPage() {
           className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-          Settings
+          {tc("settings")}
         </Link>
       </div>
 
       <div>
-        <h1 className="text-xl font-semibold">System</h1>
+        <h1 className="text-xl font-semibold">{t("systemTitle")}</h1>
         <p className="text-sm text-muted-foreground">
           {data?.system
             ? `${data.system.hostname} · ${data.system.platform}`
-            : "This machine and the sandboxes running on it."}
+            : t("systemSubtitle")}
         </p>
       </div>
 
       {isError && (
         <p className="text-sm text-destructive">
-          Could not read this machine&apos;s metrics.
+          {t("systemReadFailed")}
         </p>
       )}
       {isLoading && !data && (
-        <p className="text-sm text-muted-foreground">Reading…</p>
+        <p className="text-sm text-muted-foreground">{t("systemReading")}</p>
       )}
 
       {data?.system && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Gauge
             icon={<MemoryStick className="h-4 w-4 text-muted-foreground" />}
-            label="Memory"
+            label={t("systemMemory")}
             metric={data.system.memory}
           />
           <Gauge
             icon={<Cpu className="h-4 w-4 text-muted-foreground" />}
-            label="CPU"
+            label={t("systemCpu")}
             metric={data.system.cpu}
           />
           <Gauge
             icon={<HardDrive className="h-4 w-4 text-muted-foreground" />}
-            label="Disk"
+            label={t("systemDisk")}
             metric={data.system.disk}
           />
           {/* Absent on Apple Silicon and on any host without nvidia-smi, which
@@ -220,7 +225,7 @@ export default function SystemStatsPage() {
           {data.system.gpu && (
             <Gauge
               icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
-              label="GPU"
+              label={t("systemGpu")}
               metric={data.system.gpu}
             />
           )}
@@ -230,10 +235,10 @@ export default function SystemStatsPage() {
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium">
-            Sandboxes
+            {t("systemSandboxes")}
             {data?.sandboxes?.length ? (
               <span className="ml-2 font-mono text-xs text-muted-foreground">
-                {data.sandboxes.length} running
+                {t("systemRunningCount", { count: data.sandboxes.length })}
               </span>
             ) : null}
           </CardTitle>
@@ -242,7 +247,7 @@ export default function SystemStatsPage() {
           {(() => {
             const daemons = data?.daemons?.length
               ? data.daemons
-              : [{ endpointId: null, name: "This machine", reachable: true }];
+              : [{ endpointId: null, name: t("systemThisMachine"), reachable: true }];
             // With no endpoints this reads exactly as before: one list, no
             // headings. Headings only earn their place once there are two.
             const grouped = daemons.length > 1;
@@ -262,7 +267,7 @@ export default function SystemStatsPage() {
                           {d.name}
                           {!d.reachable && (
                             <span className="font-normal text-destructive">
-                              not reachable — its sandboxes can&apos;t be measured
+                              {t("systemUnreachable")}
                             </span>
                           )}
                         </div>
@@ -270,8 +275,8 @@ export default function SystemStatsPage() {
                       {!d.reachable ? null : !rows.length ? (
                         <p className="text-sm text-muted-foreground">
                           {grouped
-                            ? "No sandboxes running here."
-                            : "No sandboxes running on this machine."}
+                            ? t("systemNoneHere")
+                            : t("systemNoneOnMachine")}
                         </p>
                       ) : (
                         <SandboxRows rows={rows} />

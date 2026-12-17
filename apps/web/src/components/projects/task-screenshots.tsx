@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useT } from "@/i18n/provider";
 import { getTaskScreenshots, taskScreenshotUrl } from "@/services/tasks";
 
 export function TaskScreenshots({
@@ -22,6 +23,7 @@ export function TaskScreenshots({
   /** Skip fetching while the run is still going — nothing is collected yet. */
   enabled?: boolean;
 }) {
+  const t = useT("projects");
   const shots = useQuery({
     queryKey: ["task-screenshots", projectId, taskId],
     queryFn: () => getTaskScreenshots(projectId, taskId),
@@ -100,7 +102,7 @@ export function TaskScreenshots({
                   <button
                     type="button"
                     onClick={() => step(-1)}
-                    aria-label="Previous screenshot"
+                    aria-label={t("screenshotsPrevious")}
                     className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1.5 text-white/80 transition-colors hover:bg-black/80 hover:text-white"
                   >
                     <ChevronLeft className="h-5 w-5" />
@@ -108,7 +110,7 @@ export function TaskScreenshots({
                   <button
                     type="button"
                     onClick={() => step(1)}
-                    aria-label="Next screenshot"
+                    aria-label={t("screenshotsNext")}
                     className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1.5 text-white/80 transition-colors hover:bg-black/80 hover:text-white"
                   >
                     <ChevronRight className="h-5 w-5" />
@@ -127,10 +129,10 @@ export function TaskScreenshots({
                   target="_blank"
                   rel="noreferrer"
                   className="flex shrink-0 items-center gap-1 hover:text-white"
-                  title="Open the original image in a new tab"
+                  title={t("screenshotsOpenOriginalTitle")}
                 >
                   <ExternalLink className="h-3 w-3" />
-                  Original
+                  {t("screenshotsOriginal")}
                 </a>
               </div>
             </>

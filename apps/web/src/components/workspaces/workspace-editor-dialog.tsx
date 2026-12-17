@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n/provider";
 
 export type WorkspaceInfo = {
   id: string;
@@ -128,14 +129,15 @@ function EditorForm({
   onOpenChange: (open: boolean) => void;
   onSaved: (id: string, created: boolean) => void | Promise<void>;
 }) {
+  const t = useT("features");
   return (
     <DialogContent className="sm:max-w-sm">
       <DialogHeader>
-        <DialogTitle>{workspace ? "Edit workspace" : "New workspace"}</DialogTitle>
+        <DialogTitle>{workspace ? t("wsEditDialogTitle") : t("wsNew")}</DialogTitle>
         <DialogDescription>
           {workspace
-            ? "Rename it or pick a different icon."
-            : "An isolated space: its own projects, bots, skills, credentials and settings."}
+            ? t("wsEditDialogDescription")
+            : t("wsNewDialogDescription")}
         </DialogDescription>
       </DialogHeader>
       <WorkspaceFields
@@ -155,6 +157,7 @@ function EditorForm({
 async function saveWorkspace(
   workspace: WorkspaceInfo | null,
   fields: { name: string; icon: string; logo: string | null },
+  fallbackError: string,
 ): Promise<{ id: string; created: boolean } | { error: string }> {
   const res = workspace
     ? await fetch(`/api/workspaces/${workspace.id}`, {
@@ -169,7 +172,7 @@ async function saveWorkspace(
       });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    return { error: typeof body.error === "string" ? body.error : "Could not save the workspace" };
+    return { error: typeof body.error === "string" ? body.error : fallbackError };
   }
   if (workspace) return { id: workspace.id, created: false };
   const ws = (await res.json()) as { id: string };
@@ -191,6 +194,8 @@ export function WorkspaceFields({
   onSaved: (id: string, created: boolean) => void | Promise<void>;
   footer?: (actions: React.ReactNode) => React.ReactNode;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const [name, setName] = useState(workspace?.name ?? "");
   const [icon, setIcon] = useState(workspace?.icon ?? "");
   const [logo, setLogo] = useState<string | null>(workspace?.logo ?? null);
@@ -214,7 +219,7 @@ export function WorkspaceFields({
     setBusy(true);
     setError(null);
     try {
-      const saved = await saveWorkspace(workspace, { name: trimmed, icon, logo });
+      const saved = await saveWorkspace(workspace, { name: trimmed, icon, logo }, t("wsSaveFailed"));
       if ("error" in saved) setError(saved.error);
       else await onSaved(saved.id, saved.created);
     } finally {
@@ -233,7 +238,7 @@ export function WorkspaceFields({
     >
       <div>
         <label className={label} htmlFor="ws-name">
-          Name
+          {tc("name")}
         </label>
         <div className="flex items-center gap-2">
           <Input
@@ -242,21 +247,21 @@ export function WorkspaceFields({
             placeholder="🙂"
             maxLength={4}
             className="w-14 text-center text-lg"
-            aria-label="Workspace icon"
+            aria-label={t("wsIconAria")}
           />
           <Input
             id="ws-name"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Cliente ACME"
+            placeholder={t("wsNamePlaceholder")}
             className="flex-1 text-sm"
           />
         </div>
       </div>
 
       <div>
-        <span className={label}>Icon</span>
+        <span className={label}>{t("wsIcon")}</span>
         <div className="flex flex-wrap gap-1">
           {ICON_PRESETS.map((emoji) => (
             <button
@@ -274,7 +279,7 @@ export function WorkspaceFields({
       </div>
 
       <div>
-        <span className={label}>Logo</span>
+        <span className={label}>{t("wsLogo")}</span>
         {/* Click to browse or drag an image in; it wins over the icon. */}
         <div
           role="button"
@@ -299,14 +304,14 @@ export function WorkspaceFields({
         >
           {logo ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={logo} alt="Workspace logo" className="h-10 w-10 shrink-0 rounded-md object-cover" />
+            <img src={logo} alt={t("wsLogoAlt")} className="h-10 w-10 shrink-0 rounded-md object-cover" />
           ) : (
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted/40">
               <ImagePlus className="h-4 w-4 text-muted-foreground" />
             </span>
           )}
           <span className="min-w-0 flex-1 text-[12px] text-muted-foreground">
-            {logo ? "Click or drop an image to replace the logo" : "Drop your logo here, or click to browse"}
+            {logo ? t("wsLogoReplace") : t("wsLogoDrop")}
           </span>
           {logo && (
             <button
@@ -317,7 +322,7 @@ export function WorkspaceFields({
               }}
               className="shrink-0 text-[11px] text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
             >
-              Remove
+              {tc("remove")}
             </button>
           )}
           <input
@@ -338,11 +343,11 @@ export function WorkspaceFields({
       {footer(
         <>
           <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button type="submit" disabled={!name.trim() || busy} className="gap-1.5">
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {workspace ? "Save" : "Create workspace"}
+            {workspace ? tc("save") : t("wsCreate")}
           </Button>
         </>,
       )}

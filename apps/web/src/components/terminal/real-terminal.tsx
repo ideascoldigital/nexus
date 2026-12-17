@@ -13,6 +13,7 @@ import {
 import { openExternal } from "@/services/updates";
 import { parseSessionHello } from "@nexux/terminal/sessions";
 import { trackTerminalSession, untrackTerminalSession } from "./terminal-sessions";
+import { useT } from "@/i18n/provider";
 
 
 /**
@@ -71,6 +72,12 @@ export function RealTerminal({
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const openedRef = useRef(false);
+  const t = useT("integrations");
+  // Read by the socket handlers, so a language change does not reopen the shell.
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   // Create the persistent container div once
   if (!containerRef.current && typeof document !== "undefined") {
@@ -208,11 +215,11 @@ export function RealTerminal({
       ws.onclose = () => {
         if (sessionId) untrackTerminalSession(sessionId, ws);
         if (cancelled) return; // this view went away; the shell did not
-        term.writeln("\r\n\x1b[31m[Disconnected]\x1b[0m");
+        term.writeln(`\r\n\x1b[31m[${tRef.current("termDisconnected")}]\x1b[0m`);
       };
 
       ws.onerror = () => {
-        term.writeln("\r\n\x1b[31m[Connection error]\x1b[0m");
+        term.writeln(`\r\n\x1b[31m[${tRef.current("termConnectionError")}]\x1b[0m`);
       };
     };
 

@@ -31,6 +31,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { channelById } from "@/lib/bot-channels";
 import type { TouchDraft, TouchState } from "@/lib/bot-touch";
 import {
@@ -51,27 +53,29 @@ type Props = {
   only?: number[];
 };
 
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (iso: string, locale: string) =>
+  new Date(iso).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
 const midnight = (d: Date) =>
   new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /** When one leaves, said as a person would: approved after hours, "now" would be a lie. */
-const when = (iso: string, now = new Date()) => {
+const when = (t: Translator<"teams">, iso: string, now = new Date()) => {
   const at = new Date(iso);
-  if (at.getTime() - now.getTime() < 60_000) return "ya";
+  if (at.getTime() - now.getTime() < 60_000) return t("batchWhenNow");
   const days = Math.round((midnight(at) - midnight(now)) / 86_400_000);
-  if (days <= 0) return `a las ${clock(iso)}`;
-  if (days === 1) return `mañana a las ${clock(iso)}`;
-  return `el ${at.toLocaleDateString([], { month: "short", day: "numeric" })} a las ${clock(iso)}`;
+  const time = clock(iso, t.locale);
+  if (days <= 0) return t("batchWhenToday", { time });
+  if (days === 1) return t("batchWhenTomorrow", { time });
+  const date = at.toLocaleDateString(t.locale, { month: "short", day: "numeric" });
+  return t("batchWhenOn", { date, time });
 };
 
-const every = (ms: number) => {
+const every = (t: Translator<"teams">, ms: number) => {
   const mins = Math.round(ms / 60_000);
   return mins >= 60
-    ? `${Math.round(mins / 6) / 10} horas`
-    : `${mins} minuto${mins === 1 ? "" : "s"}`;
+    ? t("batchEveryHours", { hours: Math.round(mins / 6) / 10 })
+    : t("batchEveryMinutes", { count: mins });
 };
 
 export function TouchBatch({
@@ -84,6 +88,8 @@ export function TouchBatch({
   only,
 }: Props) {
   const { toast } = useToast();
+  const t = useT("teams");
+  const tc = useT("common");
   const [open, setOpen] = useState<number | null>(null);
   const [edits, setEdits] = useState<Record<number, TouchDraft>>({});
   const [plan, setPlan] = useState<MailBatchPlan | null>(null);
@@ -94,7 +100,7 @@ export function TouchBatch({
   const items = () => pending.map((i) => ({ index: i, touch: touchAt(i) }));
   const failed = (err: unknown) =>
     toast({
-      title: "No se pudo",
+      title: t("batchFailed"),
       description: err instanceof Error ? err.message : undefined,
       variant: "destructive",
     });
@@ -127,9 +133,10 @@ export function TouchBatch({
     <div className="w-full max-w-[560px] rounded-2xl bg-card px-4 pt-3.5 pb-3">
       <div className="flex items-center gap-2 pb-2.5 text-[12px] text-muted-foreground">
         <MessageSquare className="h-3.5 w-3.5" />
-        {rows.length} mensajes{channel ? ` · ${channel.label}` : ""}
+        {t("batchMessages", { count: rows.length })}
+        {channel ? ` · ${channel.label}` : ""}
         {pending.length > 0 && pending.length < rows.length && (
-          <span>· faltan {pending.length} por aprobar</span>
+          <span>· {t("batchLeftToApprove", { count: pending.length })}</span>
         )}
       </div>
 
@@ -137,7 +144,7 @@ export function TouchBatch({
         {rows.map((i) => {
           const isOpen = open === i;
           const st = state[i];
-          const t = touchAt(i);
+          const touch = touchAt(i);
           const canDiscard = !st || st.status === "scheduled";
           return (
             <div key={i}>
@@ -155,17 +162,17 @@ export function TouchBatch({
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px]">
-                      {t.prospect || t.to}
-                      {t.touch ? (
+                      {touch.prospect || touch.to}
+                      {touch.touch ? (
                         <span className="text-muted-foreground">
                           {" "}
-                          · toque {t.touch}
+                          · {t("batchTouchNumber", { n: touch.touch })}
                         </span>
                       ) : null}
                     </span>
                     {!isOpen && (
                       <span className="block truncate text-[12px] text-muted-foreground">
-                        {firstLine(t.text)}
+                        {firstLine(touch.text)}
                       </span>
                     )}
                   </span>
@@ -176,8 +183,8 @@ export function TouchBatch({
                     type="button"
                     disabled={discard.isPending || busy}
                     onClick={() => discard.mutate(i)}
-                    aria-label={`Descartar el mensaje para ${t.prospect || t.to}`}
-                    title="Descartar"
+                    aria-label={t("batchDiscardFor", { to: touch.prospect || touch.to })}
+                    title={tc("discard")}
                     className="shrink-0 p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -194,7 +201,7 @@ export function TouchBatch({
                     state={st}
                     sendRun={sendRunFor(i)}
                     onChange={onChange}
-                    value={t}
+                    value={touch}
                     onEdit={(next) => setEdits({ ...edits, [i]: next })}
                     // One left: its own Send. Several: the list approves them together.
                     hideActions={!st && pending.length > 1}
@@ -209,7 +216,7 @@ export function TouchBatch({
       {pending.length > 1 && (
         <div className="flex items-center gap-3 border-t border-border/70 pt-3">
           <p className="mr-auto text-[11.5px] leading-snug text-muted-foreground">
-            Salen de uno en uno, no todos a la vez.
+            {t("batchOneAtATime")}
           </p>
           <button
             type="button"
@@ -218,7 +225,7 @@ export function TouchBatch({
             className="flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-85 disabled:opacity-50"
           >
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Aprobar {pending.length}
+            {t("batchApprove", { count: pending.length })}
           </button>
         </div>
       )}
@@ -226,41 +233,26 @@ export function TouchBatch({
       <Dialog open={plan !== null} onOpenChange={(v) => !v && setPlan(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>¿Enviar estos {plan?.count} mensajes?</DialogTitle>
+            <DialogTitle>{t("batchConfirmTitle", { count: plan?.count ?? 0 })}</DialogTitle>
           </DialogHeader>
           {plan && (
             <div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
               <p className="text-foreground">
-                Uno cada {every(plan.everyMs)}. El primero sale{" "}
-                {when(plan.firstAt)} y el último {when(plan.lastAt)}
-                {plan.hours
-                  ? `: el canal solo escribe entre ${plan.hours}`
-                  : ""}
-                .
+                {t(plan.hours ? "batchPlanWithHours" : "batchPlan", {
+                  every: every(t, plan.everyMs),
+                  first: when(t, plan.firstAt),
+                  last: when(t, plan.lastAt),
+                  hours: plan.hours ?? "",
+                })}
               </p>
               <div className="flex gap-2.5 rounded-xl bg-muted/50 p-3">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div className="space-y-1.5">
-                  <p>Lo que hace que marquen un número, de más a menos:</p>
+                  <p>{t("batchRiskIntro")}</p>
                   <ul className="list-disc space-y-1 pl-4">
-                    <li>
-                      <span className="text-foreground">
-                        Que lo reporten o lo bloqueen.
-                      </span>{" "}
-                      No te castigan por enviar mucho, sino por cuántos lo
-                      reportan.
-                    </li>
-                    <li>
-                      <span className="text-foreground">
-                        Que los textos se parezcan.
-                      </span>{" "}
-                      El mismo mensaje a muchos números es la señal más fuerte,
-                      y esperar entre uno y otro no cambia eso.
-                    </li>
-                    <li>
-                      <span className="text-foreground">El ritmo.</span> Para
-                      eso es la espera entre mensajes.
-                    </li>
+                    {(["batchRiskReports", "batchRiskAlike", "batchRiskPace"] as const).map((k) => (
+                      <li key={k}>{t.rich(k, undefined, { b: (c) => <span className="text-foreground">{c}</span> })}</li>
+                    ))}
                   </ul>
                 </div>
               </div>
@@ -272,7 +264,7 @@ export function TouchBatch({
               onClick={() => setPlan(null)}
               className="text-[13px] text-muted-foreground transition-colors hover:text-foreground"
             >
-              Cancelar
+              {tc("cancel")}
             </button>
             <button
               type="button"
@@ -283,7 +275,7 @@ export function TouchBatch({
               {approve.isPending && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
-              Enviarlos
+              {t("batchSendThem")}
             </button>
           </div>
         </DialogContent>
@@ -299,6 +291,7 @@ function RowState({
   state: TouchState[string] | undefined;
   run: BotRun | undefined;
 }) {
+  const t = useT("teams");
   if (!state) return null;
   const label = (icon: React.ReactNode, text: string) => (
     <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground">
@@ -306,13 +299,13 @@ function RowState({
       {text}
     </span>
   );
-  if (state.status === "discarded") return label(null, "Descartado");
+  if (state.status === "discarded") return label(null, t("touchDiscarded"));
   if (state.status === "scheduled")
-    return label(<Clock className="h-3 w-3" />, clock(state.at));
+    return label(<Clock className="h-3 w-3" />, clock(state.at, t.locale));
   if (state.status === "delivered")
-    return label(<Check className="h-3 w-3" />, "Enviado");
+    return label(<Check className="h-3 w-3" />, t("touchSent"));
   if (run?.status === "error" || run?.status === "canceled")
-    return label(<X className="h-3 w-3" />, "No salió");
+    return label(<X className="h-3 w-3" />, t("touchNotSent"));
   const done = run?.status === "completed";
   return label(
     done ? (
@@ -320,7 +313,7 @@ function RowState({
     ) : (
       <Loader2 className="h-3 w-3 animate-spin" />
     ),
-    done ? "Enviado" : "Enviando",
+    done ? t("touchSent") : t("touchSending"),
   );
 }
 

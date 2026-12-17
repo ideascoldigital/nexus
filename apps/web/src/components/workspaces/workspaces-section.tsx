@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { WorkspaceAvatar, WorkspaceFields, type WorkspaceInfo } from "@/components/workspaces/workspace-editor-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 
 async function fetchWorkspaces(): Promise<{ activeId: string; workspaces: WorkspaceInfo[] }> {
@@ -31,6 +32,8 @@ async function activate(id: string) {
 }
 
 export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) {
+  const t = useT("features");
+  const tc = useT("common");
   const qc = useQueryClient();
   const { toast } = useToast();
   // The form is a page of its own here (back link, then the fields), like
@@ -45,7 +48,7 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
     if (res.ok) refresh();
     else {
       const body = await res.json().catch(() => ({}));
-      toast({ title: "Could not delete the workspace", description: body.error, variant: "destructive" });
+      toast({ title: t("wsDeleteFailed"), description: body.error, variant: "destructive" });
     }
   };
 
@@ -59,7 +62,7 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
           className="flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
-          Workspaces
+          {t("wsBack")}
         </button>
         <div className="flex items-center gap-3">
           {ws ? (
@@ -72,9 +75,9 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
             </span>
           )}
           <div className="min-w-0">
-            <h3 className="text-[16px] font-semibold">{ws ? `Edit ${ws.name}` : "New workspace"}</h3>
+            <h3 className="text-[16px] font-semibold">{ws ? t("wsEditTitle", { name: ws.name }) : t("wsNew")}</h3>
             <p className="text-[12.5px] text-muted-foreground">
-              {ws ? "Its name, icon and logo." : "Its own projects, bots, skills and settings. It becomes the active one."}
+              {ws ? t("wsEditDescription") : t("wsNewDescription")}
             </p>
           </div>
         </div>
@@ -101,7 +104,7 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-4 px-1">
         <p className="text-[12.5px] text-muted-foreground">
-          Each one has its own projects, bots, skills and settings. New ones use the default&apos;s tokens until they set their own.
+          {t("wsListDescription")}
         </p>
         {/* The same pill as the Vault's "New item". */}
         <button
@@ -110,12 +113,12 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
           className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-85"
         >
           <Plus className="h-3.5 w-3.5" />
-          New workspace
+          {t("wsNew")}
         </button>
       </div>
 
       <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border bg-card/60">
-        {isLoading && <p className="px-4 py-3 text-[12.5px] text-muted-foreground">Loading…</p>}
+        {isLoading && <p className="px-4 py-3 text-[12.5px] text-muted-foreground">{tc("loading")}</p>}
         {data?.workspaces.map((w) => {
           const active = w.id === data.activeId;
           const isDefault = w.id === "ws-default";
@@ -129,28 +132,28 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
                   {active && (
                     <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
                       <Check className="h-3 w-3" />
-                      active
+                      {t("wsActive")}
                     </span>
                   )}
                   {isDefault && (
-                    <span className="shrink-0 rounded-full border border-border/60 px-2 py-0.5 text-[10px] text-muted-foreground">default</span>
+                    <span className="shrink-0 rounded-full border border-border/60 px-2 py-0.5 text-[10px] text-muted-foreground">{t("wsDefault")}</span>
                   )}
                 </div>
                 <p className="text-[12px] text-muted-foreground">
-                  {w.projectCount} project{w.projectCount !== 1 ? "s" : ""}
+                  {t("wsProjects", { count: w.projectCount })}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {!active && (
                   <Button size="sm" variant="outline" className="h-7 rounded-lg text-xs" onClick={() => void activate(w.id)}>
-                    Switch to
+                    {t("wsSwitchTo")}
                   </Button>
                 )}
                 <button
                   type="button"
                   onClick={() => setForm({ ws: w })}
-                  aria-label={`Edit ${w.name}`}
-                  title="Edit"
+                  aria-label={t("wsEditTitle", { name: w.name })}
+                  title={tc("edit")}
                   className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -159,15 +162,15 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
                   type="button"
                   disabled={!deletable}
                   onClick={() => setDeleting(w)}
-                  aria-label={`Delete ${w.name}`}
+                  aria-label={t("wsDeleteAria", { name: w.name })}
                   title={
                     deletable
-                      ? "Delete"
+                      ? tc("delete")
                       : isDefault
-                        ? "The default workspace stays"
+                        ? t("wsDefaultStays")
                         : active
-                          ? "Switch to another one first"
-                          : "Move or delete its projects first"
+                          ? t("wsSwitchFirst")
+                          : t("wsMoveProjectsFirst")
                   }
                   className={cn(
                     "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground",
@@ -185,9 +188,9 @@ export function WorkspacesSection({ startNew = false }: { startNew?: boolean }) 
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title={`Delete ${deleting?.name ?? "this workspace"}?`}
-        description="The workspace and its settings go for good. It has no projects, so nothing else changes."
-        confirmLabel="Delete workspace"
+        title={deleting ? t("wsDeleteConfirmTitle", { name: deleting.name }) : t("wsDeleteConfirmTitleFallback")}
+        description={t("wsDeleteConfirmDescription")}
+        confirmLabel={t("wsDeleteConfirm")}
         onConfirm={() => {
           if (deleting) void remove(deleting);
           setDeleting(null);

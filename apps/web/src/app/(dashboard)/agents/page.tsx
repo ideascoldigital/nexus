@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   Bot,
   Lock,
@@ -23,6 +24,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getAgents, syncAgents, type AgentWithCount } from "@/services/agents";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { AgentsRegistryBrowser } from "@/components/agents/agents-registry-browser";
@@ -30,6 +32,7 @@ import { AgentsRegistryBrowser } from "@/components/agents/agents-registry-brows
 type OriginFilter = "all" | "custom" | "built-in";
 
 function AgentCard({ agent, index }: { agent: AgentWithCount; index: number }) {
+  const t = useT("layout");
   const editable = !agent.isBuiltIn;
   const color = agent.color || "#8e51ff";
   const card = (
@@ -61,20 +64,20 @@ function AgentCard({ agent, index }: { agent: AgentWithCount; index: number }) {
               {agent.isBuiltIn ? (
                 <span
                   className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground"
-                  title="Built-in — synced from ~/.claude/agents, not editable here"
+                  title={t("agentsBuiltInTitle")}
                 >
                   <Lock className="h-3 w-3" />
-                  built-in
+                  {t("agentsBuiltInTag")}
                 </span>
               ) : (
                 <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
                   <Pencil className="h-3 w-3" />
-                  edit
+                  {t("agentsEditTag")}
                 </span>
               )}
             </div>
             <p className="mt-1 line-clamp-2 min-h-8 text-xs text-muted-foreground">
-              {agent.description || "No description."}
+              {agent.description || t("agentsNoDescription")}
             </p>
             <div className="mt-3 flex items-center gap-2 text-[11px] text-muted-foreground">
               {agent.model && (
@@ -87,7 +90,7 @@ function AgentCard({ agent, index }: { agent: AgentWithCount; index: number }) {
                   "flex items-center gap-1",
                   agent._count.conversations > 0 && "text-foreground/80",
                 )}
-                title={`${agent._count.conversations} conversation${agent._count.conversations !== 1 ? "s" : ""}`}
+                title={t("agentsConversations", { count: agent._count.conversations })}
               >
                 <MessageSquareCode className="h-3 w-3" />
                 {agent._count.conversations}
@@ -95,6 +98,7 @@ function AgentCard({ agent, index }: { agent: AgentWithCount; index: number }) {
               <span className="ml-auto text-[10px] text-muted-foreground/70">
                 {formatDistanceToNow(new Date(agent.updatedAt), {
                   addSuffix: true,
+                  locale: t.locale === "es" ? es : undefined,
                 })}
               </span>
             </div>
@@ -111,6 +115,8 @@ function AgentCard({ agent, index }: { agent: AgentWithCount; index: number }) {
 export default function AgentsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("layout");
+  const tc = useT("common");
 
   const [registryOpen, setRegistryOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -149,14 +155,14 @@ export default function AgentsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["agents"] });
       toast({
-        title: "Success",
-        description: "Built-in agents synced successfully",
+        title: t("toastSuccess"),
+        description: t("agentsSynced"),
       });
     },
     onError: (error: Error) => {
       toast({
-        title: "Error",
-        description: error.message || "Failed to sync agents",
+        title: tc("error"),
+        description: error.message || t("agentsSyncFailed"),
         variant: "destructive",
       });
     },
@@ -186,7 +192,7 @@ export default function AgentsPage() {
 
   return (
     <>
-      <AppHeader title="Agents" />
+      <AppHeader title={t("agentsTitle")} />
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-page space-y-5 px-4 py-6">
           {/* ---- Hero ---------------------------------------------------- */}
@@ -197,11 +203,10 @@ export default function AgentsPage() {
               </div>
               <div>
                 <h1 className="text-base leading-tight font-semibold">
-                  Agents
+                  {t("agentsTitle")}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  The specialists Claude can delegate to — installed into every
-                  sandbox as native ~/.claude agents.
+                  {t("agentsIntro")}
                 </p>
               </div>
             </div>
@@ -218,20 +223,20 @@ export default function AgentsPage() {
                     syncMutation.isPending && "animate-spin",
                   )}
                 />
-                {syncMutation.isPending ? "Syncing…" : "Sync built-in"}
+                {syncMutation.isPending ? t("agentsSyncing") : t("agentsSync")}
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setRegistryOpen(true)}
-                title="Browse and install agents from aitmpl.com (Claude Code Templates)"
+                title={t("agentsRegistryTitle")}
               >
-                Browse registry
+                {t("agentsBrowseRegistry")}
               </Button>
               <Link href="/agents/new">
                 <Button size="sm" className="gap-1.5">
                   <Plus className="h-3.5 w-3.5" />
-                  New agent
+                  {t("agentsNew")}
                 </Button>
               </Link>
             </div>
@@ -244,14 +249,14 @@ export default function AgentsPage() {
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search agents by name, description or model…"
+                placeholder={t("agentsSearch")}
                 className="h-9 pl-9 text-sm"
               />
             </div>
             <div className="flex gap-1.5">
-              {filterPill("all", "All")}
-              {filterPill("custom", "Custom")}
-              {filterPill("built-in", "Built-in")}
+              {filterPill("all", t("agentsFilterAll"))}
+              {filterPill("custom", t("agentsFilterCustom"))}
+              {filterPill("built-in", t("agentsFilterBuiltIn"))}
             </div>
           </div>
 
@@ -279,10 +284,9 @@ export default function AgentsPage() {
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-violet-500/20 bg-violet-500/10">
                 <Bot className="h-6 w-6 text-violet-300" />
               </div>
-              <p className="mb-1 text-sm font-medium">No agents yet</p>
+              <p className="mb-1 text-sm font-medium">{t("agentsEmpty")}</p>
               <p className="mb-5 text-xs text-muted-foreground">
-                Create one with AI, install from the registry, or sync the
-                built-ins from ~/.claude/agents.
+                {t("agentsEmptyHint")}
               </p>
               <div className="flex gap-2">
                 <Button
@@ -291,20 +295,34 @@ export default function AgentsPage() {
                   onClick={() => syncMutation.mutate()}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Sync built-in
+                  {t("agentsSync")}
                 </Button>
                 <Link href="/agents/new">
                   <Button size="sm" className="gap-1.5">
                     <Plus className="h-3.5 w-3.5" />
-                    New agent
+                    {t("agentsNew")}
                   </Button>
                 </Link>
               </div>
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
-              Nothing matches{query.trim() ? ` "${query.trim()}"` : ""} in{" "}
-              {origin === "all" ? "the library" : `${origin} agents`}.
+              {query.trim()
+                ? t(
+                    origin === "all"
+                      ? "agentsNoMatchLibraryQuery"
+                      : origin === "custom"
+                        ? "agentsNoMatchCustomQuery"
+                        : "agentsNoMatchBuiltInQuery",
+                    { query: query.trim() },
+                  )
+                : t(
+                    origin === "all"
+                      ? "agentsNoMatchLibrary"
+                      : origin === "custom"
+                        ? "agentsNoMatchCustom"
+                        : "agentsNoMatchBuiltIn",
+                  )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

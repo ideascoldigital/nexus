@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Check, Container, Laptop } from "lucide-react";
 
+import { useT } from "@/i18n/provider";
 import { getDockerEndpoints, getHostEndpointKey } from "@/services/docker-endpoints";
 
 /**
@@ -16,7 +17,7 @@ export function DockerEndpointPicker({
   value,
   onChange,
   mountOnlyRepos,
-  title = "Which Docker",
+  title,
   description,
 }: {
   value: string | null;
@@ -27,6 +28,7 @@ export function DockerEndpointPicker({
   title?: string;
   description?: ReactNode;
 }) {
+  const t = useT("sandboxes");
   const endpoints = useQuery({
     queryKey: ["docker-endpoints"],
     queryFn: getDockerEndpoints,
@@ -43,11 +45,13 @@ export function DockerEndpointPicker({
   if (list.length === 0) {
     return isHost ? (
       <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5 text-xs text-muted-foreground">
-        This Nexus host has no Docker of its own. Register the machine it runs on (or another) under{" "}
-        <Link href="/settings?tab=cloud" className="underline underline-offset-2">
-          Settings → Cloud → Docker endpoints
-        </Link>
-        , then pick it here.
+        {t.rich("dockerPickerHostNoDocker", undefined, {
+          link: (c) => (
+            <Link href="/settings?tab=cloud" className="underline underline-offset-2">
+              {c}
+            </Link>
+          ),
+        })}
       </p>
     ) : null;
   }
@@ -60,16 +64,16 @@ export function DockerEndpointPicker({
   const options = [
     ...(isHost
       ? []
-      : [{ id: null as string | null, name: "This machine", detail: "Docker on the machine running Nexux", icon: Laptop, disabled: false }]),
+      : [{ id: null as string | null, name: t("dockerPickerThisMachine"), detail: t("dockerPickerThisMachineDetail"), icon: Laptop, disabled: false }]),
     ...list.map((ep) => ({
       id: ep.id as string | null,
       name: ep.name,
       detail: [
         ep.kind === "remote" ? ep.host.replace(/^ssh:\/\//, "") : ep.host,
-        ep.kind === "local" ? "on this machine" : null,
+        ep.kind === "local" ? t("dockerPickerOnThisMachine") : null,
         ep.arch,
-        ep.memTotalMb != null ? `${Math.round(ep.memTotalMb / 1024)} GB RAM` : null,
-        ep.lastError ? "last check failed" : null,
+        ep.memTotalMb != null ? t("dockerPickerRam", { gb: Math.round(ep.memTotalMb / 1024) }) : null,
+        ep.lastError ? t("dockerPickerLastCheckFailed") : null,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -81,11 +85,11 @@ export function DockerEndpointPicker({
   return (
     <div className="space-y-2">
       <div>
-        <h4 className="text-xs font-medium">{title}</h4>
+        <h4 className="text-xs font-medium">{title ?? t("dockerPickerTitle")}</h4>
         <p className="text-[11px] text-muted-foreground">
-          {description ?? "Another machine's CPU and memory, this dashboard."}{" "}
+          {description ?? t("dockerPickerDescription")}{" "}
           <Link href="/settings?tab=cloud" className="underline underline-offset-2">
-            Manage endpoints
+            {t("dockerPickerManage")}
           </Link>
         </p>
       </div>
@@ -120,9 +124,7 @@ export function DockerEndpointPicker({
       </div>
       {mountOnly && list.some((ep) => ep.kind === "remote") && (
         <p className="text-[11px] text-amber-300/90">
-          Other machines can&apos;t see local folders ({mountOnlyRepos.join(", ")}) —
-          give {mountOnlyRepos.length === 1 ? "it" : "them"} a clone URL to run
-          there.
+          {t("dockerPickerMountOnly", { count: mountOnlyRepos.length, repos: mountOnlyRepos.join(", ") })}
         </p>
       )}
     </div>

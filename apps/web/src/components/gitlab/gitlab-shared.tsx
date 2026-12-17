@@ -29,6 +29,7 @@ import {
 import { BrandIcon } from "@/components/ui/brand-icon";
 import { Check, ChevronsUpDown, CircleCheck, CircleDot } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
 
 /** A registered GitLab server (a `ConnectedAccount` with providerType gitlab). */
 export interface GitLabAccount {
@@ -151,10 +152,11 @@ export function GitLabAccountSelect({
   onChange: (accountId: string) => void;
   className?: string;
 }) {
+  const t = useT("integrations");
   return (
     <Select value={value} onValueChange={(v) => onChange(v ?? "")}>
       <SelectTrigger className={cn("w-52", className)}>
-        <SelectValue placeholder="GitLab server">
+        <SelectValue placeholder={t("glServerPlaceholder")}>
           {(v: unknown) =>
             accounts.find((a) => a.id === v)?.label ?? String(v ?? "")
           }
@@ -224,6 +226,7 @@ function SearchCombobox<T>({
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const debounced = useDebounced(term);
+  const t = useT("integrations");
 
   useEffect(() => {
     onSearch(debounced);
@@ -263,7 +266,7 @@ function SearchCombobox<T>({
             onValueChange={setTerm}
           />
           <CommandList>
-            <CommandEmpty>{isLoading ? "Searching…" : emptyLabel}</CommandEmpty>
+            <CommandEmpty>{isLoading ? t("glSearching") : emptyLabel}</CommandEmpty>
             {items.map((item) => {
               const key = keyOf(item);
               const hint = hintOf?.(item);
@@ -319,6 +322,7 @@ export function GitLabProjectPicker({
   className?: string;
 }) {
   const [search, setSearch] = useState("");
+  const t = useT("integrations");
   const looksLikePath = /^[^\s/]+(\/[^\s/]+)+$/.test(search.trim());
 
   const { data: projects = [], isLoading } = useQuery<GitLabProjectSummary[]>({
@@ -356,9 +360,9 @@ export function GitLabProjectPicker({
       hintOf={(p) => (p.open_issues_count ? String(p.open_issues_count) : null)}
       onSelect={onChange}
       onSearch={setSearch}
-      placeholder="Search projects, or paste group/project…"
+      placeholder={t("glSearchProjects")}
       triggerLabel={value?.path_with_namespace ?? null}
-      emptyLabel="No project found."
+      emptyLabel={t("glNoProjectFound")}
       disabled={!accountId}
       className={className}
     />
@@ -381,6 +385,7 @@ export function GitLabGroupPicker({
   className?: string;
 }) {
   const [search, setSearch] = useState("");
+  const t = useT("integrations");
 
   const { data: groups = [], isLoading } = useQuery<GitLabGroupSummary[]>({
     queryKey: ["gitlab-groups", accountId, search],
@@ -410,9 +415,9 @@ export function GitLabGroupPicker({
       labelOf={(g) => g.full_path}
       onSelect={onChange}
       onSearch={setSearch}
-      placeholder="Search groups and subgroups…"
+      placeholder={t("glSearchGroups")}
       triggerLabel={value?.full_path ?? null}
-      emptyLabel="No group found."
+      emptyLabel={t("glNoGroupFound")}
       disabled={!accountId}
       className={className}
     />
@@ -441,6 +446,7 @@ export function GitLabEpicPicker({
   className?: string;
 }) {
   const [search, setSearch] = useState("");
+  const t = useT("integrations");
 
   const { data: epics = [], isLoading } = useQuery<CachedGitLabEpic[]>({
     queryKey: ["gitlab-epics", accountId, group?.id, search],
@@ -470,12 +476,12 @@ export function GitLabEpicPicker({
       selectedKey={value ? String(value.epicId) : null}
       keyOf={(e) => String(e.epicId)}
       labelOf={(e) => `&${e.epicIid}  ${e.title}`}
-      hintOf={(e) => (e.state === "closed" ? "closed" : null)}
+      hintOf={(e) => (e.state === "closed" ? t("glEpicClosed") : null)}
       onSelect={onChange}
       onSearch={setSearch}
-      placeholder="Search epics…"
+      placeholder={t("glSearchEpics")}
       triggerLabel={value ? `&${value.epicIid}  ${value.title}` : null}
-      emptyLabel="No epic cached — sync this group first."
+      emptyLabel={t("glNoEpicCached")}
       disabled={!group}
       className={className}
     />
@@ -483,17 +489,18 @@ export function GitLabEpicPicker({
 }
 
 /** Empty state shared by both surfaces when no server is registered yet. */
-export function NoGitLabServer({ action }: { action: string }) {
+export function NoGitLabServer({ message }: { message: string }) {
+  const t = useT("integrations");
   return (
     <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
       <BrandIcon brand="gitlab" className="h-8 w-8 mx-auto mb-2 opacity-40" />
-      Select a GitLab server to {action}.
+      {message}
       <br />
       <a
         href="/settings?tab=integrations"
         className="text-primary hover:underline mt-1 inline-block"
       >
-        Add a server in Settings →
+        {t("glAddServerInSettings")}
       </a>
     </div>
   );

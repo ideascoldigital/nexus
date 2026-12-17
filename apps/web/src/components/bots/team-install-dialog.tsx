@@ -16,6 +16,8 @@ import { useState } from "react";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { channelsFor } from "@/lib/bot-channels";
 import { cn } from "@/lib/utils";
 import { installTeamFolder, previewTeamFolder, type TeamInstalled, type TeamPreview } from "@/services/teams-api";
@@ -24,6 +26,8 @@ type Props = { open: boolean; onClose: () => void; onInstalled?: (botId: string)
 
 export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
   const { toast } = useToast();
+  const t = useT("teams");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [dir, setDir] = useState("");
   const [preview, setPreview] = useState<TeamPreview | null>(null);
@@ -40,7 +44,7 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
     },
     onError: (err) => {
       setPreview(null);
-      toast({ title: "I could not read that folder", description: msg(err), variant: "destructive" });
+      toast({ title: t("installReadFailed"), description: msg(err), variant: "destructive" });
     },
   });
 
@@ -52,7 +56,7 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
       qc.invalidateQueries({ queryKey: ["teams"] });
       qc.invalidateQueries({ queryKey: ["bots"] });
     },
-    onError: (err) => toast({ title: "I could not install it", description: msg(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("installFailed"), description: msg(err), variant: "destructive" }),
   });
 
   const close = () => {
@@ -71,7 +75,7 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{done ? `Done: ${preview?.team}` : "Install a team"}</DialogTitle>
+          <DialogTitle>{done ? t("installDoneTitle", { team: preview?.team ?? "" }) : t("installTitle")}</DialogTitle>
         </DialogHeader>
 
         {done ? (
@@ -80,7 +84,7 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
           <div className="min-w-0 space-y-4">
             <div>
               <label htmlFor="team-dir" className="mb-1.5 block text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                Folder
+                {t("installFolder")}
               </label>
               <div className="flex gap-2">
                 <input
@@ -101,11 +105,11 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                   className="flex shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-3.5 text-[13px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
                 >
                   {read.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  See what it brings
+                  {t("installSeeWhatItBrings")}
                 </button>
               </div>
               <p className="mt-1.5 text-[11.5px] text-muted-foreground">
-                The path on this computer to the folder with its <span className="font-mono">TEAM.md</span> and its skills.
+                {t.rich("installFolderHint", undefined, { code: (c) => <span className="font-mono">{c}</span> })}
               </p>
             </div>
 
@@ -117,12 +121,12 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                     {preview.tagline && <p className="text-[12.5px] text-muted-foreground">{preview.tagline}</p>}
                   </div>
 
-                  <Brings icon={<Bot className="h-3.5 w-3.5" />} label={`${preview.bots.length} bots`}>
+                  <Brings icon={<Bot className="h-3.5 w-3.5" />} label={t("installBots", { count: preview.bots.length })}>
                     {preview.bots.map((b) => (
                       <li key={b.name}>
                         <span className="text-foreground">{b.name}</span>
                         {b.role ? ` — ${b.role}` : ""}
-                        {!b.needsComputer && <span className="text-muted-foreground"> · no computer</span>}
+                        {!b.needsComputer && <span className="text-muted-foreground"> · {t("installNoComputer")}</span>}
                       </li>
                     ))}
                   </Brings>
@@ -130,15 +134,15 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                   {preview.skills.length > 0 && (
                     <Brings
                       icon={<Sparkles className="h-3.5 w-3.5" />}
-                      label={`${preview.skills.length} skills`}
-                      note="the judgement that travels with the team"
+                      label={t("installSkills", { count: preview.skills.length })}
+                      note={t("installSkillsNote")}
                     >
                       <li className="font-mono text-[11.5px]">{preview.skills.join(" · ")}</li>
                     </Brings>
                   )}
 
                   {preview.store && (
-                    <Brings icon={<FileSpreadsheet className="h-3.5 w-3.5" />} label="One sheet">
+                    <Brings icon={<FileSpreadsheet className="h-3.5 w-3.5" />} label={t("installOneSheet")}>
                       <li>
                         «{preview.store.name}» — {preview.store.tabs.join(", ")}
                       </li>
@@ -146,18 +150,18 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                   )}
 
                   {preview.routines.length > 0 && (
-                    <Brings icon={<CalendarClock className="h-3.5 w-3.5" />} label={`${preview.routines.length} rutinas`}>
+                    <Brings icon={<CalendarClock className="h-3.5 w-3.5" />} label={t("installRoutines", { count: preview.routines.length })}>
                       {preview.routines.map((r, i) => (
                         <li key={i}>
-                          <span className="text-foreground">{r.bot}</span> · {r.name || "unnamed"} — {r.when}
+                          <span className="text-foreground">{r.bot}</span> · {r.name || t("installUnnamed")} — {r.when}
                         </li>
                       ))}
                     </Brings>
                   )}
 
                   {Object.keys(preview.limits).length > 0 && (
-                    <Brings icon={<Gauge className="h-3.5 w-3.5" />} label="Limits">
-                      <li>{limitsLine(preview.limits)}</li>
+                    <Brings icon={<Gauge className="h-3.5 w-3.5" />} label={t("installLimits")}>
+                      <li>{limitsLine(t, preview.limits)}</li>
                     </Brings>
                   )}
                 </div>
@@ -165,10 +169,10 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                 {options.length > 0 && (
                   <div>
                     <p className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                      Where they write
+                      {t("installWhereTheyWrite")}
                     </p>
                     <p className="mb-2 text-[11.5px] text-muted-foreground">
-                      The team asks for a {need} channel. Which one is your call.
+                      {t("installChannelAsk", { need: need ?? "" })}
                     </p>
                     <div className="space-y-1.5">
                       {options.map((c) => (
@@ -201,17 +205,17 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                 {preview.store && (
                   <div>
                     <label htmlFor="team-sheet" className="mb-1.5 block text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                      Sheet to keep it in (optional)
+                      {t("installSheetLabel")}
                     </label>
                     <input
                       id="team-sheet"
                       value={sheetId}
                       onChange={(e) => setSheetId(e.target.value)}
-                      placeholder="The id of a sheet you already have"
+                      placeholder={t("installSheetPlaceholder")}
                       className="w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-[12.5px] outline-none focus:border-foreground/30"
                     />
                     <p className="mt-1.5 text-[11.5px] text-muted-foreground">
-                      Leave it empty and the bot asks you for it the day it needs it: Nexus cannot create a sheet yet.
+                      {t("installSheetHint")}
                     </p>
                   </div>
                 )}
@@ -231,10 +235,10 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
 
             <div className="flex items-center gap-3 border-t border-border pt-3">
               <p className="mr-auto text-[11.5px] text-muted-foreground">
-                {preview ? "Nothing is written until you press Install." : ""}
+                {preview ? t("installNothingWritten") : ""}
               </p>
               <button type="button" onClick={close} className="text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-                Cancel
+                {tc("cancel")}
               </button>
               <button
                 type="button"
@@ -243,7 +247,7 @@ export function TeamInstallDialog({ open, onClose, onInstalled }: Props) {
                 className="flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-85 disabled:opacity-50"
               >
                 {install.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Install
+                {t("installButton")}
               </button>
             </div>
           </div>
@@ -278,12 +282,16 @@ function Brings({
 
 /** What picking a browser channel actually commits the person to: a phone, scanned on a bot's screen. */
 function ChannelWarning({ id }: { id: string }) {
+  const t = useT("teams");
   const c = channelsFor("messaging").find((x) => x.id === id);
   if (!c?.caps.browser) return null;
   return (
     <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
-      The session will live on a bot&apos;s computer: when this is done I open its screen, it goes to{" "}
-      <span className="font-mono">{c.url?.replace("https://", "")}</span> and you scan the code with your phone.
+      {t.rich(
+        "installChannelWarning",
+        { url: c.url?.replace("https://", "") ?? "" },
+        { code: (chunks) => <span className="font-mono">{chunks}</span> },
+      )}
     </p>
   );
 }
@@ -297,14 +305,20 @@ function Installed({
   onOpenBot?: (botId: string) => void;
   onClose: () => void;
 }) {
+  const t = useT("teams");
+  const tc = useT("common");
   return (
     <div className="min-w-0 space-y-3">
       <p className="text-[13px] text-muted-foreground">
-        {done.bots.length} bots, {done.skillsAdded.length} skills and {done.routines} routines. They are in your list now.
+        {t("installedSummary", {
+          bots: done.bots.length,
+          skills: done.skillsAdded.length,
+          routines: done.routines,
+        })}
       </p>
       {done.skillsKept.length > 0 && (
         <p className="text-[12.5px] text-muted-foreground">
-          You already had a skill named {done.skillsKept.join(", ")}: I kept yours.
+          {t("installedSkillsKept", { names: done.skillsKept.join(", ") })}
         </p>
       )}
       {done.notes.length > 0 && (
@@ -316,7 +330,7 @@ function Installed({
       )}
       <div className="flex items-center justify-end gap-3 border-t border-border pt-3">
         <button type="button" onClick={onClose} className="text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-          Close
+          {tc("close")}
         </button>
         {done.bots[0] && onOpenBot && (
           <button
@@ -327,7 +341,7 @@ function Installed({
             }}
             className="h-9 rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-85"
           >
-            Open {done.bots[0].name}
+            {t("installedOpenBot", { name: done.bots[0].name })}
           </button>
         )}
       </div>
@@ -335,13 +349,13 @@ function Installed({
   );
 }
 
-function limitsLine(l: TeamPreview["limits"]): string {
+function limitsLine(t: Translator<"teams">, l: TeamPreview["limits"]): string {
   return [
-    l.newRowsPerDay ? `${l.newRowsPerDay} new a day` : "",
-    l.maxTouches ? `${l.maxTouches} touches per prospect` : "",
-    l.perProspectPerDay ? `${l.perProspectPerDay} a day each` : "",
-    l.hours ? `only between ${l.hours}` : "",
-    l.stopAfter ? `stops after ${l.stopAfter} with no answer` : "",
+    l.newRowsPerDay ? t("limitNewPerDay", { n: l.newRowsPerDay }) : "",
+    l.maxTouches ? t("limitMaxTouches", { n: l.maxTouches }) : "",
+    l.perProspectPerDay ? t("limitPerProspectPerDay", { n: l.perProspectPerDay }) : "",
+    l.hours ? t("limitHours", { hours: l.hours }) : "",
+    l.stopAfter ? t("limitStopAfter", { n: l.stopAfter }) : "",
   ]
     .filter(Boolean)
     .join(" · ");

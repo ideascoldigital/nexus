@@ -13,6 +13,9 @@ import {
   type ProjectDocument,
   type Section,
 } from "@/services/definition";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
+import { definerRoleLabel } from "./multi-role-chat";
 import { RevisionDrawer } from "./revision-drawer";
 import ReactMarkdown from "react-markdown";
 
@@ -20,6 +23,12 @@ const STATUS_CLASS: Record<string, string> = {
   empty: "bg-muted text-muted-foreground",
   draft: "bg-amber-500/15 text-amber-400",
   approved: "bg-emerald-500/15 text-emerald-400",
+};
+
+const STATUS_LABEL_KEYS: Record<string, Key<"features">> = {
+  empty: "sectionStatusEmpty",
+  draft: "sectionStatusDraft",
+  approved: "sectionStatusApproved",
 };
 
 function SectionCard({
@@ -31,6 +40,8 @@ function SectionCard({
   section: Section;
   onOpenHistory: (s: Section) => void;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(section.content);
@@ -57,10 +68,10 @@ function SectionCard({
             {section.title}
           </CardTitle>
           <span className={`shrink-0 text-[10px] px-2 py-0.5 rounded-full ${STATUS_CLASS[section.status]}`}>
-            {section.status}
+            {STATUS_LABEL_KEYS[section.status] ? t(STATUS_LABEL_KEYS[section.status]!) : section.status}
           </span>
           <span className="hidden truncate text-[10px] text-muted-foreground sm:inline">
-            owner: {section.ownerRole}
+            {t("sectionOwner", { role: definerRoleLabel(t, section.ownerRole) })}
           </span>
         </div>
         <div className="flex shrink-0 gap-1">
@@ -70,7 +81,7 @@ function SectionCard({
             className="h-7 text-[11px]"
             onClick={() => onOpenHistory(section)}
           >
-             History
+             {t("sectionHistory")}
           </Button>
           {editing ? (
             <>
@@ -83,7 +94,7 @@ function SectionCard({
                   setEditing(false);
                 }}
               >
-                Cancel
+                {tc("cancel")}
               </Button>
               <Button
                 size="sm"
@@ -91,7 +102,7 @@ function SectionCard({
                 disabled={save.isPending}
                 onClick={() => save.mutate()}
               >
-                {save.isPending ? "Saving" : "Save"}
+                {save.isPending ? tc("saving") : tc("save")}
               </Button>
             </>
           ) : (
@@ -101,7 +112,7 @@ function SectionCard({
               className="h-7 text-[11px]"
               onClick={() => setEditing(true)}
             >
-              Edit
+              {tc("edit")}
             </Button>
           )}
         </div>
@@ -120,7 +131,7 @@ function SectionCard({
           </div>
         ) : (
           <p className="text-xs text-muted-foreground italic">
-            Empty — talk to the specialists or edit manually.
+            {t("sectionEmpty")}
           </p>
         )}
       </CardContent>
@@ -135,6 +146,7 @@ export function DocumentViewer({
   projectId: string;
   selectedPhaseKey: string | null;
 }) {
+  const t = useT("features");
   const { data: doc, isLoading } = useQuery<ProjectDocument>({
     queryKey: ["definer-document", projectId],
     queryFn: () => getDocument(projectId),
@@ -164,7 +176,7 @@ export function DocumentViewer({
     return (
       <Card className="border-border/50">
         <CardContent className="py-12 text-center text-xs text-muted-foreground">
-          Document not initialized.
+          {t("documentNotInitialized")}
         </CardContent>
       </Card>
     );
@@ -176,7 +188,7 @@ export function DocumentViewer({
         {sections.length === 0 ? (
           <Card className="border-border/50">
             <CardContent className="py-8 text-center text-xs text-muted-foreground">
-              No sections in this phase.
+              {t("documentNoSections")}
             </CardContent>
           </Card>
         ) : (

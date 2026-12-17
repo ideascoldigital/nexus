@@ -9,6 +9,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 export function ConfirmCard({
   botId,
@@ -23,6 +24,8 @@ export function ConfirmCard({
   detail: string;
   disabled: boolean;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const qc = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
@@ -34,11 +37,11 @@ export function ConfirmCard({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ decision }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Could not send the answer");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? t("confirmCardSendFailed"));
       qc.invalidateQueries({ queryKey: ["bot-feed", botId] });
       qc.invalidateQueries({ queryKey: ["bots"] });
     } catch (err) {
-      toast({ title: "Not sent", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      toast({ title: t("confirmCardNotSent"), description: err instanceof Error ? err.message : undefined, variant: "destructive" });
     } finally {
       setBusy(null);
     }
@@ -53,10 +56,10 @@ export function ConfirmCard({
       <div className="flex gap-2 pt-3">
         <Button size="sm" className="rounded-full" disabled={disabled || busy !== null} onClick={() => decide("approve")}>
           {busy === "approve" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Confirm
+          {tc("confirm")}
         </Button>
         <Button size="sm" variant="secondary" className="rounded-full" disabled={disabled || busy !== null} onClick={() => decide("cancel")}>
-          Cancel
+          {tc("cancel")}
         </Button>
       </div>
     </div>

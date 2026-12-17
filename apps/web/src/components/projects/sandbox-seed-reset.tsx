@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { getSandboxSeeds, resetSandboxData } from "@/services/seeds";
 
 export function SandboxSeedResetDialog({
@@ -35,6 +36,8 @@ export function SandboxSeedResetDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { toast } = useToast();
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [runSetup, setRunSetup] = useState(true);
   const seeds = useQuery({
@@ -50,17 +53,19 @@ export function SandboxSeedResetDialog({
       const failed = res.services.filter((s) => !s.ok);
       toast(
         res.ok
-          ? { title: "Data reset", description: res.services.map((s) => `${s.service}: ${s.message}`).join(" · ") }
+          ? { title: t("seedResetDone"), description: res.services.map((s) => `${s.service}: ${s.message}`).join(" · ") }
           : {
-              title: failed.length ? `Reset failed for ${failed.map((s) => s.service).join(", ")}` : "Data reset, but setup is still failing",
+              title: failed.length
+                ? t("seedResetFailedFor", { services: failed.map((s) => s.service).join(", ") })
+                : t("seedResetSetupStillFailing"),
               description: failed.length
                 ? failed.map((s) => s.message).join(" · ")
-                : `Setup failed for ${res.setup?.failed.join(", ")} — open the bootstrap log for the reason.`,
+                : t("seedResetSetupFailedFor", { repos: res.setup?.failed.join(", ") ?? "" }),
               variant: "destructive",
             },
       );
     },
-    onError: (err: Error) => toast({ title: "Could not reset the data", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: t("seedResetCouldNot"), description: err.message, variant: "destructive" }),
   });
 
   const list = seeds.data ?? [];
@@ -69,19 +74,17 @@ export function SandboxSeedResetDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <Database className="h-4 w-4" /> Reset data in {sandboxName}?
+            <Database className="h-4 w-4" /> {t("seedResetTitle", { name: sandboxName })}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Each database below is emptied and restored from the project&apos;s seed. Anything written to it in
-            this sandbox is lost; the code and the rest of the sandbox are untouched.
+            {t("seedResetDescription")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {seeds.isLoading ? (
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         ) : list.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            None of this sandbox&apos;s services has seed data. Attach a backup to a database service on the Stack
-            canvas.
+            {t("seedResetNoSeeds")}
           </p>
         ) : (
           <div className="space-y-3">
@@ -95,9 +98,9 @@ export function SandboxSeedResetDialog({
             </ul>
             <label className="flex items-center justify-between gap-3 text-sm">
               <span>
-                Re-run the repos&apos; install step afterwards
+                {t("seedResetRerunInstall")}
                 <span className="block text-xs text-muted-foreground">
-                  Where migrations run — so this branch&apos;s schema changes apply to the seed again.
+                  {t("seedResetRerunInstallHint")}
                 </span>
               </span>
               <Switch checked={runSetup} onCheckedChange={setRunSetup} disabled={reset.isPending} />
@@ -105,7 +108,7 @@ export function SandboxSeedResetDialog({
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={reset.isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={reset.isPending}>{tc("cancel")}</AlertDialogCancel>
           <Button
             variant="destructive"
             disabled={reset.isPending || list.length === 0}
@@ -114,10 +117,10 @@ export function SandboxSeedResetDialog({
             {reset.isPending ? (
               <>
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                {runSetup ? "Restoring and installing…" : "Restoring…"}
+                {runSetup ? t("seedResetRestoringInstalling") : t("seedResetRestoring")}
               </>
             ) : (
-              "Reset data"
+              t("seedResetButton")
             )}
           </Button>
         </AlertDialogFooter>

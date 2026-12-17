@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getPhases, setPhaseStatus, type Phase, type PhaseStatus } from "@/services/definition";
 import { Lock, Play, CheckCircle2, RotateCcw } from "lucide-react";
+import { useT } from "@/i18n/provider";
 
-const STATUS_LABEL: Record<PhaseStatus, string> = {
-  locked: "Locked",
-  active: "Active",
-  completed: "Done",
-  revisiting: "Revisiting",
-};
+const STATUS_LABEL_KEYS = {
+  locked: "definerPhaseLocked",
+  active: "definerPhaseActive",
+  completed: "definerPhaseDone",
+  revisiting: "definerPhaseRevisiting",
+} as const satisfies Record<PhaseStatus, string>;
 
 const STATUS_CLASS: Record<PhaseStatus, string> = {
   locked: "bg-muted text-muted-foreground",
@@ -22,9 +23,10 @@ const STATUS_CLASS: Record<PhaseStatus, string> = {
 };
 
 function StatusBadge({ status }: { status: PhaseStatus }) {
+  const t = useT("features");
   return (
     <span className={`text-[10px] px-2 py-0.5 rounded-full ${STATUS_CLASS[status]}`}>
-      {STATUS_LABEL[status]}
+      {t(STATUS_LABEL_KEYS[status])}
     </span>
   );
 }
@@ -38,6 +40,7 @@ export function PhaseNavigator({
   selectedPhaseKey: string | null;
   onSelectPhase: (key: string) => void;
 }) {
+  const t = useT("features");
   const queryClient = useQueryClient();
   const { data: phases, isLoading } = useQuery({
     queryKey: ["definer-phases", projectId],
@@ -56,7 +59,7 @@ export function PhaseNavigator({
     return (
       <Card className="border-border/50">
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium">Phases</CardTitle>
+          <CardTitle className="text-sm font-medium">{t("phaseTitle")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -70,7 +73,7 @@ export function PhaseNavigator({
   return (
     <Card className="border-border/50">
       <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-medium">Phases</CardTitle>
+        <CardTitle className="text-sm font-medium">{t("phaseTitle")}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
         {phases?.map((phase: Phase) => {
@@ -108,7 +111,7 @@ export function PhaseNavigator({
                   }}
                   disabled={phase.status === "active" || mutate.isPending}
                 >
-                  <Play className="h-3 w-3 mr-1" /> Active
+                  <Play className="h-3 w-3 mr-1" /> {t("definerPhaseActive")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -120,7 +123,7 @@ export function PhaseNavigator({
                   }}
                   disabled={mutate.isPending}
                 >
-                  <RotateCcw className="h-3 w-3 mr-1" /> Revisit
+                  <RotateCcw className="h-3 w-3 mr-1" /> {t("definerPhaseRevisit")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -132,7 +135,7 @@ export function PhaseNavigator({
                   }}
                   disabled={mutate.isPending}
                 >
-                  <CheckCircle2 className="h-3 w-3 mr-1" /> Done
+                  <CheckCircle2 className="h-3 w-3 mr-1" /> {t("definerPhaseDone")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -144,7 +147,7 @@ export function PhaseNavigator({
                   }}
                   disabled={mutate.isPending}
                 >
-                  <Lock className="h-3 w-3 mr-1" /> Lock
+                  <Lock className="h-3 w-3 mr-1" /> {t("definerPhaseLock")}
                 </Button>
               </div>
             </div>

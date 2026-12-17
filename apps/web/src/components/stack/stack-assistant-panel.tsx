@@ -11,6 +11,8 @@ import { oneDark } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { AssistantChat } from "@/components/assistant/assistant-panel";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import type { AssistantEvent } from "@/services/assistant";
 import { getStackAssistantState } from "@/services/stack";
 import { parseStackSuggestions } from "@/lib/stack/suggestions";
@@ -43,35 +45,39 @@ const MARKDOWN_COMPONENTS = {
   },
 };
 
-export function describePatch(s: StackSuggestion): string {
+export function describePatch(t: Translator<"features">, s: StackSuggestion): string {
   const parts: string[] = [];
   const p = s.patch ?? {};
   // A new repo node carries its name here; without this line a suggestion that
   // only creates a node (no patch fields) reads as "no changes".
   if (s.createNode) {
     parts.push(
-      `new node ${s.createNode.name}${s.createNode.workdir ? ` (${s.createNode.workdir})` : ""}`,
+      s.createNode.workdir
+        ? t("patchNewNodeWorkdir", { name: s.createNode.name, workdir: s.createNode.workdir })
+        : t("patchNewNode", { name: s.createNode.name }),
     );
   }
   if (s.createService) {
     parts.push(
-      `new service ${s.createService.name ?? s.createService.catalogKey ?? s.createService.image}`
+      t("patchNewService", {
+        name: s.createService.name ?? s.createService.catalogKey ?? s.createService.image ?? "",
+      }),
     );
   }
-  if (p.runMode) parts.push(`mode → ${p.runMode}`);
-  if (p.localCommand) parts.push(`cmd → ${p.localCommand}`);
-  if (p.command) parts.push(`command → ${p.command}`);
-  if (p.image) parts.push(`image → ${p.image}`);
-  if (p.dockerfile) parts.push(`dockerfile → ${p.dockerfile}`);
+  if (p.runMode) parts.push(t("patchMode", { value: p.runMode }));
+  if (p.localCommand) parts.push(t("patchCmd", { value: p.localCommand }));
+  if (p.command) parts.push(t("patchCommand", { value: p.command }));
+  if (p.image) parts.push(t("patchImage", { value: p.image }));
+  if (p.dockerfile) parts.push(t("patchDockerfile", { value: p.dockerfile }));
   if (p.ports?.length) {
-    parts.push(`ports ${p.ports.map((x) => `${x.host}:${x.container}`).join(", ")}`);
+    parts.push(t("patchPorts", { ports: p.ports.map((x) => `${x.host}:${x.container}`).join(", ") }));
   }
-  if (p.env?.length) parts.push(`${p.env.length} env var(s)`);
-  if (p.volumes?.length) parts.push(`${p.volumes.length} volume(s)`);
+  if (p.env?.length) parts.push(t("patchEnv", { count: p.env.length }));
+  if (p.volumes?.length) parts.push(t("patchVolumes", { count: p.volumes.length }));
   // Named, not counted: an arrow to the wrong service is the kind of mistake a
   // reviewer can only catch if they can see which one.
-  if (s.dependsOn?.length) parts.push(`needs ${s.dependsOn.join(", ")}`);
-  return parts.join(" · ") || "no changes";
+  if (s.dependsOn?.length) parts.push(t("stackListNeeds", { deps: s.dependsOn.join(", ") }));
+  return parts.join(" · ") || t("patchNoChanges");
 }
 
 export function SuggestionCard({
@@ -83,6 +89,7 @@ export function SuggestionCard({
   onApply: (s: StackSuggestion) => void;
   applied: boolean;
 }) {
+  const t = useT("features");
   return (
     <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5 space-y-1.5">
       <div className="flex items-start gap-1.5">
@@ -90,7 +97,7 @@ export function SuggestionCard({
         <span className="text-sm flex-1">{suggestion.reason}</span>
       </div>
       <div className="text-xs font-mono text-muted-foreground ml-5 break-all">
-        {describePatch(suggestion)}
+        {describePatch(t, suggestion)}
       </div>
       <div className="flex justify-end">
         <Button
@@ -102,10 +109,10 @@ export function SuggestionCard({
         >
           {applied ? (
             <>
-              Applied
+              {t("suggestionApplied")}
             </>
           ) : (
-            "Apply to canvas"
+            t("suggestionApply")
           )}
         </Button>
       </div>
@@ -125,6 +132,8 @@ type Props = {
  * parsed out of each reply.
  */
 export function StackAssistantPanel({ projectId, onApplySuggestion }: Props) {
+  const t = useT("features");
+  const tc = useT("common");
   const { toast } = useToast();
   const [appliedKeys, setAppliedKeys] = useState<Set<string>>(new Set());
   const stateQuery = useQuery({
@@ -135,7 +144,7 @@ export function StackAssistantPanel({ projectId, onApplySuggestion }: Props) {
   const handleApply = (key: string, s: StackSuggestion) => {
     if (onApplySuggestion(s)) {
       setAppliedKeys((prev) => new Set(prev).add(key));
-      toast({ title: "Suggestion applied — review and Save" });
+      toast({ title: t("assistantSuggestionApplied") });
     }
   };
 
@@ -168,34 +177,35 @@ export function StackAssistantPanel({ projectId, onApplySuggestion }: Props) {
     <div className="flex h-full w-full min-w-0 flex-col bg-card/40">
       {stateQuery.data && !stateQuery.data.indexStatus.indexed ? (
         <div className="border-b bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
-          Search index not built — answers improve if you build it in the{" "}
-          <Link href={`/projects/${projectId}?tab=search`} className="underline">
-            Search tab
-          </Link>
-          .
+          {t.rich("assistantNoIndex", undefined, {
+            link: (c) => (
+              <Link href={`/projects/${projectId}?tab=search`} className="underline">
+                {c}
+              </Link>
+            ),
+          })}
         </div>
       ) : null}
       {stateQuery.isLoading || !stateQuery.data ? (
         <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
           <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-          Loading...
+          {tc("loading")}
         </div>
       ) : (
         <AssistantChat
           threadId={stateQuery.data.threadId}
           contextProjectId={projectId}
           renderAssistant={renderAssistant}
-          placeholder="Ask about your stack… (Enter to send)"
+          placeholder={t("assistantPlaceholder")}
           emptyState={
             <p className="px-4 pt-6 text-center text-sm text-muted-foreground">
-              Ask how to run this project — I can read your repos, search the code, propose node configs you can
-              apply to the canvas, and validate or repair the stack.
+              {t("assistantEmpty")}
             </p>
           }
           starters={[
-            "How do I run this project for development?",
-            "Which services does this stack need?",
-            "Set up the repos on the canvas for me",
+            t("assistantStarterRun"),
+            t("assistantStarterServices"),
+            t("assistantStarterSetup"),
           ]}
         />
       )}

@@ -12,48 +12,77 @@ import {
   Milestone,
   NotebookPen,
 } from "lucide-react";
+import { useT } from "@/i18n/provider";
+import type { Key, Translator } from "@/i18n/translate";
 import type { FeatureWithCounts } from "@/services/features";
 import type { FeatureStatus, FeaturePriority } from "@/types";
 
 const statusConfig: Record<
   FeatureStatus,
-  { label: string; className: string }
+  { labelKey: Key<"features">; className: string }
 > = {
   backlog: {
-    label: "Backlog",
+    labelKey: "featureStatusBacklog",
     className: "bg-slate-500/10 text-slate-400 border-slate-500/20",
   },
   todo: {
-    label: "Todo",
+    labelKey: "featureStatusTodo",
     className: "bg-blue-500/10 text-blue-400 border-blue-500/20",
   },
   queued: {
-    label: "Queue",
+    labelKey: "featureStatusQueued",
     className: "bg-primary/10 text-primary border-primary/30",
   },
   in_progress: {
-    label: "In Progress",
+    labelKey: "featureStatusInProgress",
     className: "bg-amber-500/10 text-amber-400 border-amber-500/20",
   },
   in_review: {
-    label: "In Review",
+    labelKey: "featureStatusInReview",
     className: "bg-violet-500/10 text-violet-400 border-violet-500/20",
   },
   done: {
-    label: "Done",
+    labelKey: "featureStatusDone",
     className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
   },
 };
 
 const priorityConfig: Record<
   FeaturePriority,
-  { label: string; dotClassName: string }
+  { labelKey: Key<"features">; dotClassName: string }
 > = {
-  low: { label: "Low", dotClassName: "bg-slate-400" },
-  medium: { label: "Medium", dotClassName: "bg-blue-400" },
-  high: { label: "High", dotClassName: "bg-amber-400" },
-  urgent: { label: "Urgent", dotClassName: "bg-red-400 animate-pulse" },
+  low: { labelKey: "featurePriorityLow", dotClassName: "bg-slate-400" },
+  medium: { labelKey: "featurePriorityMedium", dotClassName: "bg-blue-400" },
+  high: { labelKey: "featurePriorityHigh", dotClassName: "bg-amber-400" },
+  urgent: { labelKey: "featurePriorityUrgent", dotClassName: "bg-red-400 animate-pulse" },
 };
+
+const PLAN_STATUS_KEYS: Record<string, Key<"features">> = {
+  draft: "planStatusDraft",
+  pending_review: "planStatusPendingReview",
+  approved: "planStatusApproved",
+  rejected: "planStatusRejected",
+};
+
+const RUN_STATUS_KEYS: Record<string, Key<"features">> = {
+  queued: "runStatusQueued",
+  running: "runStatusRunning",
+  completed: "runStatusCompleted",
+  error: "runStatusError",
+  canceled: "runStatusCanceled",
+};
+
+/** A sandbox task's status; one this list does not know shows as stored. */
+export function runStatusLabel(t: Translator<"features">, status: string): string {
+  const key = RUN_STATUS_KEYS[status];
+  return key ? t(key) : status;
+}
+
+/** A plan's stored status ("pending_review") as the reader sees it. */
+export function planStatusLabel(t: Translator<"features">, status: string): string {
+  const key = PLAN_STATUS_KEYS[status];
+  return key ? t(key) : status.replace("_", " ");
+}
 
 /** "MR !280" / "PR #12" out of the link — the number is the identity. */
 export function prLabel(url: string): string {
@@ -78,6 +107,7 @@ export function FeatureCard({
   onRun,
   onDragStart,
 }: FeatureCardProps) {
+  const t = useT("features");
   const status = statusConfig[feature.status as FeatureStatus] ?? statusConfig.backlog;
   const priority = priorityConfig[feature.priority as FeaturePriority] ?? priorityConfig.medium;
   const conversationCount = feature._count.conversations;
@@ -107,14 +137,14 @@ export function FeatureCard({
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={cn("h-2 w-2 rounded-full shrink-0", priority.dotClassName)}
-              title={priority.label}
+              title={t(priority.labelKey)}
             />
             <span className="text-sm font-medium truncate">{feature.title}</span>
             {Array.isArray(feature.attachments) &&
               feature.attachments.length > 0 && (
                 <span
                   className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground"
-                  title={`${feature.attachments.length} attachment(s)`}
+                  title={t("cardAttachments", { count: feature.attachments.length })}
                 >
                   <Paperclip className="h-3 w-3" />
                   {feature.attachments.length}
@@ -129,7 +159,7 @@ export function FeatureCard({
               onRun && feature.status !== "done" && "mr-16"
             )}
           >
-            {status.label}
+            {t(status.labelKey)}
           </Badge>
         </div>
 
@@ -151,16 +181,16 @@ export function FeatureCard({
                   "flex items-center gap-1",
                   feature.planStatus === "approved" && "text-emerald-400",
                 )}
-                title={`Plan: ${feature.planStatus.replace("_", " ")}`}
+                title={t("cardPlanTitle", { status: planStatusLabel(t, feature.planStatus) })}
               >
                 <NotebookPen className="h-3 w-3" />
-                plan
+                {t("cardPlan")}
               </span>
             )}
             {feature.devPhase && (
               <span
                 className="flex items-center gap-1"
-                title={`Dev phase: ${feature.devPhase.name}`}
+                title={t("cardDevPhaseTitle", { name: feature.devPhase.name })}
               >
                 <Milestone className="h-3 w-3" />
                 {feature.devPhase.name}
@@ -169,22 +199,22 @@ export function FeatureCard({
             {sourceKeys.length > 0 && (
               <span
                 className="flex items-center gap-1"
-                title={`From definition: ${sourceKeys.join(", ")}`}
+                title={t("cardFromDefinition", { sections: sourceKeys.join(", ") })}
               >
                 <BookOpen className="h-3 w-3" />
-                definition
+                {t("cardDefinition")}
               </span>
             )}
             {conversationCount > 0 && (
               <span className="flex items-center gap-1">
                 <MessageSquareCode className="h-3 w-3" />
-                {conversationCount} conversation{conversationCount !== 1 ? "s" : ""}
+                {t("cardConversations", { count: conversationCount })}
               </span>
             )}
             {issueCount > 0 && (
               <span className="flex items-center gap-1">
                 <CircleDot className="h-3 w-3" />
-                {issueCount} issue{issueCount !== 1 ? "s" : ""}
+                {t("cardIssues", { count: issueCount })}
               </span>
             )}
           </div>
@@ -219,9 +249,9 @@ export function FeatureCard({
           variant="outline"
           onClick={() => onRun(feature)}
           className="absolute right-2 top-2 gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-          title="Run this feature on a sandbox with Claude Code"
+          title={t("cardRunTitle")}
         >
-          Run
+          {t("cardRun")}
         </Button>
       )}
     </div>

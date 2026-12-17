@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { mailRun, validAddresses, type MailDraft, type MailMode, type MailState } from "@/lib/bot-mail";
 import { cn } from "@/lib/utils";
 import { actOnBotMail, type BotRun } from "@/services/bots";
@@ -37,6 +38,8 @@ type Props = {
 
 export function MailCard({ botId, runId, index, draft, state, sendRun, onChange, value, onEdit, hideActions }: Props) {
   const { toast } = useToast();
+  const t = useT("teams");
+  const tc = useT("common");
   const [own, setOwn] = useState<MailDraft>(draft);
   const mail = value ?? own;
   const setMail: (mail: MailDraft) => void = onEdit ?? setOwn;
@@ -46,7 +49,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
     onSuccess: onChange,
     onError: (err) =>
       toast({
-        title: "Could not do that",
+        title: t("mailFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -56,7 +59,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
     return (
       <p className="flex items-center gap-1.5 px-1 text-[12px] text-muted-foreground">
         <X className="h-3 w-3" />
-        Discarded the email “{draft.subject || draft.to}”
+        {t("mailDiscarded", { subject: draft.subject || draft.to })}
       </p>
     );
   }
@@ -79,25 +82,25 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
     <div className={cn("w-full max-w-[560px] rounded-2xl bg-card px-4 pt-3.5 pb-3", hideActions && "max-w-none rounded-none bg-transparent px-0 pt-0")}>
       <div className={cn("flex items-center gap-2 pb-3 text-[12px] text-muted-foreground", hideActions && "hidden")}>
         <Mail className="h-3.5 w-3.5" />
-        Mail
+        {t("mailLabel")}
       </div>
 
       {locked ? (
-        <p className="pb-2 text-[14px] font-semibold">{shown.subject || "(no subject)"}</p>
+        <p className="pb-2 text-[14px] font-semibold">{shown.subject || t("mailNoSubject")}</p>
       ) : (
         <input
           value={mail.subject}
           onChange={(e) => setMail({ ...mail, subject: e.target.value })}
-          placeholder="Subject"
-          aria-label="Subject"
+          placeholder={t("mailSubject")}
+          aria-label={t("mailSubject")}
           className="w-full bg-transparent pb-2 text-[14px] font-semibold outline-none placeholder:text-muted-foreground"
         />
       )}
 
       <div className="divide-y divide-border/70 text-[13px]">
-        {shown.from && <Row label="From" value={shown.from} locked />}
+        {shown.from && <Row label={t("mailFrom")} value={shown.from} locked />}
         <Row
-          label="To"
+          label={t("mailTo")}
           value={shown.to}
           locked={locked}
           invalid={!locked && !toOk}
@@ -105,7 +108,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
         />
         {(!locked || shown.cc) && (
           <Row
-            label="Cc"
+            label={t("mailCc")}
             value={shown.cc ?? ""}
             placeholder="name@example.com"
             locked={locked}
@@ -114,7 +117,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
           />
         )}
         {shown.bcc && (
-          <Row label="Bcc" value={shown.bcc} locked={locked} onChange={(bcc) => setMail({ ...mail, bcc })} />
+          <Row label={t("mailBcc")} value={shown.bcc} locked={locked} onChange={(bcc) => setMail({ ...mail, bcc })} />
         )}
       </div>
 
@@ -131,7 +134,9 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
           delivered ? (
             <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
               <Check className="h-3.5 w-3.5" />
-              {delivered.mode === "send" ? `Sent from ${delivered.mail.from}` : `Saved to Drafts in ${delivered.mail.from}`}
+              {delivered.mode === "send"
+                ? t("mailSentFrom", { from: delivered.mail.from ?? "" })
+                : t("mailSavedToDraftsIn", { from: delivered.mail.from ?? "" })}
             </span>
           ) : (
             <SendStatus mode={sent!.mode} run={sendRun} />
@@ -140,7 +145,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
           <>
             {failed && (
               <span className="mr-auto text-[12px] text-destructive">
-                {sent!.mode === "send" ? "It didn't go out." : "It wasn't saved."} Try again?
+                {sent!.mode === "send" ? t("mailNotSentRetry") : t("mailNotSavedRetry")}
               </span>
             )}
             {!failed && (
@@ -150,7 +155,7 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
                 onClick={() => act.mutate("discard")}
                 className="text-[13px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
               >
-                Discard
+                {tc("discard")}
               </button>
             )}
             <div className="flex h-9 items-stretch overflow-hidden rounded-full bg-foreground text-background">
@@ -161,18 +166,18 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
                 className="flex items-center gap-1.5 pr-2.5 pl-4 text-[13px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
               >
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Send
+                {tc("send")}
               </button>
               <DropdownMenu>
                 <DropdownMenuTrigger
                   disabled={!canSend || busy}
-                  aria-label="More send options"
+                  aria-label={t("mailMoreSendOptions")}
                   className="flex items-center border-l border-background/15 pr-3 pl-2 transition-opacity hover:opacity-85 disabled:opacity-50"
                 >
                   <ChevronDown className="h-3.5 w-3.5" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuItem onClick={() => act.mutate("draft")}>Save as draft in Gmail</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => act.mutate("draft")}>{t("mailSaveAsDraft")}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -220,6 +225,7 @@ function Row({
 
 /** The body grows with its text, so the whole email reads without a scrollbar. */
 function Body({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const t = useT("teams");
   const ref = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -232,7 +238,7 @@ function Body({ value, onChange }: { value: string; onChange: (v: string) => voi
       ref={ref}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      aria-label="Body"
+      aria-label={t("mailBody")}
       rows={4}
       className="block w-full resize-none overflow-hidden bg-transparent text-[13.5px] leading-relaxed outline-none"
     />
@@ -240,21 +246,22 @@ function Body({ value, onChange }: { value: string; onChange: (v: string) => voi
 }
 
 function SendStatus({ mode, run }: { mode: MailMode; run: BotRun | undefined }) {
+  const t = useT("teams");
   if (!run || run.status === "queued" || run.status === "running") {
     return (
       <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        {mode === "send" ? "Sending from Gmail…" : "Saving to Drafts…"}
+        {mode === "send" ? t("mailSendingFromGmail") : t("mailSavingToDrafts")}
       </span>
     );
   }
   if (run.needsInput) {
-    return <span className="text-[12.5px] text-muted-foreground">Waiting for you — see below</span>;
+    return <span className="text-[12.5px] text-muted-foreground">{t("mailWaitingForYou")}</span>;
   }
   return (
     <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
       <Check className="h-3.5 w-3.5" />
-      {mode === "send" ? "Sent" : "Saved to Drafts"}
+      {mode === "send" ? t("touchSent") : t("mailSavedToDrafts")}
     </span>
   );
 }

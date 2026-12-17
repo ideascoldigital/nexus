@@ -20,6 +20,7 @@ import {
   CornerDownLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
 
 interface DirEntry {
   name: string;
@@ -46,6 +47,8 @@ export function FolderPicker({
   onSelect,
   initialPath,
 }: FolderPickerProps) {
+  const t = useT("projects");
+  const tc = useT("common");
   const [currentPath, setCurrentPath] = useState(initialPath || "~");
   const [pathInput, setPathInput] = useState(initialPath || "~");
   const [data, setData] = useState<BrowseResult | null>(null);
@@ -63,18 +66,18 @@ export function FolderPicker({
       });
       const result = await res.json();
       if (!res.ok) {
-        setError(result.error || "Failed to browse");
+        setError(result.error || t("folderBrowseFailed"));
         return;
       }
       setData(result);
       setCurrentPath(result.current);
       setPathInput(result.current);
     } catch {
-      setError("Failed to browse directory");
+      setError(t("folderBrowseDirectoryFailed"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (open) {
@@ -100,7 +103,7 @@ export function FolderPicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Select Folder</DialogTitle>
+          <DialogTitle>{t("folderTitle")}</DialogTitle>
         </DialogHeader>
 
         {/* Path input with navigation */}
@@ -140,7 +143,7 @@ export function FolderPicker({
 
               {data.dirs.length === 0 && (
                 <p className="text-xs text-muted-foreground/60 text-center py-8">
-                  No subdirectories
+                  {t("folderNoSubdirectories")}
                 </p>
               )}
 
@@ -185,10 +188,10 @@ export function FolderPicker({
 
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" size="sm" />}>
-            Cancel
+            {tc("cancel")}
           </DialogClose>
           <Button size="sm" onClick={handleSelect}>
-            Select this folder
+            {t("folderSelectThis")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -11,11 +11,12 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import { SECRET_NAME, type PublicVaultItem, type VaultCreateInput, type VaultType } from "@/lib/vault-items";
 import { getBots } from "@/services/bots";
 import { createVaultItem, deleteVaultItem, updateVaultItem } from "@/services/vault";
-import { VAULT_TYPE_META } from "@/components/vault/vault-meta";
+import { VAULT_TYPE_META, vaultTypeText } from "@/components/vault/vault-meta";
 
 const field =
   "w-full rounded-lg border border-input bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-muted-foreground focus:border-ring";
@@ -23,8 +24,10 @@ const field =
 export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item: PublicVaultItem | null; onClose: () => void }) {
   const { toast } = useToast();
   const qc = useQueryClient();
+  const t = useT("settings");
+  const tc = useT("common");
   const editing = Boolean(item);
-  const keep = editing ? "Leave blank to keep the saved one" : undefined;
+  const keep = editing ? t("vaultItemKeepBlank") : undefined;
 
   const [name, setName] = useState(item?.name ?? "");
   const [websites, setWebsites] = useState<string[]>(item?.websites.length ? item.websites : [""]);
@@ -72,18 +75,19 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
       return createVaultItem(input);
     },
     onSuccess: () => {
-      toast({ title: editing ? "Saved" : "Added to the vault" });
+      toast({ title: editing ? t("vaultItemSaved") : t("vaultItemAdded") });
       done();
     },
-    onError: fail("Could not save"),
+    onError: fail(t("vaultItemSaveFailed")),
   });
   const remove = useMutation({
     mutationFn: () => deleteVaultItem(item!.id),
     onSuccess: done,
-    onError: fail("Could not delete"),
+    onError: fail(t("vaultItemDeleteFailed")),
   });
 
   const M = VAULT_TYPE_META[type];
+  const text = vaultTypeText(t, type);
   const canSave = (() => {
     if (save.isPending) return false;
     if (type === "login") return websites.some((w) => w.trim()) && (editing || Boolean(secret.password));
@@ -98,7 +102,7 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
         <DialogHeader className="border-b border-border px-5 py-3.5">
           <DialogTitle className="flex items-center gap-2 text-[14px] font-semibold">
             <M.icon className="h-4 w-4" />
-            {editing ? item!.name : `New ${M.label.toLowerCase()}`}
+            {editing ? item!.name : text.create}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -110,7 +114,7 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
         >
           {type === "login" && (
             <>
-              <Field label="Website">
+              <Field label={t("vaultItemWebsite")}>
                 <div className="space-y-2">
                   {websites.map((w, i) => (
                     <div key={i} className="flex items-center gap-2">
@@ -122,7 +126,7 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
                         onChange={(e) => setWebsites(websites.map((x, j) => (j === i ? e.target.value : x)))}
                       />
                       {websites.length > 1 && (
-                        <button type="button" aria-label="Remove website" onClick={() => setWebsites(websites.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-foreground">
+                        <button type="button" aria-label={t("vaultItemRemoveWebsite")} onClick={() => setWebsites(websites.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-foreground">
                           <X className="h-4 w-4" />
                         </button>
                       )}
@@ -134,14 +138,14 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
                     className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-[12px] text-foreground/80 hover:text-foreground"
                   >
                     <Plus className="h-3 w-3" />
-                    Add website
+                    {t("vaultItemAddWebsite")}
                   </button>
                 </div>
               </Field>
-              <Field label="Username or email" optional>
+              <Field label={t("vaultItemUsername")} optional>
                 <input className={field} value={username} placeholder="name@example.com" autoComplete="off" onChange={(e) => setUsername(e.target.value)} />
               </Field>
-              <Field label="Password">
+              <Field label={t("vaultItemPassword")}>
                 <SecretInput value={secret.password ?? ""} onChange={set("password")} placeholder={keep} autoComplete="new-password" />
               </Field>
             </>
@@ -149,10 +153,10 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
 
           {type === "secret" && (
             <>
-              <Field label="Name" hint={<RefHint name={name} />}>
+              <Field label={tc("name")} hint={<RefHint name={name} />}>
                 <input className={cn(field, "font-mono")} value={name} autoFocus={!editing} placeholder="mongo-readonly" onChange={(e) => setName(e.target.value)} />
               </Field>
-              <Field label="Value">
+              <Field label={t("vaultItemValue")}>
                 <SecretInput value={secret.value ?? ""} onChange={set("value")} placeholder={keep ?? "mongodb+srv://… · sk-… · token"} />
               </Field>
             </>
@@ -160,77 +164,77 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
 
           {type === "card" && (
             <>
-              <Field label="Name on card">
+              <Field label={t("vaultItemCardHolder")}>
                 <input className={field} value={secret.holder ?? ""} autoFocus={!editing} placeholder={keep ?? "Alex Doe"} autoComplete="off" onChange={(e) => set("holder")(e.target.value)} />
               </Field>
-              <Field label="Card number">
+              <Field label={t("vaultItemCardNumber")}>
                 <SecretInput value={secret.number ?? ""} onChange={set("number")} placeholder={keep ?? "4242 4242 4242 4242"} inputMode="numeric" />
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Expiry">
-                  <input className={field} value={secret.expiry ?? ""} placeholder={editing ? "Keep" : "MM/YY"} autoComplete="off" onChange={(e) => set("expiry")(e.target.value)} />
+                <Field label={t("vaultItemExpiry")}>
+                  <input className={field} value={secret.expiry ?? ""} placeholder={editing ? t("vaultItemKeep") : t("vaultItemExpiryPlaceholder")} autoComplete="off" onChange={(e) => set("expiry")(e.target.value)} />
                 </Field>
                 <Field label="CVC">
-                  <SecretInput value={secret.cvc ?? ""} onChange={set("cvc")} placeholder={editing ? "Keep" : "123"} inputMode="numeric" />
+                  <SecretInput value={secret.cvc ?? ""} onChange={set("cvc")} placeholder={editing ? t("vaultItemKeep") : "123"} inputMode="numeric" />
                 </Field>
               </div>
-              <Field label="Nickname" optional>
-                <input className={field} value={name} placeholder="Company Visa" onChange={(e) => setName(e.target.value)} />
+              <Field label={t("vaultItemNickname")} optional>
+                <input className={field} value={name} placeholder={t("vaultItemNicknamePlaceholder")} onChange={(e) => setName(e.target.value)} />
               </Field>
             </>
           )}
 
           {type === "contact" && (
             <>
-              <Field label="Name">
-                <input className={field} value={name} autoFocus={!editing} placeholder="Office" onChange={(e) => setName(e.target.value)} />
+              <Field label={tc("name")}>
+                <input className={field} value={name} autoFocus={!editing} placeholder={t("vaultItemContactNamePlaceholder")} onChange={(e) => setName(e.target.value)} />
               </Field>
-              <Field label="Email" optional>
+              <Field label={t("vaultItemEmail")} optional>
                 <SecretInput value={secret.email ?? ""} onChange={set("email")} placeholder={keep ?? "hello@example.com"} plain />
               </Field>
-              <Field label="Phone" optional>
+              <Field label={t("vaultItemPhone")} optional>
                 <SecretInput value={secret.phone ?? ""} onChange={set("phone")} placeholder={keep ?? "+57 300 000 0000"} plain />
               </Field>
-              <Field label="Address" optional>
-                <SecretInput value={secret.address ?? ""} onChange={set("address")} placeholder={keep ?? "Street, city, country"} plain />
+              <Field label={t("vaultItemAddress")} optional>
+                <SecretInput value={secret.address ?? ""} onChange={set("address")} placeholder={keep ?? t("vaultItemAddressPlaceholder")} plain />
               </Field>
             </>
           )}
 
-          <Field label="Hints" optional hint="Tell bots when to use this entry">
-            <input className={field} value={hint} placeholder={type === "secret" ? "Read-only user for the customers database" : "The company's ad account"} onChange={(e) => setHint(e.target.value)} />
+          <Field label={t("vaultItemHints")} optional hint={t("vaultItemHintsHelp")}>
+            <input className={field} value={hint} placeholder={type === "secret" ? t("vaultItemHintsSecretPlaceholder") : t("vaultItemHintsPlaceholder")} onChange={(e) => setHint(e.target.value)} />
           </Field>
 
           <BotAccess value={botIds} onChange={setBotIds} />
 
           <p className="flex items-start gap-2 rounded-xl bg-accent/60 px-3 py-2.5 text-[12px] text-foreground/80">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {type === "login" && "Bots can sign in with this login. Nexus types the password for them — they never see it, and only on these websites."}
-            {type === "secret" && "Use it in a bot's MCP servers as {{secret:name}}. It is filled in when the bot's computer gets its config, and never shown in settings or chats."}
-            {type === "card" && "Bots can pay with this card on https pages, and are told to confirm the merchant and amount with you first."}
-            {type === "contact" && "Bots can fill forms with these details. Nexus types them in."}
+            {type === "login" && t("vaultItemInfoLogin")}
+            {type === "secret" && t("vaultItemInfoSecret", { ref: "{{secret:name}}" })}
+            {type === "card" && t("vaultItemInfoCard")}
+            {type === "contact" && t("vaultItemInfoContact")}
           </p>
 
           <div className="flex items-center justify-between pt-1">
             {editing ? (
               <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete
+                {tc("delete")}
               </Button>
             ) : (
               <span />
             )}
             <Button type="submit" size="sm" className="rounded-full px-4" disabled={!canSave}>
               {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {editing ? "Save" : `Save ${M.label.toLowerCase()}`}
+              {editing ? tc("save") : text.save}
             </Button>
           </div>
         </form>
         <ConfirmDialog
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
-          title={`Delete “${item?.name}”?`}
-          description="Bots that use it lose access. This can't be undone."
+          title={t("vaultItemDeleteTitle", { name: item?.name ?? "" })}
+          description={t("vaultItemDeleteDescription")}
           onConfirm={() => remove.mutate()}
         />
       </DialogContent>
@@ -239,10 +243,11 @@ export function VaultItemDialog({ type, item, onClose }: { type: VaultType; item
 }
 
 function Field({ label, optional, hint, children }: { label: string; optional?: boolean; hint?: ReactNode; children: ReactNode }) {
+  const tc = useT("common");
   return (
     <label className="block space-y-1.5">
       <span className="block text-[12.5px] font-medium">
-        {label} {optional && <span className="font-normal text-muted-foreground">(Optional)</span>}
+        {label} {optional && <span className="font-normal text-muted-foreground">({tc("optional")})</span>}
       </span>
       {children}
       {hint && <span className="block text-[11.5px] text-muted-foreground">{hint}</span>}
@@ -267,6 +272,7 @@ function SecretInput({
   inputMode?: "numeric";
 }) {
   const [show, setShow] = useState(false);
+  const tc = useT("common");
   return (
     <div className="relative">
       <input
@@ -282,7 +288,7 @@ function SecretInput({
       {!plain && (
         <button
           type="button"
-          aria-label={show ? "Hide" : "Show"}
+          aria-label={show ? tc("hide") : tc("show")}
           onClick={() => setShow(!show)}
           className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
         >
@@ -295,14 +301,15 @@ function SecretInput({
 
 function RefHint({ name }: { name: string }) {
   const [copied, setCopied] = useState(false);
+  const t = useT("settings");
   const ref = `{{secret:${name.trim() || "name"}}}`;
   return (
     <span className="flex items-center gap-1.5">
-      In MCP configs: <code className="font-mono text-foreground/80">{ref}</code>
+      {t.rich("vaultItemRefHint", { ref }, { code: (c) => <code className="font-mono text-foreground/80">{c}</code> })}
       {name.trim() && (
         <button
           type="button"
-          aria-label="Copy reference"
+          aria-label={t("vaultItemCopyRef")}
           onClick={async () => {
             await navigator.clipboard.writeText(ref).catch(() => {});
             setCopied(true);
@@ -321,21 +328,22 @@ function RefHint({ name }: { name: string }) {
 export function BotAccess({
   value,
   onChange,
-  label = "Bots that can use it",
+  label,
 }: {
   value: string[] | null;
   onChange: (v: string[] | null) => void;
   label?: string;
 }) {
   const { data: bots } = useQuery({ queryKey: ["bots"], queryFn: getBots });
+  const t = useT("settings");
   if (!bots?.length) return null;
   const all = value === null;
   return (
     <div className="space-y-1.5">
-      <span className="block text-[12.5px] font-medium">{label}</span>
+      <span className="block text-[12.5px] font-medium">{label ?? t("vaultItemBotAccess")}</span>
       <div className="flex flex-wrap gap-1.5">
         <Chip active={all} onClick={() => onChange(null)}>
-          All bots
+          {t("vaultItemAllBots")}
         </Chip>
         {bots.map((b) => {
           const on = !all && value.includes(b.id);

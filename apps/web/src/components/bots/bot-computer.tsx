@@ -34,6 +34,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import { DOCK_DEFAULT_WIDTH, clampDockWidth, type DockMode } from "@/lib/bot-layout";
 import { cn } from "@/lib/utils";
 import { touchBotComputer, type BotFeed, type BotListItem } from "@/services/bots";
@@ -53,12 +55,12 @@ export function computerState(feed: BotFeed | undefined): ComputerState {
   return "asleep";
 }
 
-export const COMPUTER_LABEL: Record<ComputerState, string> = {
-  asleep: "Asleep",
-  waking: "Waking up…",
-  awake: "Awake",
-  working: "Working",
-  error: "Could not start",
+export const COMPUTER_LABEL: Record<ComputerState, Key<"botPanel">> = {
+  asleep: "computerAsleep",
+  waking: "computerWaking",
+  awake: "computerAwake",
+  working: "computerWorking",
+  error: "computerCouldNotStart",
 };
 
 /**
@@ -85,6 +87,7 @@ function Screen({
   className?: string;
   frameRef?: RefObject<HTMLIFrameElement | null>;
 }) {
+  const t = useT("botPanel");
   const ownRef = useRef<HTMLIFrameElement | null>(null);
   const ref = frameRef ?? ownRef;
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -110,7 +113,7 @@ function Screen({
         ref={ref}
         src={url}
         onLoad={push}
-        title="Bot computer"
+        title={t("computerFrameTitle")}
         allow="clipboard-read; clipboard-write"
         style={{
           width: screen.width,
@@ -160,6 +163,7 @@ export function ComputerCard({
   /** Show the big screen; with `true`, take control of it at the same time. */
   onOpen: (takeControl?: boolean) => void;
 }) {
+  const t = useT("botPanel");
   const state = computerState(feed);
   const session = feed?.session ?? null;
   const url = session?.vncUrl ?? null;
@@ -169,18 +173,18 @@ export function ComputerCard({
       <button
         type="button"
         onClick={() => onOpen()}
-        title="Open the big screen"
+        title={t("computerOpenBigScreen")}
         className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-card"
       >
         <span className="min-w-0 flex-1">
-          <span className="block text-[13px]">Bot&apos;s computer</span>
+          <span className="block text-[13px]">{t("computerCardTitle")}</span>
           <span
             className={cn(
               "block text-[11.5px]",
               state === "working" ? "text-sky-400" : state === "error" ? "text-destructive" : "text-muted-foreground",
             )}
           >
-            {COMPUTER_LABEL[state]}
+            {t(COMPUTER_LABEL[state])}
           </span>
         </span>
         <span className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
@@ -212,7 +216,7 @@ export function ComputerCard({
             <button
               type="button"
               onClick={() => onOpen()}
-              title="Open the big screen"
+              title={t("computerOpenBigScreen")}
               // 16:10 like the desktop, but never taller than the panel can
               // show: the screen inside letterboxes rather than being cut.
               className="group relative mx-2 block aspect-[16/10] max-h-[55vh] w-[calc(100%-1rem)] cursor-pointer overflow-hidden rounded-lg bg-[#0a0a0c]"
@@ -221,7 +225,7 @@ export function ComputerCard({
               <span className="absolute inset-x-0 bottom-0 flex justify-center pb-2">
                 <span className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white/75 opacity-0 backdrop-blur transition group-hover:opacity-100">
                   <Maximize2 className="h-3 w-3" />
-                  Open the big screen
+                  {t("computerOpenBigScreen")}
                 </span>
               </span>
             </button>
@@ -233,7 +237,7 @@ export function ComputerCard({
                 onClick={() => onOpen(true)}
               >
                 <Hand className="h-3.5 w-3.5" />
-                Take control
+                {t("computerTakeControl")}
               </Button>
             </div>
           </div>
@@ -305,6 +309,8 @@ function ComputerSurface({
   onShowDetails,
   onClose,
 }: SurfaceProps) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const state = computerState(feed);
   const session = feed?.session ?? null;
   const url = session?.vncUrl ?? null;
@@ -377,7 +383,7 @@ function ComputerSurface({
     if (!docked) onClose();
   };
 
-  const title = `${bot.name}'s computer`;
+  const title = t("computerTitle", { name: bot.name });
 
   return (
     <>
@@ -399,18 +405,18 @@ function ComputerSurface({
             inControl ? "text-amber-400" : state === "working" ? "text-sky-400" : "text-muted-foreground",
           )}
         >
-          {inControl ? "You're in control" : COMPUTER_LABEL[state]}
+          {inControl ? t("computerYouAreInControl") : t(COMPUTER_LABEL[state])}
         </span>
         {session?.runsOn && state !== "asleep" && !docked && (
           <span
             className="rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground"
             title={
               session.runsOn.kind === "remote"
-                ? `On ${session.runsOn.label} — its files and sign-ins live there, and this screen comes through an SSH forward.`
-                : `On ${session.runsOn.label}.`
+                ? t("computerRunsOnRemote", { label: session.runsOn.label })
+                : t("computerRunsOn", { label: session.runsOn.label })
             }
           >
-            {session.runsOn.kind === "remote" ? `remote · ${session.runsOn.label}` : "local"}
+            {session.runsOn.kind === "remote" ? t("computerRemoteBadge", { label: session.runsOn.label }) : t("computerLocalBadge")}
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -422,7 +428,13 @@ function ComputerSurface({
               onClick={() => (inControl ? giveBack() : takeControl())}
             >
               {inControl ? <MousePointerClick className="h-3.5 w-3.5" /> : <Hand className="h-3.5 w-3.5" />}
-              {docked ? (inControl ? "Give back" : "Control") : inControl ? "Give back control" : "Take control"}
+              {docked
+                ? inControl
+                  ? t("computerGiveBackShort")
+                  : t("computerControlShort")
+                : inControl
+                  ? t("computerGiveBack")
+                  : t("computerTakeControl")}
             </Button>
           )}
           {session?.vncFullUrl && !docked && (
@@ -430,21 +442,21 @@ function ComputerSurface({
               size="sm"
               variant="ghost"
               className="rounded-full px-3"
-              title="Opens this screen in your own browser, with noVNC's control bar: clipboard, Ctrl/Alt keys, fullscreen"
+              title={t("computerOpenInBrowserHint")}
               // The Tauri webview does nothing with target="_blank", so the
               // sidecar hands the URL to the OS (and a browser falls back).
               onClick={() => void openExternal(session.vncFullUrl!)}
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open in browser
+              {t("computerOpenInBrowser")}
             </Button>
           )}
           {onShowDetails && (
             <Button
               size="icon-sm"
               variant="ghost"
-              title="Show the bot's details here (the screen stays anchored)"
-              aria-label="Show the bot's details"
+              title={t("computerShowDetailsHint")}
+              aria-label={t("computerShowDetails")}
               onClick={onShowDetails}
             >
               <Info className="h-3.5 w-3.5" />
@@ -454,8 +466,8 @@ function ComputerSurface({
             <Button
               size="icon-sm"
               variant="ghost"
-              title="Open as a big screen"
-              aria-label="Open as a big screen"
+              title={t("computerOpenAsBig")}
+              aria-label={t("computerOpenAsBig")}
               onClick={onExpand}
             >
               <Maximize2 className="h-3.5 w-3.5" />
@@ -465,7 +477,7 @@ function ComputerSurface({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button size="icon-sm" variant="ghost" title="Anchor this screen" aria-label="Anchor this screen" />
+                  <Button size="icon-sm" variant="ghost" title={t("computerAnchor")} aria-label={t("computerAnchor")} />
                 }
               >
                 <PanelRight className="h-3.5 w-3.5" />
@@ -473,11 +485,11 @@ function ComputerSurface({
               <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuItem onClick={() => onAnchor("right")}>
                   <PanelRight />
-                  Full height, right of the chat
+                  {t("computerAnchorRight")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onAnchor("panel")}>
                   <PanelBottom />
-                  Under the bot&apos;s details
+                  {t("computerAnchorPanel")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -485,15 +497,15 @@ function ComputerSurface({
           {state === "asleep" || state === "error" ? (
             <Button size="sm" variant="secondary" className="rounded-full px-3" onClick={onStart} disabled={busy}>
               <Power className="h-3.5 w-3.5" />
-              Wake up
+              {t("computerWakeUp")}
             </Button>
           ) : (
             <>
               <Button
                 size="icon-sm"
                 variant="ghost"
-                title="Restart the computer (a fresh machine; the chat stays)"
-                aria-label="Restart the computer"
+                title={t("computerRestartHint")}
+                aria-label={t("computerRestart")}
                 disabled={busy}
                 onClick={() => setConfirmRestart(true)}
               >
@@ -502,8 +514,8 @@ function ComputerSurface({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                title="Put to sleep (it wakes as it was)"
-                aria-label="Put the computer to sleep"
+                title={t("computerSleepHint")}
+                aria-label={t("computerSleepLabel")}
                 disabled={busy}
                 onClick={() => setConfirmStop(true)}
               >
@@ -515,8 +527,8 @@ function ComputerSurface({
             <Button
               size="icon-sm"
               variant="ghost"
-              title="Close the screen"
-              aria-label="Close the screen"
+              title={t("computerCloseScreen")}
+              aria-label={t("computerCloseScreen")}
               onClick={onClose}
             >
               <X className="h-4 w-4" />
@@ -555,8 +567,8 @@ function ComputerSurface({
               {!inControl && (
                 <button
                   type="button"
-                  aria-label="Take control of the computer (double-click)"
-                  title="Double-click to take control"
+                  aria-label={t("computerTakeControlAria")}
+                  title={t("computerDoubleClickHint")}
                   onClick={nudge}
                   onDoubleClick={() => {
                     setHinting(false);
@@ -571,7 +583,7 @@ function ComputerSurface({
                     )}
                   >
                     <Hand className="h-3 w-3" />
-                    Double-click to take control
+                    {t("computerDoubleClickHint")}
                   </span>
                 </button>
               )}
@@ -581,10 +593,9 @@ function ComputerSurface({
               {state === "waking" ? (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin text-white/60" />
-                  <p className="text-xs text-white/70">Waking up a fresh computer with Chromium…</p>
+                  <p className="text-xs text-white/70">{t("computerWakingFresh")}</p>
                   <p className="max-w-sm text-[11px] text-white/40">
-                    The first time also builds its image, which can take 10–20 minutes on a slow
-                    connection.
+                    {t("computerFirstTimeHint")}
                   </p>
                   {session?.progress && (
                     <p className="max-w-md break-words font-mono text-[10px] text-white/40">{session.progress}</p>
@@ -594,11 +605,10 @@ function ComputerSurface({
                 <>
                   <BotAvatar shape={bot.shape} color={bot.color} size={56} sleeping />
                   <p className="text-xs text-white/70">
-                    {state === "error" ? (session?.error ?? "The computer could not start.") : "Asleep"}
+                    {state === "error" ? (session?.error ?? t("computerStartFailed")) : t("computerAsleep")}
                   </p>
                   <p className="max-w-sm text-[11px] text-white/40">
-                    It wakes up as it was when you send a message, and goes to sleep after{" "}
-                    {feed?.bot.idleMinutes ?? 30} idle minutes.
+                    {t("computerSleepsAfter", { count: feed?.bot.idleMinutes ?? 30 })}
                   </p>
                 </>
               )}
@@ -626,32 +636,32 @@ function ComputerSurface({
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setPasting(false)}
-                placeholder="Text to paste where the cursor is on the computer"
+                placeholder={t("computerPastePlaceholder")}
                 className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-[12px] text-foreground outline-none focus:border-ring"
               />
               <Button type="submit" size="sm" variant="secondary" className="rounded-full px-3" disabled={!pasteText}>
-                Paste
+                {t("computerPaste")}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setPasting(false)}>
-                Cancel
+                {tc("cancel")}
               </Button>
             </form>
           ) : (
             <>
               <span className="min-w-0 flex-1 truncate">
                 {inControl && movedOn
-                  ? `The page moved on to ${movedOn.to.replace(/^https?:\/\//, "")} — if you're signed in, give ${bot.name} its computer back to carry on.`
+                  ? t("computerPageMovedOn", { to: movedOn.to.replace(/^https?:\/\//, ""), name: bot.name })
                   : inControl
                   ? state === "working"
-                    ? "The bot is still working. Stop it in the chat if you need the mouse to yourself."
-                    : "Your mouse and keyboard drive this computer. ⌘C and ⌘V copy and paste between your Mac and it."
-                  : "Watching live. Double-click the screen to take control, for example to sign in."}
+                    ? t("computerStillWorking")
+                    : t("computerYouDrive")
+                  : t("computerWatching")}
               </span>
               {inControl && (
                 <>
                   {movedOn && (
                     <Button size="sm" className="h-7 rounded-full px-3 text-[11.5px]" onClick={giveBack}>
-                      Give back control
+                      {t("computerGiveBack")}
                     </Button>
                   )}
                   {remoteClip && (
@@ -663,7 +673,7 @@ function ComputerSurface({
                       onClick={copyRemote}
                     >
                       <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{copied ? "Copied" : `Copy “${remoteClip}”`}</span>
+                      <span className="truncate">{copied ? tc("copied") : t("computerCopyRemote", { text: remoteClip })}</span>
                     </Button>
                   )}
                   <Button
@@ -673,7 +683,7 @@ function ComputerSurface({
                     onClick={() => setPasting(true)}
                   >
                     <ClipboardPaste className="h-3.5 w-3.5" />
-                    Paste text
+                    {t("computerPasteText")}
                   </Button>
                 </>
               )}
@@ -684,29 +694,25 @@ function ComputerSurface({
       <ConfirmDialog
         open={confirmControl}
         onOpenChange={setConfirmControl}
-        title="Take control of this computer?"
-        description={
-          state === "working"
-            ? "Your mouse and keyboard start driving it while the bot is still working — stop it in the chat if you need the mouse to yourself. When you give control back, the bot looks at what you did and carries on."
-            : "Your mouse and keyboard start driving it, and ⌘C / ⌘V copy and paste between your Mac and the computer. When you give control back, the bot looks at what you did and carries on."
-        }
-        confirmLabel="Take control"
+        title={t("computerConfirmControlTitle")}
+        description={state === "working" ? t("computerConfirmControlWorking") : t("computerConfirmControlIdle")}
+        confirmLabel={t("computerTakeControl")}
         onConfirm={takeControl}
       />
       <ConfirmDialog
         open={confirmStop}
         onOpenChange={setConfirmStop}
-        title="Put this computer to sleep?"
-        description="Running work stops. Its files, open sign-ins and memory stay, and it wakes as it was with your next message."
-        confirmLabel="Put to sleep"
+        title={t("computerConfirmSleepTitle")}
+        description={t("computerConfirmSleepDescription")}
+        confirmLabel={t("computerPutToSleep")}
         onConfirm={onStop}
       />
       <ConfirmDialog
         open={confirmRestart}
         onOpenChange={setConfirmRestart}
-        title={`Restart ${bot.name}'s computer?`}
-        description="This one is deleted and a fresh one starts. The conversation stays, and so do its files in the shared workspace and its sign-ins — anything else on the machine is lost, and work in progress stops."
-        confirmLabel="Restart the computer"
+        title={t("computerConfirmRestartTitle", { name: bot.name })}
+        description={t("computerConfirmRestartDescription")}
+        confirmLabel={t("computerRestart")}
         onConfirm={onRestart}
       />
     </>
@@ -771,6 +777,7 @@ export function ComputerDock({
   onShowDetails: () => void;
   onClose: () => void;
 }) {
+  const t = useT("botPanel");
   // Keeps a remembered width honest after the window is resized smaller.
   useEffect(() => {
     const onResize = () => onWidth(clampDockWidth(width, window.innerWidth));
@@ -787,7 +794,7 @@ export function ComputerDock({
       <div data-tauri-drag-region className="titlebar-only absolute inset-x-0 top-0 h-3" />
       <ResizeHandle
         side="left"
-        label="Resize the computer"
+        label={t("computerResize")}
         onResize={(x) => onWidth(clampDockWidth(window.innerWidth - x, window.innerWidth))}
         onReset={() => onWidth(clampDockWidth(DOCK_DEFAULT_WIDTH, window.innerWidth))}
       />

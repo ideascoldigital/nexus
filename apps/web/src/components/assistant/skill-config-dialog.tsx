@@ -23,6 +23,7 @@ import { AssistantChat } from "./assistant-chat";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useT } from "@/i18n/provider";
 
 const createSkillSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -45,6 +46,8 @@ export function SkillConfigDialog({
   onSave,
   isSaving,
 }: SkillConfigDialogProps) {
+  const t = useT("integrations");
+  const tc = useT("common");
   const {
     register,
     handleSubmit,
@@ -82,9 +85,9 @@ export function SkillConfigDialog({
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="max-h-[90vh] gap-0 p-0 sm:max-w-7xl">
         <DialogHeader className="px-6 pt-6 pb-4">
-          <DialogTitle>Create New Skill with AI Assistant</DialogTitle>
+          <DialogTitle>{t("skillDialogTitle")}</DialogTitle>
           <DialogDescription>
-            Chat with the AI assistant on the right to generate configuration, or edit manually on the left
+            {t("assistantDialogDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -94,34 +97,34 @@ export function SkillConfigDialog({
             <ScrollArea className="h-[calc(90vh-180px)]">
               <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Name</Label>
+                  <Label htmlFor="name">{tc("name")}</Label>
                   <Input
                     id="name"
-                    placeholder="e.g., api-testing"
+                    placeholder={t("skillNamePlaceholder")}
                     {...register("name")}
                   />
                   {errors.name && (
-                    <p className="text-sm text-destructive">{errors.name.message}</p>
+                    <p className="text-sm text-destructive">{t("assistantNameRequired")}</p>
                   )}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="description">Description</Label>
+                  <Label htmlFor="description">{t("skillDescription")}</Label>
                   <Textarea
                     id="description"
-                    placeholder="Describe what this skill enables agents to do..."
+                    placeholder={t("skillDescriptionPlaceholder")}
                     rows={8}
                     {...register("description")}
                   />
                   {errors.description && (
                     <p className="text-sm text-destructive">
-                      {errors.description.message}
+                      {t("skillDescriptionRequired")}
                     </p>
                   )}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="source">Source Type</Label>
+                  <Label htmlFor="source">{t("skillSourceType")}</Label>
                   <Controller
                     name="source"
                     control={control}
@@ -131,9 +134,9 @@ export function SkillConfigDialog({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="built-in">Built-in</SelectItem>
-                          <SelectItem value="plugin">Plugin</SelectItem>
-                          <SelectItem value="custom">Custom</SelectItem>
+                          <SelectItem value="built-in">{t("skillSourceBuiltIn")}</SelectItem>
+                          <SelectItem value="plugin">{t("skillSourcePlugin")}</SelectItem>
+                          <SelectItem value="custom">{t("skillSourceCustom")}</SelectItem>
                         </SelectContent>
                       </Select>
                     )}
@@ -146,10 +149,10 @@ export function SkillConfigDialog({
                     variant="outline"
                     onClick={() => handleClose(false)}
                   >
-                    Cancel
+                    {tc("cancel")}
                   </Button>
                   <Button type="submit" disabled={isSaving}>
-                    {isSaving ? "Creating..." : "Create Skill"}
+                    {isSaving ? t("assistantCreating") : t("skillCreate")}
                   </Button>
                 </div>
               </form>
@@ -159,16 +162,16 @@ export function SkillConfigDialog({
           {/* Right Side - AI Assistant Chat */}
           <div className="w-[600px] flex flex-col bg-muted/30">
             <div className="p-4 border-b bg-background/50">
-              <h3 className="font-medium text-sm">AI Assistant</h3>
+              <h3 className="font-medium text-sm">{t("assistantAiAssistant")}</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Describe the skill you want to create and I&apos;ll help configure it
+                {t("skillAssistantHint")}
               </p>
             </div>
             <div className="flex-1 p-4">
               <AssistantChat
                 type="skill"
                 onConfigGenerated={handleConfigGenerated}
-                placeholder="Tell me what functionality this skill should provide..."
+                placeholder={t("skillChatPlaceholder")}
                 initialMessage="Hello! I can help you create a custom skill. Tell me what capability you want to add - for example: 'Create a skill for testing REST APIs' or 'I need a skill for database migrations'."
               />
             </div>

@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/i18n/provider";
 
 export type PrefixResponse = {
   prefix: string;
@@ -34,6 +35,7 @@ export function SandboxPrefixField({
   note?: React.ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const t = useT("settings");
   const [draft, setDraft] = useState<string | null>(null);
 
   const query = projectId
@@ -59,7 +61,7 @@ export function SandboxPrefixField({
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(
-          typeof body.error === "string" ? body.error : "Could not save the prefix",
+          typeof body.error === "string" ? body.error : t("sandboxPrefixSaveFailed"),
         );
       }
       return res.json() as Promise<PrefixResponse>;
@@ -84,7 +86,7 @@ export function SandboxPrefixField({
     return (
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        Loading the prefix…
+        {t("sandboxPrefixLoading")}
       </p>
     );
   }
@@ -92,14 +94,14 @@ export function SandboxPrefixField({
   if (info.isError || !info.data) {
     return (
       <p className="text-xs text-destructive">
-        Could not read the current prefix.
+        {t("sandboxPrefixReadFailed")}
       </p>
     );
   }
 
   return (
     <div className="space-y-1.5">
-      <Label className="text-sm">Prefix</Label>
+      <Label className="text-sm">{t("sandboxPrefixLabel")}</Label>
       <div className="flex gap-2">
         <Input
           className="h-9 max-w-xs text-sm font-mono"
@@ -119,17 +121,19 @@ export function SandboxPrefixField({
           onClick={() => save.mutate(value)}
         >
           {save.isPending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-          Save prefix
+          {t("sandboxPrefixSave")}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
         {dirty ? (
-          <>Save to apply — auto-named sandboxes become <code>{value}…</code></>
+          <>{t.rich("sandboxPrefixSaveToApply", { value }, { code: (c) => <code>{c}</code> })}</>
         ) : (
           <>
-            Auto-named sandboxes come out as <code>{info.data.sample}</code>. The
-            trailing <code>-</code> is added for you; leave empty for{" "}
-            <code>{info.data.defaultPrefix}</code>.
+            {t.rich(
+              "sandboxPrefixHint",
+              { sample: info.data.sample, defaultPrefix: info.data.defaultPrefix },
+              { code: (c) => <code>{c}</code> },
+            )}
           </>
         )}
       </p>

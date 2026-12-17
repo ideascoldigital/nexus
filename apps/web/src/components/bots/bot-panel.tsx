@@ -29,6 +29,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { useToast } from "@/hooks/use-toast";
 import { BotCalls } from "@/components/bots/bot-call-rules";
+import { useT } from "@/i18n/provider";
 import { PANEL_DEFAULT_WIDTH, clampPanelWidth } from "@/lib/bot-layout";
 import { parseBotMcpJson } from "@/lib/bot-mcp";
 import { promptLabel } from "@/lib/bot-routines";
@@ -87,6 +88,8 @@ export function BotPanel({
   onOpenBot: (botId: string) => void;
   onDeleted: () => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const [tab, setTab] = useState<"activity" | "settings">("activity");
   // The team's detail sheet (spec 43), opened from the chip under the name.
   const [sheetFor, setSheetFor] = useState<string | null>(null);
@@ -108,7 +111,7 @@ export function BotPanel({
     >
       <ResizeHandle
         side="left"
-        label="Resize the panel"
+        label={t("panelResize")}
         onResize={(x) => onWidth(clampPanelWidth(window.innerWidth - x))}
         onReset={() => onWidth(PANEL_DEFAULT_WIDTH)}
       />
@@ -131,10 +134,10 @@ export function BotPanel({
             variant="ghost"
             className="rounded-full px-2.5 text-[12px]"
             onClick={onShowScreen}
-            title="Back to the anchored screen"
+            title={t("panelBackToScreen")}
           >
             <MonitorPlay className="h-3.5 w-3.5" />
-            Screen
+            {t("panelScreen")}
           </Button>
         )}
         <Button
@@ -142,8 +145,8 @@ export function BotPanel({
           variant="ghost"
           className="rounded-full"
           onClick={onClose}
-          aria-label="Close panel"
-          title="Close panel"
+          aria-label={t("panelClose")}
+          title={t("panelClose")}
         >
           <X className="h-4 w-4" />
         </Button>
@@ -163,21 +166,21 @@ export function BotPanel({
             onClick={() => setSheetFor(bot.teamId)}
             className="rounded-full bg-card px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
           >
-            from the team {teamName ?? "…"}
+            {t("panelFromTeam", { team: teamName ?? "…" })}
           </button>
         )}
         <div className="flex gap-1">
-          {(["activity", "settings"] as const).map((t) => (
+          {(["activity", "settings"] as const).map((id) => (
             <button
-              key={t}
+              key={id}
               type="button"
-              onClick={() => setTab(t)}
+              onClick={() => setTab(id)}
               className={cn(
                 "rounded-full px-2.5 py-1 text-[12.5px] capitalize transition-colors",
-                tab === t ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                tab === id ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {t}
+              {id === "activity" ? t("panelTabActivity") : tc("settings")}
             </button>
           ))}
         </div>
@@ -186,27 +189,27 @@ export function BotPanel({
       <div className="space-y-5 px-4 pb-6">
         {tab === "activity" ? (
           <>
-            <Section title="Now">
+            <Section title={t("panelNow")}>
               <div className="rounded-xl border border-border bg-card/60 px-3 py-2.5 text-[13px]">
                 {running ? (
                   <>
                     <div className="line-clamp-2">{promptLabel(running.prompt)}</div>
                     <div className="mt-0.5 text-[11.5px] text-sky-400">
-                      Working{running.steps.length ? ` · ${running.steps.length} steps so far` : "…"}
+                      {running.steps.length ? t("panelWorkingSteps", { count: running.steps.length }) : t("panelWorking")}
                     </div>
                   </>
                 ) : (
-                  <span className="text-muted-foreground">Nothing in progress</span>
+                  <span className="text-muted-foreground">{t("panelNothingInProgress")}</span>
                 )}
                 {queued.length > 0 && (
                   <div className="mt-1 text-[11.5px] text-muted-foreground">
-                    {queued.length} more queued
+                    {t("panelMoreQueued", { count: queued.length })}
                   </div>
                 )}
               </div>
             </Section>
             <Routines bot={bot} routines={feed?.routines ?? []} />
-            <Section title="Computer">
+            <Section title={t("panelComputer")}>
               <ComputerCard bot={bot} feed={feed} anchored={screenAnchored} onOpen={onOpenComputer} />
             </Section>
           </>
@@ -230,6 +233,8 @@ function readHidden(): string[] {
 
 /** "Upcoming": the bot's routines with an on/off switch; a suggestion when it has none. */
 function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [editing, setEditing] = useState<BotRoutine | "new" | null>(null);
   const [hidden, setHidden] = useState(() => (typeof window === "undefined" ? [] : readHidden()));
@@ -253,7 +258,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
       <>
         <section className="space-y-2">
           <div className="flex items-center justify-between px-1">
-            <h3 className="text-[12px] text-muted-foreground">Suggested</h3>
+            <h3 className="text-[12px] text-muted-foreground">{t("panelSuggested")}</h3>
             <button
               type="button"
               className="text-[11.5px] text-muted-foreground hover:text-foreground"
@@ -267,7 +272,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
                 }
               }}
             >
-              Hide
+              {tc("hide")}
             </button>
           </div>
           <button
@@ -276,7 +281,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
             className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card/60 px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-card"
           >
             <Clock className="h-4 w-4 text-muted-foreground" />
-            <span className="flex-1">Create a routine</span>
+            <span className="flex-1">{t("routineCreateTitle")}</span>
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </button>
         </section>
@@ -287,7 +292,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
 
   return (
     <>
-      <Section title="Upcoming">
+      <Section title={t("panelUpcoming")}>
         <div className="space-y-2">
           {routines.map((r) => (
             <div
@@ -299,7 +304,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
                 <span className="min-w-0">
                   <span className={cn("block truncate text-[13px]", !r.enabled && "text-muted-foreground")}>{r.name}</span>
                   <span className="block truncate text-[11.5px] text-muted-foreground">
-                    {r.enabled ? r.label : `Paused · ${r.label}`}
+                    {r.enabled ? r.label : t("panelPaused", { when: r.label })}
                   </span>
                 </span>
               </button>
@@ -307,7 +312,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
                 type="button"
                 role="switch"
                 aria-checked={r.enabled}
-                aria-label={r.enabled ? `Pause ${r.name}` : `Resume ${r.name}`}
+                aria-label={r.enabled ? t("panelPauseRoutine", { name: r.name }) : t("panelResumeRoutine", { name: r.name })}
                 disabled={toggle.isPending}
                 onClick={() => toggle.mutate(r)}
                 className="relative h-5 w-9 shrink-0 rounded-full transition-colors"
@@ -327,7 +332,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
             onClick={() => setEditing("new")}
             className="px-1 text-[12px] text-muted-foreground hover:text-foreground"
           >
-            + New routine
+            {t("panelNewRoutine")}
           </button>
         </div>
       </Section>
@@ -337,6 +342,8 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
 }
 
 function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => void }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const { toast } = useToast();
   const qc = useQueryClient();
   const [form, setForm] = useState<BotInput>({
@@ -370,10 +377,10 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
       }),
     onSuccess: () => {
       done();
-      toast({ title: "Saved" });
+      toast({ title: t("panelSaved") });
     },
     onError: (err) =>
-      toast({ title: "Could not save", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+      toast({ title: t("callsSaveFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const remove = useMutation({
     mutationFn: () => deleteBot(bot.id),
@@ -382,7 +389,7 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
       qc.invalidateQueries({ queryKey: ["bots"] });
     },
     onError: (err) =>
-      toast({ title: "Could not delete the bot", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+      toast({ title: t("panelDeleteFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -395,32 +402,32 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
       onSubmit={(e) => {
         e.preventDefault();
         if (!mcp.ok) {
-          toast({ title: "Check the MCP servers", description: mcp.error, variant: "destructive" });
+          toast({ title: t("panelCheckMcp"), description: mcp.error, variant: "destructive" });
           return;
         }
         if (form.name.trim()) save.mutate();
       }}
     >
-      <Section title="Name">
+      <Section title={tc("name")}>
         <input className={field} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </Section>
-      <Section title="Job">
+      <Section title={t("panelJob")}>
         <input
           className={field}
           value={form.role ?? ""}
-          placeholder="Finds and compares vendors on the web"
+          placeholder={t("panelJobPlaceholder")}
           onChange={(e) => setForm({ ...form, role: e.target.value })}
         />
       </Section>
-      <Section title="Standing instructions">
+      <Section title={t("panelInstructions")}>
         <textarea
           className={cn(field, "min-h-28 resize-y")}
           value={form.instructions}
-          placeholder="Always cite the page you got each fact from."
+          placeholder={t("panelInstructionsPlaceholder")}
           onChange={(e) => setForm({ ...form, instructions: e.target.value })}
         />
       </Section>
-      <Section title="Tools (MCP servers)">
+      <Section title={t("panelMcpTitle")}>
         <textarea
           className={cn(field, "min-h-24 resize-y font-mono text-[12px] leading-5", !mcp.ok && "border-destructive")}
           value={mcpJson}
@@ -430,19 +437,19 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
         />
         <p className={cn("px-1 text-[11.5px]", mcp.ok ? "text-muted-foreground" : "text-destructive")}>
           {mcp.ok
-            ? "Claude Code's mcpServers JSON, loaded on its computer from the next message — no restart needed. Keep keys in the Vault and write {{secret:name}} here — never the key itself. A server that signs in with OAuth instead is signed into below, on the bot's own screen. Commands run inside the bot's computer (Node and npx are there)."
+            ? t("panelMcpHint", { secret: "{{secret:name}}" })
             : mcp.error}
         </p>
         <McpServers bot={bot} />
       </Section>
-      <Section title="Look">
+      <Section title={t("panelLook")}>
         <div className="space-y-3 rounded-xl border border-border bg-card/60 p-3">
           <div className="flex flex-wrap gap-1.5">
             {BOT_SHAPES.map((s) => (
               <button
                 key={s}
                 type="button"
-                aria-label={`Shape ${s}`}
+                aria-label={t("newBotShape", { shape: s })}
                 onClick={() => setForm({ ...form, shape: s })}
                 className={cn("group rounded-lg p-0.5", form.shape === s ? "bg-accent ring-1 ring-foreground/25" : "hover:bg-accent/60")}
               >
@@ -455,7 +462,7 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
               <button
                 key={c}
                 type="button"
-                aria-label={`Color ${c}`}
+                aria-label={t("newBotColor", { color: c })}
                 onClick={() => setForm({ ...form, color: c })}
                 className={cn("h-5 w-5 rounded-full ring-offset-2 ring-offset-background", form.color === c && "ring-2 ring-foreground/60")}
                 style={{ background: c }}
@@ -465,15 +472,15 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
         </div>
       </Section>
       <div className="grid grid-cols-2 gap-3">
-        <Section title="Model">
+        <Section title={t("panelModel")}>
           <input
             className={field}
             value={form.model ?? ""}
-            placeholder="default"
+            placeholder={t("panelModelPlaceholder")}
             onChange={(e) => setForm({ ...form, model: e.target.value })}
           />
         </Section>
-        <Section title="Sleep after (min)">
+        <Section title={t("panelSleepAfter")}>
           <input
             className={field}
             type="number"
@@ -484,7 +491,7 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
           />
         </Section>
       </div>
-      <Section title="Phone calls">
+      <Section title={t("panelPhoneCalls")}>
         <BotCalls bot={bot} />
       </Section>
       {/* Renders nothing unless an endpoint exists, so one machine sees no choice. */}
@@ -492,14 +499,12 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
         value={form.dockerEndpointId ?? null}
         onChange={(id) => setForm({ ...form, dockerEndpointId: id })}
         mountOnlyRepos={[]}
-        title="Computer runs on"
-        description="Where this bot's computer starts — and so where its files and its sign-ins live."
+        title={t("panelRunsOn")}
+        description={t("panelRunsOnHint")}
       />
       {(form.dockerEndpointId ?? null) !== (bot.dockerEndpointId ?? null) && (
         <p className="text-[11px] text-amber-300/90">
-          A computer that is already awake stays where it is — this applies to the
-          next one. Its workspace and sign-ins live wherever it runs, so the next
-          computer starts fresh there.
+          {t("panelRunsOnChanged")}
         </p>
       )}
       <div className="flex items-center justify-between pt-1">
@@ -512,19 +517,19 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
           onClick={() => setConfirmDelete(true)}
         >
           {remove.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-          Delete bot
+          {t("panelDeleteBot")}
         </Button>
         <ConfirmDialog
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
-          title={`Delete ${bot.name}?`}
-          description="Its computer and chat history go with it."
-          confirmLabel="Delete bot"
+          title={t("panelDeleteConfirm", { name: bot.name })}
+          description={t("panelDeleteHint")}
+          confirmLabel={t("panelDeleteBot")}
           onConfirm={() => remove.mutate()}
         />
         <Button type="submit" size="sm" className="rounded-full px-4" disabled={!form.name.trim() || save.isPending}>
           {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Save
+          {tc("save")}
         </Button>
       </div>
     </form>
@@ -543,6 +548,7 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
  * when the panel opens (and when you press Check again), not on a timer.
  */
 function McpServers({ bot }: { bot: BotListItem }) {
+  const t = useT("bots");
   const { toast } = useToast();
   const names = Object.keys(bot.mcpServers ?? {});
   const status = useQuery({
@@ -556,12 +562,12 @@ function McpServers({ bot }: { bot: BotListItem }) {
     mutationFn: (server: string) => signInBotMcp(bot.id, server),
     onSuccess: () =>
       toast({
-        title: "Sign-in open on the computer",
-        description: "Take control of the screen and approve it there.",
+        title: t("mcpSignInOpen"),
+        description: t("mcpSignInOpenHint"),
       }),
     onError: (err) =>
       toast({
-        title: "Could not open the sign-in",
+        title: t("mcpSignInFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -575,12 +581,12 @@ function McpServers({ bot }: { bot: BotListItem }) {
       {status.isLoading && (
         <p className="flex items-center gap-1.5 px-1 py-0.5 text-[11.5px] text-muted-foreground">
           <Loader2 className="h-3 w-3 animate-spin" />
-          Asking the computer…
+          {t("mcpAsking")}
         </p>
       )}
       {status.isError && (
         <p className="px-1 text-[11.5px] text-destructive">
-          {status.error instanceof Error ? status.error.message : "Could not ask the computer"}
+          {status.error instanceof Error ? status.error.message : t("mcpAskFailed")}
         </p>
       )}
       {servers.map((s) => (
@@ -603,7 +609,7 @@ function McpServers({ bot }: { bot: BotListItem }) {
               ) : (
                 <KeyRound className="h-3 w-3" />
               )}
-              Sign in
+              {t("mcpSignIn")}
             </Button>
           )}
         </div>
@@ -615,47 +621,49 @@ function McpServers({ bot }: { bot: BotListItem }) {
         className="flex items-center gap-1.5 px-1 pt-0.5 text-[11.5px] text-muted-foreground hover:text-foreground disabled:opacity-50"
       >
         <RefreshCw className={cn("h-3 w-3", status.isFetching && "animate-spin")} />
-        Check again
+        {t("mcpCheckAgain")}
       </button>
     </div>
   );
 }
 
 function McpState({ server }: { server: BotMcpServerStatus }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const line = "flex items-center gap-1 text-[11px]";
   switch (server.state) {
     case "connected":
       return (
         <span className={cn(line, "text-emerald-400")}>
           <Check className="h-3 w-3" />
-          Connected
+          {t("connectAppConnected")}
         </span>
       );
     case "needs-auth":
       return (
         <span className={cn(line, "text-amber-300/90")}>
           <KeyRound className="h-3 w-3" />
-          Needs a sign-in — it opens on the bot&apos;s screen
+          {t("mcpNeedsAuth")}
         </span>
       );
     case "failed":
       return (
         <span className={cn(line, "text-destructive")}>
           <AlertTriangle className="h-3 w-3" />
-          {server.detail ?? "Could not connect"}
+          {server.detail ?? t("mcpCouldNotConnect")}
         </span>
       );
     case "asleep":
-      return <span className={cn(line, "text-muted-foreground")}>Wake the computer to check it</span>;
+      return <span className={cn(line, "text-muted-foreground")}>{t("mcpAsleep")}</span>;
     case "not-checked":
       return (
         <span className={cn(line, "text-muted-foreground")}>
           {server.missingSecret
-            ? `Not loaded — ${server.detail}`
-            : "Runs as a command inside the computer; no sign-in of its own"}
+            ? t("mcpNotLoaded", { detail: server.detail ?? "" })
+            : t("mcpRunsAsCommand")}
         </span>
       );
     default:
-      return <span className={cn(line, "text-muted-foreground")}>{server.detail ?? "Unknown"}</span>;
+      return <span className={cn(line, "text-muted-foreground")}>{server.detail ?? tc("unknown")}</span>;
   }
 }

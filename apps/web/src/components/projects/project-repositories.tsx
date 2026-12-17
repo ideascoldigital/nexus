@@ -29,6 +29,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
 import {
   getRepositories,
   addRepository,
@@ -57,27 +58,32 @@ import {
 
 const cloneStatusConfig: Record<
   CloneStatus,
-  { label: string; className: string }
+  {
+    label: "repoStatusReady" | "repoStatusCloning" | "repoStatusPending" | "repoStatusError";
+    className: string;
+  }
 > = {
   ready: {
-    label: "Ready",
+    label: "repoStatusReady",
     className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
   },
   cloning: {
-    label: "Cloning",
+    label: "repoStatusCloning",
     className: "bg-yellow-500/10 text-yellow-400 border-yellow-500/20",
   },
   pending: {
-    label: "Pending",
+    label: "repoStatusPending",
     className: "bg-muted text-muted-foreground border-border",
   },
   error: {
-    label: "Error",
+    label: "repoStatusError",
     className: "bg-red-500/10 text-red-400 border-red-500/20",
   },
 };
 
 function AddRepoDialog({ projectId }: { projectId: string }) {
+  const t = useT("projects");
+  const tc = useT("common");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
@@ -136,7 +142,7 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
         nativeButton={true}
         render={
           <Button variant="outline" size="sm" className="gap-1.5">
-            Add Repo
+            {t("repoAddButton")}
           </Button>
         }
       />
@@ -163,13 +169,13 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Add Repository</DialogTitle>
+            <DialogTitle>{t("repoAddTitle")}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3 py-4">
             <div className="grid gap-1.5">
-              <Label className="text-xs">Name</Label>
+              <Label className="text-xs">{tc("name")}</Label>
               <Input
-                placeholder="e.g. frontend, api, infra"
+                placeholder={t("repoNamePlaceholder")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-8 text-xs"
@@ -177,7 +183,7 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs">Local Path</Label>
+              <Label className="text-xs">{t("repoLocalPath")}</Label>
               <div className="flex gap-2">
                 <Input
                   placeholder="/home/user/projects/repo"
@@ -190,7 +196,7 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
                   size="icon-sm"
                   variant="outline"
                   onClick={() => setPickerOpen(true)}
-                  title="Browse folders"
+                  title={t("repoBrowseFolders")}
                 >
                   <FolderSearch className="h-3.5 w-3.5" />
                 </Button>
@@ -203,7 +209,7 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
               initialPath={localPath || "~"}
             />
             <div className="grid gap-1.5">
-              <Label className="text-xs">Git URL</Label>
+              <Label className="text-xs">{t("repoGitUrl")}</Label>
               {/* Typed or picked — same field either way. The picker only
                   appears when a GitHub account is connected, and it fills this
                   input rather than replacing it, so any other host still works
@@ -224,7 +230,7 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
                 clone — with several accounts the automatic pick is a coin toss,
                 and getting it wrong looks like a broken repository. */}
             <div className="grid gap-1.5">
-              <Label className="text-xs">Git credential</Label>
+              <Label className="text-xs">{t("repoGitCredential")}</Label>
               <SimpleSelect
                 size="sm"
                 className="text-xs"
@@ -233,8 +239,8 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
                 disabled={addCredentials.length === 0}
                 emptyLabel={
                   addCredentials.length === 0
-                    ? "No git credentials saved — add one in Settings → Git"
-                    : `Automatic (${credentialLabel(addCredentials[0])})`
+                    ? t("repoNoCredentials")
+                    : t("repoAutomaticCredential", { credential: credentialLabel(addCredentials[0]) })
                 }
                 options={addCredentials.map((c) => ({ value: c.id, label: credentialLabel(c) }))}
               />
@@ -247,7 +253,7 @@ function AddRepoDialog({ projectId }: { projectId: string }) {
           )}
           <DialogFooter>
             <Button type="submit" size="sm" disabled={mutation.isPending}>
-              {mutation.isPending ? "Adding..." : "Add"}
+              {mutation.isPending ? t("repoAdding") : tc("add")}
             </Button>
           </DialogFooter>
         </form>
@@ -266,6 +272,7 @@ function RepoRow({
   /** Every saved git credential, fetched once by the parent. */
   credentials: CloudCredentialSummary[];
 }) {
+  const t = useT("projects");
   const queryClient = useQueryClient();
   const statusConfig =
     cloneStatusConfig[(repo.cloneStatus as CloneStatus) ?? "pending"];
@@ -354,14 +361,14 @@ function RepoRow({
               variant="outline"
               className="shrink-0 text-[9px] h-4 bg-amber-500/10 text-amber-400 border-amber-500/20"
             >
-              main
+              {t("repoMainBadge")}
             </Badge>
           )}
           <Badge
             variant="outline"
             className={cn("shrink-0 text-[9px] h-4", statusConfig.className)}
           >
-            {statusConfig.label}
+            {t(statusConfig.label)}
           </Badge>
         </div>
         {repo.localPath && (
@@ -389,10 +396,10 @@ function RepoRow({
               onClick={() => detectUrlMutation.mutate()}
               disabled={detectUrlMutation.isPending}
               className="flex items-center gap-1.5 text-[11px] text-amber-400/90 hover:text-amber-300 transition-colors"
-              title="Read the checkout's origin remote and save it as the clone URL"
+              title={t("repoDetectUrlTitle")}
             >
               {detectUrlMutation.isPending && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
-              no clone URL — detect from git remote
+              {t("repoDetectUrl")}
             </button>
             {detectUrlMutation.isError && (
               <p className="text-[11px] text-destructive">
@@ -413,11 +420,15 @@ function RepoRow({
             <SimpleSelect
               size="sm"
               className="w-auto max-w-[280px] border-transparent bg-transparent text-xs text-muted-foreground hover:text-foreground dark:bg-transparent"
-              aria-label="Git credential this repository is cloned and pulled with"
+              aria-label={t("repoCredentialAria")}
               value={repo.gitCredentialId ?? ""}
               onChange={(v) => setCredentialMutation.mutate(v || null)}
               disabled={setCredentialMutation.isPending}
-              emptyLabel={defaultCredentialName ? `Automatic (${defaultCredentialName})` : "Automatic"}
+              emptyLabel={
+                defaultCredentialName
+                  ? t("repoAutomaticCredential", { credential: defaultCredentialName })
+                  : t("repoAutomatic")
+              }
               options={gitCredentials.map((c) => ({ value: c.id, label: credentialLabel(c) }))}
             />
             {setCredentialMutation.isPending && (
@@ -451,10 +462,10 @@ function RepoRow({
             disabled={cloneMutation.isPending || repo.cloneStatus === "cloning"}
             title={
               !repo.localPath
-                ? "Set a local path first"
+                ? t("repoSetLocalPathFirst")
                 : repo.cloneStatus === "ready"
-                  ? "Pull the latest commits"
-                  : `Clone into ${repo.localPath}`
+                  ? t("repoPullLatest")
+                  : t("repoCloneInto", { path: repo.localPath })
             }
             className="p-1 text-muted-foreground/50 hover:text-foreground transition-colors disabled:opacity-40"
           >
@@ -470,7 +481,7 @@ function RepoRow({
         {!repo.isMain && (
           <button
             onClick={() => setMainMutation.mutate()}
-            title="Set as main"
+            title={t("repoSetMain")}
             className="p-1 text-muted-foreground/30 hover:text-amber-400 transition-colors"
           >
             <Star className="h-3.5 w-3.5" />
@@ -478,7 +489,7 @@ function RepoRow({
         )}
         <button
           onClick={() => deleteMutation.mutate()}
-          title="Remove"
+          title={t("repoRemove")}
           className="p-1 text-muted-foreground/30 hover:text-destructive transition-colors"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -489,6 +500,7 @@ function RepoRow({
 }
 
 export function ProjectRepositories({ projectId }: { projectId: string }) {
+  const t = useT("projects");
   const queryClient = useQueryClient();
   const { data: repos = [] } = useQuery({
     queryKey: ["repositories", projectId],
@@ -530,7 +542,7 @@ export function ProjectRepositories({ projectId }: { projectId: string }) {
       <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle className="text-sm font-medium flex min-w-0 items-center gap-2">
           <FolderGit2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="whitespace-nowrap">Repositories ({repos.length})</span>
+          <span className="whitespace-nowrap">{t("repoListTitle", { count: repos.length })}</span>
         </CardTitle>
         <div className="flex flex-wrap items-center gap-2">
           {missing > 0 && (
@@ -545,7 +557,7 @@ export function ProjectRepositories({ projectId }: { projectId: string }) {
               ) : (
                 <Download className="h-3.5 w-3.5 mr-1.5" />
               )}
-              Clone {missing}
+              {t("repoCloneMissing", { count: missing })}
             </Button>
           )}
           {cloneable.length > 0 && (
@@ -554,14 +566,14 @@ export function ProjectRepositories({ projectId }: { projectId: string }) {
               size="sm"
               onClick={() => cloneAll.mutate(true)}
               disabled={cloneAll.isPending}
-              title="Clone what is missing and pull what is already here"
+              title={t("repoSyncTitle")}
             >
               {cloneAll.isPending ? (
                 <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
               ) : (
                 <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
               )}
-              Sync
+              {t("repoSync")}
             </Button>
           )}
           <AddRepoDialog projectId={projectId} />
@@ -570,7 +582,7 @@ export function ProjectRepositories({ projectId }: { projectId: string }) {
       <CardContent>
         {repos.length === 0 ? (
           <p className="text-xs text-muted-foreground/60 py-6 text-center">
-            No repositories. Add one to connect your codebase.
+            {t("repoEmpty")}
           </p>
         ) : (
           <div className="space-y-2">

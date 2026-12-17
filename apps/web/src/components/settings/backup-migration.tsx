@@ -13,7 +13,7 @@
  *   because it deletes rows the file does not carry.
  */
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -56,6 +56,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { NO_AUTOFILL } from "@/lib/utils";
 import { getProjects } from "@/services/projects";
 import {
@@ -68,8 +70,8 @@ import {
   type ImportPlan,
 } from "@/services/export";
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "Something went wrong";
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
 }
 
 /** Sum a plan's per-model counts into one create/update/delete triple. */
@@ -87,8 +89,19 @@ function totals(plan: ImportPlan) {
   return { create, update, delete: del };
 }
 
+/** "3 created · 1 updated", with " · 2 deleted" only when something is. */
+function totalsLine(t: Translator<"settings">, n: { create: number; update: number; delete: number }) {
+  const parts = [
+    t("backupCountCreated", { count: n.create }),
+    t("backupCountUpdated", { count: n.update }),
+  ];
+  if (n.delete) parts.push(t("backupCountDeleted", { count: n.delete }));
+  return parts.join(" · ");
+}
+
 export function BackupMigrationSection() {
   const [team, setTeam] = useState(false);
+  const t = useT("settings");
   return (
     <div className="space-y-6">
       <ExportCard />
@@ -100,16 +113,13 @@ export function BackupMigrationSection() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Users className="h-4 w-4" />
-            Import a team folder
+            {t("backupTeamTitle")}
           </CardTitle>
-          <CardDescription>
-            A `TEAM.md` and its skills from someone else&apos;s Nexus. You see what it would write before
-            anything is written.
-          </CardDescription>
+          <CardDescription>{t("backupTeamDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           <Button variant="secondary" onClick={() => setTeam(true)}>
-            Read a folder…
+            {t("backupTeamRead")}
           </Button>
         </CardContent>
       </Card>
@@ -124,6 +134,8 @@ export function BackupMigrationSection() {
 
 function ExportCard() {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [includeConversations, setIncludeConversations] = useState(false);
   const [template, setTemplate] = useState(false);
@@ -166,12 +178,12 @@ function ExportCard() {
         passphrase:
           secretsAllowed && includeSecrets ? passphrase : undefined,
       });
-      toast({ title: "Export downloaded", description: filename });
+      toast({ title: t("backupExportDownloaded"), description: filename });
       setPassphrase("");
     } catch (err) {
       toast({
-        title: "Export failed",
-        description: errorMessage(err),
+        title: t("backupExportFailed"),
+        description: errorMessage(err, tc("somethingWentWrong")),
         variant: "destructive",
       });
     } finally {
@@ -184,24 +196,18 @@ function ExportCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Download className="h-5 w-5" />
-          Export configuration
+          {t("backupExportTitle")}
         </CardTitle>
-        <CardDescription>
-          Projects, repositories, the Stack canvas, sandbox settings, roadmap,
-          agents and skills as one JSON file — for moving this install to
-          another machine, or as a backup. Running sandboxes and search indexes
-          are never included: they describe this machine.
-        </CardDescription>
+        <CardDescription>{t("backupExportDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <Label className="text-base font-medium">
-              Only selected projects
+              {t("backupOnlySelected")}
             </Label>
             <p className="text-sm text-muted-foreground">
-              Export a subset instead of the whole install — the file to send a
-              teammate. Their import only touches the projects it carries.
+              {t("backupOnlySelectedDesc")}
             </p>
           </div>
           <Switch checked={onlySelected} onCheckedChange={setOnlySelected} />
@@ -210,9 +216,9 @@ function ExportCard() {
         {onlySelected && (
           <div className="space-y-2 rounded-lg border p-4">
             {projects === undefined ? (
-              <p className="text-sm text-muted-foreground">Loading projects…</p>
+              <p className="text-sm text-muted-foreground">{t("backupLoadingProjects")}</p>
             ) : projects.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No projects yet.</p>
+              <p className="text-sm text-muted-foreground">{t("backupNoProjects")}</p>
             ) : (
               projects.map((p) => (
                 <div
@@ -232,11 +238,9 @@ function ExportCard() {
 
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <Label className="text-base font-medium">As template</Label>
+            <Label className="text-base font-medium">{t("backupAsTemplate")}</Label>
             <p className="text-sm text-muted-foreground">
-              Structure only: repositories, stack, sandbox settings, agents,
-              skills and env var keys — without features, documents, schedules,
-              conversations or secrets. For a teammate starting fresh.
+              {t("backupAsTemplateDesc")}
             </p>
           </div>
           <Switch checked={template} onCheckedChange={setTemplate} />
@@ -245,11 +249,9 @@ function ExportCard() {
         {!template && (
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <Label className="text-base font-medium">Include secrets</Label>
+            <Label className="text-base font-medium">{t("backupIncludeSecrets")}</Label>
             <p className="text-sm text-muted-foreground">
-              Environment variable values, credential tokens and API keys.
-              Without this they export as keys with empty values — the
-              destination gets a checklist to fill in.
+              {t("backupIncludeSecretsDesc")}
             </p>
           </div>
           <Switch checked={includeSecrets} onCheckedChange={setIncludeSecrets} />
@@ -261,19 +263,18 @@ function ExportCard() {
             <div className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-amber-600" />
               <Label htmlFor="export-passphrase" className="font-medium">
-                Passphrase
+                {t("backupPassphrase")}
               </Label>
             </div>
             <p className="text-sm text-muted-foreground">
-              The file is encrypted with this passphrase. There is no recovery —
-              lose it and the export is unreadable.
+              {t("backupPassphraseDesc")}
             </p>
             <Input
               id="export-passphrase"
               type="password"
               autoComplete="new-password"
               {...NO_AUTOFILL}
-              placeholder={`At least ${MIN_PASSPHRASE} characters`}
+              placeholder={t("backupPassphraseMin", { min: MIN_PASSPHRASE })}
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
             />
@@ -284,11 +285,10 @@ function ExportCard() {
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <Label className="text-base font-medium">
-                Include conversations
+                {t("backupIncludeConversations")}
               </Label>
               <p className="text-sm text-muted-foreground">
-                Chat history and messages. Large, and closer to a log than
-                configuration.
+                {t("backupIncludeConversationsDesc")}
               </p>
             </div>
             <Switch
@@ -307,7 +307,7 @@ function ExportCard() {
           ) : (
             <Download className="h-4 w-4 mr-1.5" />
           )}
-          Download export
+          {t("backupDownload")}
         </Button>
       </CardContent>
     </Card>
@@ -320,6 +320,8 @@ function ExportCard() {
 
 function ImportCard() {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [filename, setFilename] = useState<string | null>(null);
@@ -355,8 +357,8 @@ function ImportCard() {
     } catch {
       reset();
       toast({
-        title: "Could not read that file",
-        description: "It is not valid JSON.",
+        title: t("backupReadFailed"),
+        description: t("backupNotJson"),
         variant: "destructive",
       });
     }
@@ -376,8 +378,8 @@ function ImportCard() {
     } catch (err) {
       setPlan(null);
       toast({
-        title: "Preview failed",
-        description: errorMessage(err),
+        title: t("backupPreviewFailed"),
+        description: errorMessage(err, tc("somethingWentWrong")),
         variant: "destructive",
       });
     } finally {
@@ -397,25 +399,24 @@ function ImportCard() {
       });
       setPlan(result);
       if (result.ok) {
-        const t = totals(result);
         toast({
-          title: "Import applied",
-          description: `${result.projects.length} project(s) · ${t.create} created · ${t.update} updated${t.delete ? ` · ${t.delete} deleted` : ""}`,
+          title: t("backupImportApplied"),
+          description: `${t("backupCountProjects", { count: result.projects.length })} · ${totalsLine(t, totals(result))}`,
         });
         // A full reload is the honest move: this rewrites projects, catalogs
         // and settings, so every cached query on the page is now suspect.
         setTimeout(() => window.location.reload(), 1200);
       } else {
         toast({
-          title: "Import refused",
-          description: result.errors[0] ?? "See the details below.",
+          title: t("backupImportRefused"),
+          description: result.errors[0] ?? t("backupSeeDetails"),
           variant: "destructive",
         });
       }
     } catch (err) {
       toast({
-        title: "Import failed",
-        description: errorMessage(err),
+        title: t("backupImportFailed"),
+        description: errorMessage(err, tc("somethingWentWrong")),
         variant: "destructive",
       });
     } finally {
@@ -432,16 +433,13 @@ function ImportCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Upload className="h-5 w-5" />
-          Import configuration
+          {t("backupImportTitle")}
         </CardTitle>
-        <CardDescription>
-          Read a Nexus export written by this or another install. Nothing is
-          written until you review the plan and apply it.
-        </CardDescription>
+        <CardDescription>{t("backupImportDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="space-y-2">
-          <Label htmlFor="import-file">Export file</Label>
+          <Label htmlFor="import-file">{t("backupExportFile")}</Label>
           <div className="flex items-center gap-3">
             <Input
               id="import-file"
@@ -460,7 +458,7 @@ function ImportCard() {
             {encrypted && (
               <Badge variant="outline" className="gap-1.5">
                 <Lock className="h-3.5 w-3.5" />
-                Encrypted
+                {t("backupEncrypted")}
               </Badge>
             )}
           </div>
@@ -468,13 +466,13 @@ function ImportCard() {
 
         {encrypted && (
           <div className="space-y-2">
-            <Label htmlFor="import-passphrase">Passphrase</Label>
+            <Label htmlFor="import-passphrase">{t("backupPassphrase")}</Label>
             <Input
               id="import-passphrase"
               type="password"
               autoComplete="off"
               {...NO_AUTOFILL}
-              placeholder="The passphrase this file was sealed with"
+              placeholder={t("backupPassphrasePlaceholder")}
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
               className="max-w-md"
@@ -483,17 +481,13 @@ function ImportCard() {
         )}
 
         <div className="space-y-2">
-          <Label htmlFor="import-path-root">Workspace root on this machine</Label>
+          <Label htmlFor="import-path-root">{t("backupPathRoot")}</Label>
           <p className="text-sm text-muted-foreground">
-            Where this machine keeps its project folders. Paths in the file are
-            stored relative to the source machine&apos;s root and are rebased
-            onto this one. Leave it blank to use this install&apos;s own
-            workspace, which is the one directory it is guaranteed to be able to
-            clone into.
+            {t("backupPathRootDesc")}
           </p>
           <Input
             id="import-path-root"
-            placeholder="This install's workspace"
+            placeholder={t("backupPathRootPlaceholder")}
             value={pathRoot}
             onChange={(e) => setPathRoot(e.target.value)}
             className="max-w-md font-mono text-sm"
@@ -501,7 +495,7 @@ function ImportCard() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="import-mode">Mode</Label>
+          <Label htmlFor="import-mode">{t("backupMode")}</Label>
           <Select
             value={mode}
             onValueChange={(v) => {
@@ -516,18 +510,17 @@ function ImportCard() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="merge">
-                Merge — add and update, never delete
+                {t("backupModeMerge")}
               </SelectItem>
               <SelectItem value="replace">
-                Replace — make these projects match the file exactly
+                {t("backupModeReplace")}
               </SelectItem>
             </SelectContent>
           </Select>
           {mode === "replace" && (
             <p className="text-sm text-amber-600 flex items-start gap-1.5">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              Rows the file does not carry will be deleted from the projects it
-              contains. Sandboxes and search indexes are never touched.
+              {t("backupReplaceWarning")}
             </p>
           )}
         </div>
@@ -537,7 +530,7 @@ function ImportCard() {
             {busy && !plan ? (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             ) : null}
-            Preview changes
+            {t("backupPreview")}
           </Button>
           <Button
             onClick={() => {
@@ -549,11 +542,11 @@ function ImportCard() {
             {busy && plan ? (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             ) : null}
-            Apply import
+            {t("backupApply")}
           </Button>
           {(filename || plan) && (
             <Button variant="ghost" onClick={reset} disabled={busy}>
-              Clear
+              {t("backupClear")}
             </Button>
           )}
         </div>
@@ -569,15 +562,20 @@ function ImportCard() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Replace these projects?</AlertDialogTitle>
+            <AlertDialogTitle>{t("backupReplaceTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {plan
-                ? `${totals(plan).delete} row(s) not present in the file will be deleted across ${plan.projects.length} project(s), along with ${totals(plan).create} created and ${totals(plan).update} updated. This cannot be undone.`
-                : "Rows not present in the file will be deleted. This cannot be undone."}
+                ? t("backupReplaceConfirm", {
+                    count: totals(plan).delete,
+                    projects: t("backupCountProjects", { count: plan.projects.length }),
+                    created: totals(plan).create,
+                    updated: totals(plan).update,
+                  })
+                : t("backupReplaceNoPlan")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 setConfirmReplace(false);
@@ -585,7 +583,7 @@ function ImportCard() {
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Replace
+              {t("backupReplace")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -622,22 +620,27 @@ function CountPills({
 }
 
 function PlanReport({ plan }: { plan: ImportPlan }) {
-  const t = totals(plan);
+  const t = useT("settings");
+  const sums = totals(plan);
+  const bold = { b: (c: ReactNode) => <span className="font-medium text-foreground">{c}</span> };
 
   return (
     <div className="space-y-4 rounded-lg border p-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="font-medium">
-            {plan.dryRun ? "Planned changes" : "Applied"}
+            {plan.dryRun ? t("backupPlanned") : t("backupApplied")}
           </span>
           <Badge variant={plan.ok ? "secondary" : "destructive"}>
-            {plan.ok ? plan.mode : "refused"}
+            {plan.ok
+              ? plan.mode === "replace"
+                ? t("backupModeReplaceShort")
+                : t("backupModeMergeShort")
+              : t("backupRefused")}
           </Badge>
         </div>
         <span className="text-sm text-muted-foreground">
-          {t.create} created · {t.update} updated
-          {t.delete > 0 ? ` · ${t.delete} deleted` : ""}
+          {totalsLine(t, sums)}
         </span>
       </div>
 
@@ -668,12 +671,12 @@ function PlanReport({ plan }: { plan: ImportPlan }) {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted-foreground">
-                <th className="pb-2 pr-4 font-medium">Project</th>
-                <th className="pb-2 pr-4 font-medium">Repos</th>
-                <th className="pb-2 pr-4 font-medium">Stack</th>
-                <th className="pb-2 pr-4 font-medium">Features</th>
-                <th className="pb-2 pr-4 font-medium">Env vars</th>
-                <th className="pb-2 font-medium">Schedules</th>
+                <th className="pb-2 pr-4 font-medium">{t("backupColProject")}</th>
+                <th className="pb-2 pr-4 font-medium">{t("backupColRepos")}</th>
+                <th className="pb-2 pr-4 font-medium">{t("backupColStack")}</th>
+                <th className="pb-2 pr-4 font-medium">{t("backupColFeatures")}</th>
+                <th className="pb-2 pr-4 font-medium">{t("backupColEnvVars")}</th>
+                <th className="pb-2 font-medium">{t("backupColSchedules")}</th>
               </tr>
             </thead>
             <tbody>
@@ -682,7 +685,7 @@ function PlanReport({ plan }: { plan: ImportPlan }) {
                   <td className="py-2 pr-4">
                     <span className="font-medium">{p.name}</span>{" "}
                     <span className="text-xs text-muted-foreground">
-                      {p.action}
+                      {p.action === "update" ? t("backupActionUpdate") : t("backupActionCreate")}
                     </span>
                   </td>
                   <td className="py-2 pr-4">
@@ -711,36 +714,26 @@ function PlanReport({ plan }: { plan: ImportPlan }) {
       <div className="space-y-1.5 text-sm text-muted-foreground">
         {plan.credentials.needsSecret.length > 0 && (
           <p>
-            <span className="font-medium text-foreground">
-              {plan.credentials.needsSecret.length} credential(s) need their
-              secret:
-            </span>{" "}
-            {plan.credentials.needsSecret.join(", ")} — add the values in
-            Settings.
+            {t.rich(
+              "backupNeedsSecret",
+              {
+                count: plan.credentials.needsSecret.length,
+                names: plan.credentials.needsSecret.join(", "),
+              },
+              bold,
+            )}
           </p>
         )}
         {plan.envVars.needsValue > 0 && (
-          <p>
-            <span className="font-medium text-foreground">
-              {plan.envVars.needsValue} environment variable(s) arrive empty
-            </span>{" "}
-            — the keys are there, the values are not.
-          </p>
+          <p>{t.rich("backupEnvEmpty", { count: plan.envVars.needsValue }, bold)}</p>
         )}
         {plan.schedules.importedDisabled > 0 && (
           <p>
-            <span className="font-medium text-foreground">
-              {plan.schedules.importedDisabled} schedule(s) arrive disabled
-            </span>{" "}
-            — enable them here once you have turned them off on the source, or
-            both installs will run the same tasks.
+            {t.rich("backupSchedulesDisabled", { count: plan.schedules.importedDisabled }, bold)}
           </p>
         )}
         {plan.projects.some((p) => p.paths.some((x) => !x.existsOnDisk)) && (
-          <p>
-            Some project folders do not exist on this machine yet. That is fine
-            for a configuration import — clone the repositories afterwards.
-          </p>
+          <p>{t("backupFoldersMissing")}</p>
         )}
       </div>
     </div>

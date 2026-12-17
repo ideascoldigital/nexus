@@ -5,6 +5,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { useT } from "@/i18n/provider";
+
 type Health = {
   ollama: boolean;
   terraform: boolean;
@@ -20,6 +22,7 @@ const LABELS: Array<{ key: keyof Health; label: string }> = [
 ];
 
 export function HealthStrip() {
+  const t = useT("layout");
   const { data } = useQuery<Health>({
     queryKey: ["global-health"],
     queryFn: async () => {
@@ -41,7 +44,7 @@ export function HealthStrip() {
           className={`flex items-center gap-1.5 rounded-full border border-border/70 bg-background px-2.5 py-1 font-mono text-[10.5px] ${
             data[key] ? "text-primary" : "text-amber-400"
           }`}
-          title={`${label}: ${data[key] ? "ready" : "not available"}`}
+          title={data[key] ? t("healthReady", { label }) : t("healthUnavailable", { label })}
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${

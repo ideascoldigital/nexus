@@ -33,6 +33,7 @@ import {
   type RoadmapProposal,
 } from "@/services/roadmap";
 import { FEATURE_PRIORITIES } from "@/types";
+import { useT } from "@/i18n/provider";
 import { priorityConfig } from "./feature-card";
 
 // Local review state: the proposal plus include-flags, all editable before
@@ -108,6 +109,8 @@ export function GenerateRoadmapDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [review, setReview] = useState<ReviewPhase[] | null>(null);
   const [sectionTitles, setSectionTitles] = useState<Record<string, string>>(
@@ -203,15 +206,13 @@ export function GenerateRoadmapDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
-            Generate roadmap from definition
+            {t("roadmapTitle")}
           </DialogTitle>
           <DialogDescription>
-            The AI reads the definition document and proposes development
-            phases with features. Nothing is saved until you apply.
+            {t("roadmapDescription")}
             {hasExistingPhases && (
               <span className="mt-1 block text-amber-400/90">
-                This project already has dev phases — applying adds to the
-                existing roadmap.
+                {t("roadmapExistingPhases")}
               </span>
             )}
           </DialogDescription>
@@ -221,7 +222,7 @@ export function GenerateRoadmapDialog({
           {generateMutation.isPending && (
             <div className="flex flex-col items-center gap-2 py-16 text-sm text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin" />
-              Reading definition and drafting the roadmap…
+              {t("roadmapGenerating")}
             </div>
           )}
 
@@ -236,7 +237,7 @@ export function GenerateRoadmapDialog({
                 onClick={() => generateMutation.mutate()}
                 className="gap-1.5"
               >
-                Retry
+                {tc("retry")}
               </Button>
             </div>
           )}
@@ -261,7 +262,7 @@ export function GenerateRoadmapDialog({
                         patchPhase(i, { included: e.target.checked })
                       }
                       className="h-3.5 w-3.5 accent-primary"
-                      title="Include this phase"
+                      title={t("roadmapIncludePhase")}
                     />
                     <Input
                       value={phase.name}
@@ -270,14 +271,14 @@ export function GenerateRoadmapDialog({
                       disabled={!phase.included}
                     />
                     <span className="font-mono text-[10px] text-muted-foreground">
-                      {phase.features.filter((f) => f.included).length} features
+                      {t("roadmapPhaseFeatures", { count: phase.features.filter((f) => f.included).length })}
                     </span>
                   </div>
                   <Textarea
                     value={phase.goal}
                     onChange={(e) => patchPhase(i, { goal: e.target.value })}
                     rows={2}
-                    placeholder="Phase goal"
+                    placeholder={t("roadmapPhaseGoal")}
                     className="text-xs"
                     disabled={!phase.included}
                   />
@@ -300,7 +301,7 @@ export function GenerateRoadmapDialog({
                               patchFeature(i, j, { included: e.target.checked })
                             }
                             className="h-3.5 w-3.5 shrink-0 accent-primary"
-                            title="Include this feature"
+                            title={t("roadmapIncludeFeature")}
                             disabled={!phase.included}
                           />
                           <Input
@@ -319,17 +320,17 @@ export function GenerateRoadmapDialog({
                           >
                             <SelectTrigger className="h-7 w-24 text-xs">
                               <SelectValue>
-                                {(v) =>
-                                  priorityConfig[
-                                    v as keyof typeof priorityConfig
-                                  ]?.label ?? String(v)
-                                }
+                                {(v) => {
+                                  const config =
+                                    priorityConfig[v as keyof typeof priorityConfig];
+                                  return config ? t(config.labelKey) : String(v);
+                                }}
                               </SelectValue>
                             </SelectTrigger>
                             <SelectContent>
                               {FEATURE_PRIORITIES.map((p) => (
                                 <SelectItem key={p} value={p}>
-                                  {priorityConfig[p].label}
+                                  {t(priorityConfig[p].labelKey)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -340,7 +341,7 @@ export function GenerateRoadmapDialog({
                               patchFeature(i, j, { included: false })
                             }
                             className="text-muted-foreground/50 hover:text-destructive"
-                            title="Discard feature"
+                            title={t("roadmapDiscardFeature")}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -351,7 +352,7 @@ export function GenerateRoadmapDialog({
                             patchFeature(i, j, { description: e.target.value })
                           }
                           rows={2}
-                          placeholder="Description"
+                          placeholder={t("formDescription")}
                           className="text-xs"
                           disabled={!phase.included || !feature.included}
                         />
@@ -361,7 +362,7 @@ export function GenerateRoadmapDialog({
                             patchFeature(i, j, { criteriaText: e.target.value })
                           }
                           rows={2}
-                          placeholder="Acceptance criteria — one per line"
+                          placeholder={t("roadmapCriteriaPlaceholder")}
                           className="font-mono text-[11px]"
                           disabled={!phase.included || !feature.included}
                         />
@@ -379,9 +380,10 @@ export function GenerateRoadmapDialog({
           <DialogFooter className="items-center border-t border-border/40 pt-3 sm:justify-between">
             <div className="flex items-center gap-3">
               <span className="text-xs text-muted-foreground">
-                {counts.phases} phase{counts.phases !== 1 ? "s" : ""},{" "}
-                {counts.features} feature{counts.features !== 1 ? "s" : ""}{" "}
-                selected
+                {t("roadmapSelected", {
+                  phases: t("roadmapPhasesCount", { count: counts.phases }),
+                  features: t("roadmapFeaturesCount", { count: counts.features }),
+                })}
               </span>
               <Button
                 size="sm"
@@ -390,7 +392,7 @@ export function GenerateRoadmapDialog({
                 disabled={generateMutation.isPending || applyMutation.isPending}
                 className="gap-1.5"
               >
-                Regenerate
+                {t("planRegenerate")}
               </Button>
             </div>
             <div className="flex items-center gap-2">
@@ -410,7 +412,7 @@ export function GenerateRoadmapDialog({
                 className="gap-1.5"
               >
                 {applyMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Apply roadmap
+                {t("roadmapApply")}
               </Button>
             </div>
           </DialogFooter>

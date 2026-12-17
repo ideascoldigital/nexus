@@ -17,6 +17,7 @@ src/
   instrumentation.ts  # Next server-startup hook (see Startup)
   hooks/              # use-mobile, use-toast
   providers/          # React Query provider (staleTime 5s, no refetch-on-focus)
+  i18n/               # English (default) and Spanish: messages per namespace, useT/getT (D-134)
 ```
 
 ## Routes
@@ -78,6 +79,7 @@ Lightweight scoping layer in `lib/workspace.ts`, designed so everything predatin
 - **Features kanban:** drag between status columns (native HTML5 DnD), optimistic updates + rollback; Queue column wired to the dev sandbox. Roadmap generator bridges the definition document → DevPhases + Features (propose-then-Apply, nothing persisted without Apply).
 - **Stack canvas:** React Flow graph of services → compose via `@nexux/harness` `generateCompose`; detect/up/down/logs; tool-calling stack assistant. Logic in `lib/stack/` — see its [ARCHITECTURE.md](src/lib/stack/ARCHITECTURE.md).
 - **Definition:** multi-role chat + phase-driven document with sections/revisions (project-definer agents).
+- **Translations (D-134):** `src/i18n/` — `messages/{en,es}/<ns>.ts` (es typed as `typeof en`), `useT(ns)` / `getT(ns)` / `translator(locale, ns)`, the `nexus-locale` cookie read by the root layout, the picker in Settings → Appearance. New UI text goes in its area's namespace in both languages; `i18n.test.ts` checks placeholders and tags match.
 - **Command palette:** ⌘K nav + semantic search via `@nexux/embeddings`.
 
 ## Package consumption

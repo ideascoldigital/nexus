@@ -45,6 +45,7 @@ import {
   X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 
 export interface ClickUpAccount {
@@ -112,6 +113,8 @@ export function TaskStateIcon({ statusType }: { statusType: string | null }) {
 export function LinkedClickUpTasksList({ projectId, featureId }: TaskPickerProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: linked = [], isLoading } = useQuery<LinkedTask[]>({
     queryKey: ["feature-clickup-tasks", featureId],
@@ -130,7 +133,7 @@ export function LinkedClickUpTasksList({ projectId, featureId }: TaskPickerProps
         `/api/projects/${projectId}/features/${featureId}/clickup-tasks?taskId=${taskId}`,
         { method: "DELETE" }
       );
-      if (!res.ok) throw new Error("Failed to unlink task");
+      if (!res.ok) throw new Error(t("cuTaskUnlinkFailed"));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -138,7 +141,7 @@ export function LinkedClickUpTasksList({ projectId, featureId }: TaskPickerProps
       });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -179,7 +182,7 @@ export function LinkedClickUpTasksList({ projectId, featureId }: TaskPickerProps
             className="h-6 w-6 opacity-0 group-hover:opacity-100 shrink-0"
             onClick={() => unlinkMutation.mutate(task.id)}
             disabled={unlinkMutation.isPending}
-            title="Unlink task"
+            title={t("cuTaskUnlink")}
           >
             <X className="h-3.5 w-3.5" />
           </Button>
@@ -200,6 +203,7 @@ export function useClickUpBrowser(enabled: boolean) {
   const [listId, setListId] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
 
   const { data: accounts = [] } = useQuery<ClickUpAccount[]>({
     queryKey: ["clickup-accounts"],
@@ -257,16 +261,16 @@ export function useClickUpBrowser(enabled: boolean) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Sync failed");
+        throw new Error(err.error || t("syncFailed"));
       }
       return res.json() as Promise<{ synced: number }>;
     },
     onSuccess: (data) => {
-      toast({ title: `Synced ${data.synced} tasks from ClickUp` });
+      toast({ title: t("cuSyncedTasks", { count: data.synced }) });
       queryClient.invalidateQueries({ queryKey: ["clickup-tasks", accountId, listId] });
     },
     onError: (err: Error) => {
-      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+      toast({ title: t("syncFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -312,6 +316,7 @@ export function ClickUpBrowserSelects({
   browser: ReturnType<typeof useClickUpBrowser>;
 }) {
   const [listPickerOpen, setListPickerOpen] = useState(false);
+  const t = useT("integrations");
   const selectedList = browser.lists.find((l) => l.id === browser.listId);
 
   // base-ui's Select.Value renders the raw value (an id) unless told how to
@@ -327,7 +332,7 @@ export function ClickUpBrowserSelects({
     <div className="flex gap-2 flex-wrap">
       <Select value={browser.accountId} onValueChange={(v) => browser.setAccount(v ?? "")}>
         <SelectTrigger className="min-w-40 max-w-56">
-          <SelectValue placeholder="Account">
+          <SelectValue placeholder={t("pickerAccount")}>
             {label(browser.accounts, (a) => a.id, (a) => a.label)}
           </SelectValue>
         </SelectTrigger>
@@ -347,15 +352,15 @@ export function ClickUpBrowserSelects({
       >
         <SelectTrigger className="min-w-40 max-w-56">
           <SelectValue
-            placeholder={browser.teamsLoading ? "Loading workspaces..." : "Workspace"}
+            placeholder={browser.teamsLoading ? t("cuLoadingWorkspaces") : t("cuWorkspace")}
           >
-            {label(browser.teams, (t) => t.id, (t) => t.name)}
+            {label(browser.teams, (team) => team.id, (team) => team.name)}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {browser.teams.map((t) => (
-            <SelectItem key={t.id} value={t.id}>
-              {t.name}
+          {browser.teams.map((team) => (
+            <SelectItem key={team.id} value={team.id}>
+              {team.name}
             </SelectItem>
           ))}
         </SelectContent>
@@ -368,7 +373,7 @@ export function ClickUpBrowserSelects({
       >
         <SelectTrigger className="min-w-40 max-w-56">
           <SelectValue
-            placeholder={browser.spacesLoading ? "Loading spaces..." : "Space"}
+            placeholder={browser.spacesLoading ? t("cuLoadingSpaces") : t("cuSpace")}
           >
             {label(browser.spaces, (s) => s.id, (s) => s.name)}
           </SelectValue>
@@ -402,16 +407,16 @@ export function ClickUpBrowserSelects({
             {selectedList
               ? listLabel(selectedList)
               : browser.listsLoading
-                ? "Loading lists..."
-                : "List"}
+                ? t("cuLoadingLists")
+                : t("cuList")}
           </span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </PopoverTrigger>
         <PopoverContent className="p-0 w-96" align="start">
           <Command>
-            <CommandInput placeholder="Search lists..." />
+            <CommandInput placeholder={t("cuSearchLists")} />
             <CommandList>
-              <CommandEmpty>No list found.</CommandEmpty>
+              <CommandEmpty>{t("cuNoListFound")}</CommandEmpty>
               {browser.lists.map((l) => (
                 <CommandItem
                   key={l.id}
@@ -446,7 +451,7 @@ export function ClickUpBrowserSelects({
           size="sm"
           onClick={() => browser.syncMutation.mutate()}
           disabled={browser.syncMutation.isPending}
-          title="Sync tasks from ClickUp"
+          title={t("cuSyncTasksTitle")}
         >
           {browser.syncMutation.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -464,6 +469,8 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
   const [search, setSearch] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
   const browser = useClickUpBrowser(open);
 
   const { data: tasks = [], isLoading: tasksLoading } = useQuery<CachedClickUpTask[]>({
@@ -494,7 +501,7 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
       );
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to link task");
+        throw new Error(err.error || t("cuTaskLinkFailed"));
       }
       return res.json();
     },
@@ -502,10 +509,10 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
       queryClient.invalidateQueries({
         queryKey: ["feature-clickup-tasks", featureId],
       });
-      toast({ title: "ClickUp task linked to feature" });
+      toast({ title: t("cuTaskLinkedToast") });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -527,16 +534,16 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger nativeButton render={<Button variant="outline" size="sm" className="gap-1.5" />}>
         <CheckSquare className="h-3.5 w-3.5" />
-        Link Tasks
+        {t("cuTaskLinkTrigger")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckSquare className="h-5 w-5" />
-            Link ClickUp Tasks
+            {t("cuTaskLinkTitle")}
           </DialogTitle>
           <DialogDescription>
-            Select tasks from your ClickUp lists to associate with this feature.
+            {t("cuTaskLinkDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -547,7 +554,7 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search tasks..."
+                placeholder={t("cuSearchTasks")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -560,34 +567,34 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
             {!browser.accountId ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 <CheckSquare className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                Select a ClickUp account to get started.
+                {t("cuSelectAccountToStart")}
                 <br />
                 <a
                   href="/settings?tab=integrations"
                   className="text-primary hover:underline mt-1 inline-block"
                 >
-                  Connect an account in Settings →
+                  {t("cuConnectAccountInSettings")}
                 </a>
               </div>
             ) : !browser.listId ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                Pick a workspace, space and list to browse tasks.
+                {t("cuPickListToBrowse")}
               </div>
             ) : tasksLoading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading tasks...
+                {t("cuLoadingTasks")}
               </div>
             ) : tasks.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                No tasks found.
+                {t("cuNoTasksFound")}
                 <br />
                 <button
                   onClick={() => browser.syncMutation.mutate()}
                   className="text-primary hover:underline mt-1"
                   disabled={browser.syncMutation.isPending}
                 >
-                  Sync from ClickUp →
+                  {t("cuSyncFromClickUp")}
                 </button>
               </div>
             ) : (
@@ -626,9 +633,9 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
                               {task.priority}
                             </Badge>
                           )}
-                          {task.tags?.slice(0, 3).map((t) => (
-                            <Badge key={t} variant="secondary" className="text-xs py-0">
-                              {t}
+                          {task.tags?.slice(0, 3).map((tag) => (
+                            <Badge key={tag} variant="secondary" className="text-xs py-0">
+                              {tag}
                             </Badge>
                           ))}
                         </div>
@@ -640,7 +647,7 @@ export function ClickUpTaskPicker({ projectId, featureId }: TaskPickerProps) {
                         onClick={() => !isLinked && linkMutation.mutate(task.id)}
                         disabled={isLinked || linkMutation.isPending}
                       >
-                        {isLinked ? "Linked" : "Link"}
+                        {isLinked ? t("issueLinked") : t("issueLink")}
                       </Button>
                     </div>
                   );

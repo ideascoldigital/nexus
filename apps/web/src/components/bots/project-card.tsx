@@ -10,11 +10,12 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FolderGit2, FolderOpen, ListTodo, Monitor, Settings, SquareTerminal } from "lucide-react";
 import { siCursor, siZedindustries } from "simple-icons";
 
-import { useProjectSandboxes, type SurfaceKind } from "@/components/bots/project-sandbox-panel";
+import { sandboxStatusLabel, useProjectSandboxes, type SurfaceKind } from "@/components/bots/project-sandbox-panel";
 import type { LocalProcessView } from "@/components/bots/local-processes-strip";
 import { ProjectRunnables } from "@/components/bots/project-runnables";
 import { PullRequestRow, useProjectPullRequests } from "@/components/bots/pull-requests-surface";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 
 type ProjectView = {
@@ -83,13 +84,15 @@ export function ProjectCard({
   pinned?: boolean;
 }) {
   const { toast } = useToast();
+  const t = useT("botPanel");
+  const tc = useT("common");
   const ref = useRef<HTMLDivElement | null>(null);
   const [reposOpen, setReposOpen] = useState(false);
   const project = useQuery({
     queryKey: ["project", projectId],
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}`);
-      if (!res.ok) throw new Error("Could not load the project");
+      if (!res.ok) throw new Error(t("cardLoadFailed"));
       return (await res.json()) as ProjectView;
     },
   });
@@ -101,10 +104,10 @@ export function ProjectCard({
   useEffect(() => {
     if (pinned) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as HTMLElement;
+      const target = e.target as HTMLElement;
       // The chat's name toggles the card itself; let its click do that.
-      if (t.closest("[data-card-toggle]")) return;
-      if (ref.current && !ref.current.contains(t)) onClose();
+      if (target.closest("[data-card-toggle]")) return;
+      if (ref.current && !ref.current.contains(target)) onClose();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("mousedown", onDown);
@@ -151,7 +154,7 @@ export function ProjectCard({
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      toast({ title: "Could not open the folder", description: body.error, variant: "destructive" });
+      toast({ title: t("cardOpenFolderFailed"), description: body.error, variant: "destructive" });
     }
   };
   // Same query as the Tasks tab, so ticking one off there updates the count here.
@@ -162,7 +165,7 @@ export function ProjectCard({
       return res.ok ? ((await res.json()) as { done: boolean }[]) : [];
     },
   });
-  const openTodos = (todos.data ?? []).filter((t) => !t.done).length;
+  const openTodos = (todos.data ?? []).filter((x) => !x.done).length;
   const go = (kind: SurfaceKind) => {
     onOpenSurface(kind);
     if (!pinned) onClose();
@@ -190,10 +193,10 @@ export function ProjectCard({
           {sandbox ? (
             <>
               <span className="font-mono text-[12px]">{sandbox.name}</span>
-              <span className="text-muted-foreground"> · {sandbox.status}</span>
+              <span className="text-muted-foreground"> · {sandboxStatusLabel(t, sandbox.status)}</span>
             </>
           ) : (
-            <span className="text-muted-foreground">On this Mac · no sandbox</span>
+            <span className="text-muted-foreground">{t("cardOnThisMac")}</span>
           )}
         </span>
         <span
@@ -209,13 +212,13 @@ export function ProjectCard({
           <div className="flex items-stretch rounded-lg bg-accent/40">
             <button type="button" onClick={() => reveal(current)} className={cn(row, "rounded-r-none")}>
               <OpenerIcon id={current} />
-              <span className="flex-1">Open in {OPENER_LABEL[current]}</span>
+              <span className="flex-1">{t("cardOpenIn", { app: OPENER_LABEL[current] })}</span>
             </button>
             {usable.length > 1 && (
               <button
                 type="button"
                 onClick={() => setOpenMenu(!openMenu)}
-                aria-label="Open with…"
+                aria-label={t("cardOpenWith")}
                 aria-expanded={openMenu}
                 className="flex w-8 shrink-0 items-center justify-center rounded-r-lg border-l border-border/60 text-muted-foreground hover:bg-accent hover:text-foreground"
               >
@@ -243,7 +246,7 @@ export function ProjectCard({
       {sandbox?.status === "running" && (
         <button type="button" onClick={() => go("terminal")} className={row}>
           <SquareTerminal className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="flex-1">Open a terminal</span>
+          <span className="flex-1">{t("cardOpenTerminal")}</span>
         </button>
       )}
 
@@ -254,13 +257,13 @@ export function ProjectCard({
         <div key={r.id} className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px]">
           <FolderGit2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">{r.name}</span>
-          {r.isMain && <span className="shrink-0 rounded-full bg-accent px-1.5 text-[10px] text-muted-foreground">main</span>}
+          {r.isMain && <span className="shrink-0 rounded-full bg-accent px-1.5 text-[10px] text-muted-foreground">{t("cardRepoMain")}</span>}
         </div>
       ))}
       {repos.length > 1 && (
         <button type="button" onClick={() => setReposOpen(!reposOpen)} className={cn(row, "text-muted-foreground")}>
           <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", reposOpen && "rotate-180")} />
-          {reposOpen ? "Show less" : `Show ${repos.length - 1} more`}
+          {reposOpen ? t("cardShowLess") : t("cardShowMore", { count: repos.length - 1 })}
         </button>
       )}
 
@@ -287,7 +290,7 @@ export function ProjectCard({
           ))}
           <button type="button" onClick={() => go("prs")} className={cn(row, "text-muted-foreground")}>
             <ChevronDown className="h-4 w-4 shrink-0 -rotate-90" />
-            {open.length > 3 ? `All ${open.length} open pull requests` : "All pull requests"}
+            {open.length > 3 ? t("cardAllOpenPrs", { count: open.length }) : t("cardAllPrs")}
           </button>
         </>
       )}
@@ -295,12 +298,12 @@ export function ProjectCard({
       <div className="mx-2.5 my-1 h-px bg-border" />
       <button type="button" onClick={() => go("tasks")} className={row}>
         <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Tasks</span>
+        <span className="flex-1">{t("todosTitle")}</span>
         {openTodos > 0 && <span className="text-[11px] text-muted-foreground tabular-nums">{openTodos}</span>}
       </button>
       <button type="button" onClick={() => go("settings")} className={row}>
         <Settings className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Settings</span>
+        <span className="flex-1">{tc("settings")}</span>
       </button>
     </div>
   );
