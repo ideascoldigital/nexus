@@ -14,9 +14,11 @@ import { after, afterEach, test } from "node:test";
 // at module load and needs a database to point at even though nothing here
 // touches a row.
 import { testDbDir } from "../app/api/routes.test-setup";
-import { assertImagePullable, manifestPlatforms, ociArch } from "./host-manager";
+import { prisma } from "@nexux/db";
+import { appendLog, assertImagePullable, manifestPlatforms, ociArch } from "./host-manager";
 
-after(() => {
+after(async () => {
+  await prisma.$disconnect();
   fs.rmSync(testDbDir, { recursive: true, force: true });
 });
 
@@ -239,4 +241,32 @@ test("docker info's architecture maps to the names indexes use", () => {
   assert.equal(ociArch("x86_64"), "amd64");
   assert.equal(ociArch("aarch64"), "arm64");
   assert.equal(ociArch("armv7l"), "arm");
+});
+
+// A failed bootstrap logs the tailscale output without awaiting it, then
+// awaits the error line: both used to read the same old log, and the error's
+// write dropped the output that explained it.
+test("log chunks fired together all land, in order", async () => {
+  const host = await prisma.nexusHost.create({
+    data: {
+      name: "log-order",
+      status: "bootstrapping",
+      provider: "docker-endpoint",
+      region: "devbox",
+      size: "docker",
+      imageRef: "ghcr.io/o/r:edge",
+      workDir: "/tmp/x",
+      log: "[nexus-host] starting tailscale\n",
+    },
+  });
+  void appendLog(host.id, "invalid key: API key does not exist\n");
+  void appendLog(host.id, "");
+  await appendLog(host.id, "[nexus-host] ERROR: Tailscale did not join\n");
+
+  const row = await prisma.nexusHost.findUniqueOrThrow({ where: { id: host.id } });
+  assert.equal(
+    row.log,
+    "[nexus-host] starting tailscale\ninvalid key: API key does not exist\n[nexus-host] ERROR: Tailscale did not join\n",
+  );
+  await prisma.nexusHost.delete({ where: { id: host.id } });
 });

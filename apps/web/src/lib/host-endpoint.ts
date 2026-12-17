@@ -225,11 +225,38 @@ export type EndpointHostIO = {
 const TAILSCALE_WAIT_MS = 120_000;
 const APP_WAIT_MS = 300_000;
 
-/** Provision the stack and wait until it answers over the tailnet. Throws with the cause. */
+/**
+ * Provision the stack and wait until it answers over the tailnet. Throws with the cause.
+ *
+ * A failure stops whatever was started: every service is `restart:
+ * unless-stopped`, so a tailscale with a rejected key would otherwise restart
+ * forever, each restart a new veth on the endpoint, which its desktop reads as
+ * the network changing. `stop`, not `down`: the containers and their logs stay
+ * for diagnosis, and Destroy still removes everything.
+ */
 export async function provisionEndpointHost(
   spec: EndpointHostSpec,
   io: EndpointHostIO,
 ): Promise<void> {
+  try {
+    await provisionEndpointStack(spec, io);
+  } catch (err) {
+    const run = io.run ?? runDocker;
+    const compose = endpointComposeArgs({
+      dockerHost: spec.dockerHost,
+      project: endpointHostProject(spec.name),
+      workDir: spec.workDir,
+    });
+    io.log(`[nexus-host] stopping the stack so it does not restart in a loop\n`);
+    const stopped = await run([...compose, "stop"], { timeoutMs: 120_000 }).catch(() => null);
+    if (!stopped || stopped.code !== 0) {
+      io.log(`[nexus-host] WARN: could not stop the stack on ${spec.dockerHost} — Destroy removes it\n`);
+    }
+    throw err;
+  }
+}
+
+async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO): Promise<void> {
   const run = io.run ?? runDocker;
   const sleep = io.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const project = endpointHostProject(spec.name);

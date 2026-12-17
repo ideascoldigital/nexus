@@ -93,8 +93,29 @@ async function hasTerraform(): Promise<boolean> {
   return terraformAvailable();
 }
 
-async function appendLog(hostId: string, chunk: string): Promise<void> {
-  if (!chunk) return;
+/**
+ * Appends run one at a time per host. Each one reads the column and writes it
+ * back, and callers fire log chunks without awaiting them, so two in flight
+ * would both read the old log and the later write would drop the other's
+ * chunk — which is how a failure's own diagnostics (the tailscale log just
+ * before the error line) went missing.
+ */
+const logQueues = new Map<string, Promise<void>>();
+
+export function appendLog(hostId: string, chunk: string): Promise<void> {
+  if (!chunk) return Promise.resolve();
+  // Best effort, like the write itself: a failed chunk must not stall the queue.
+  const next: Promise<void> = (logQueues.get(hostId) ?? Promise.resolve())
+    .then(() => writeLogChunk(hostId, chunk))
+    .catch(() => undefined)
+    .then(() => {
+      if (logQueues.get(hostId) === next) logQueues.delete(hostId);
+    });
+  logQueues.set(hostId, next);
+  return next;
+}
+
+async function writeLogChunk(hostId: string, chunk: string): Promise<void> {
   const row = await prisma.nexusHost.findUnique({
     where: { id: hostId },
     select: { log: true },
