@@ -115,7 +115,7 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
   name: "nexux_update_team",
   description:
     "Change what a team shares: how many new rows a day it may take, how many touches per prospect and " +
-    "per day, the hours it may write in, how many unanswered messages stop a channel, and the order its " +
+    "per day, the hours it may write in, the pause between one message and the next, how many unanswered messages stop a channel, and the order its " +
     "bots work in. " +
     "In a team's own chat leave `teamId` out and it changes that team. " +
     "Send only the fields the user asked to change, and read back what it answers. " +
@@ -132,6 +132,12 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
       hours: {
         type: ["string", "null"],
         description: 'Like "08:00-12:00". null means any time of day.',
+      },
+      pause: {
+        type: ["string", "null"],
+        description:
+          'The wait between one message and the next, like "5m", "90s" or "3-6m" (a random wait in that range). ' +
+          "null spreads them over the channel's hours. Whatever it says, messages go out one every 1 to 30 minutes.",
       },
       stopAfter: { type: "number", description: "Messages in a row with no reply before the channel stops." },
       chain: {
@@ -151,6 +157,7 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
     const sourceId = optionalString(o, "sourceId");
     // null clears the window; a string is checked by the host, which owns the format.
     const hours = o.hours === null ? null : optionalString(o, "hours");
+    const pause = o.pause === null ? null : optionalString(o, "pause");
     if (o.chain !== undefined && !(Array.isArray(o.chain) && o.chain.length <= 20 && o.chain.every((n) => typeof n === "string" && n.trim()))) {
       throw new ToolInputError("chain must be a list of bot names");
     }
@@ -165,6 +172,7 @@ export const updateTeam: ToolDefinition<UpdateTeamInput> = {
       ...(channelId ? { channelId } : {}),
       ...(sourceId ? { sourceId } : {}),
       ...(hours !== undefined ? { hours } : {}),
+      ...(pause !== undefined ? { pause } : {}),
       ...(o.chain !== undefined ? { chain: o.chain as string[] } : {}),
       ...Object.fromEntries(Object.entries(numbers).filter(([, v]) => v !== undefined)),
     };

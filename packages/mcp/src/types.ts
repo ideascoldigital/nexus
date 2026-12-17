@@ -84,6 +84,8 @@ export type UpdateTeamInput = {
   perProspectPerDay?: number;
   /** "08:00-12:00", or null for any time of day. */
   hours?: string | null;
+  /** The wait between one message and the next, like "5m" or "3-6m"; null to spread them over the hours. */
+  pause?: string | null;
   /** Messages in a row with no reply before the channel stops. */
   stopAfter?: number;
   /** The order the bots work in, by name; empty for none. */

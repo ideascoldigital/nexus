@@ -49,3 +49,23 @@ test("session ids are the shape the terminal server accepts", () => {
   assert.match(id, /^[A-Za-z0-9_-]{8,64}$/);
   assert.notEqual(id, newSessionId());
 });
+
+test("a split terminal comes back with its panes, and a broken tree as one terminal", () => {
+  const s = memStorage();
+  const panes = {
+    kind: "split" as const,
+    id: "split-1",
+    dir: "horizontal" as const,
+    children: [
+      { kind: "leaf" as const, id: "terminal-1", session: "aaaa0000aaaa0000", cwd: "/repo", local: true },
+      { kind: "leaf" as const, id: "pane-2", session: "bbbb0000bbbb0000", cwd: "/repo", local: true },
+    ],
+  };
+  const tab = { id: "terminal-1", kind: "terminal", n: 1, local: true, cwd: "/repo", session: "aaaa0000aaaa0000", panes, activePane: "pane-2" };
+  writePanelMemory("p1", { tabs: [tab], active: "terminal-1" }, s);
+  assert.deepEqual(readPanelMemory("p1", s)?.tabs, [tab]);
+  writePanelMemory("p1", { tabs: [{ ...tab, panes: { kind: "split", id: "x", dir: "sideways", children: [] } as never }] }, s);
+  const back = readPanelMemory("p1", s)?.tabs[0];
+  assert.equal(back?.panes, undefined);
+  assert.equal(back?.session, "aaaa0000aaaa0000");
+});

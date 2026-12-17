@@ -1,9 +1,10 @@
 import { prisma } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { botBootProgress, deleteBotConversation, enqueueBotPrompt } from "@/lib/bot-manager";
 import { handoffPrefix } from "@/lib/bot-handoffs";
-import { shapeRoutine, shapeRun, shapeSession, shapeThreadReply } from "@/lib/bot-view";
+import { ACTIVE_SESSION_STATUSES, botBootProgress, deleteBotConversation, enqueueBotPrompt } from "@/lib/bot-manager";
+import { shapeRoutine, shapeRun, shapeSession, shapeThreadReply, shownSession } from "@/lib/bot-view";
+import { teamApprovals } from "@/services/teams";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,14 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const bot = await prisma.bot.findUnique({ where: { id: botId } });
   if (!bot) return NextResponse.json({ error: "Bot not found" }, { status: 404 });
 
-  const [session, runs, routines, handed] = await Promise.all([
-    prisma.botSession.findFirst({ where: { botId }, orderBy: { createdAt: "desc" } }),
+  const [session, runs, routines, handed, approvals] = await Promise.all([
+    Promise.all([
+      prisma.botSession.findMany({
+        where: { botId, status: { in: [...ACTIVE_SESSION_STATUSES] } },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.botSession.findFirst({ where: { botId }, orderBy: { createdAt: "desc" } }),
+    ]).then(([up, latest]) => shownSession(latest ? [...up, latest] : up)),
     prisma.botRun.findMany({ where: { botId }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.botRoutine.findMany({ where: { botId }, orderBy: { createdAt: "asc" } }),
     // Work this bot handed to teammates: their side shows as threads here.
@@ -30,6 +37,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
       take: 100,
       select: { id: true, botId: true, prompt: true, status: true, result: true, error: true, createdAt: true, finishedAt: true },
     }),
+    // A team's chat (spec 43): its teammates' cards still waiting for you, to act on here.
+    bot.kind === "nexus" && bot.teamId ? teamApprovals(bot.teamId, bot.id) : Promise.resolve([]),
   ]);
   return NextResponse.json({
     bot,
@@ -37,6 +46,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     runs: runs.reverse().map(shapeRun),
     routines: routines.map(shapeRoutine),
     threads: handed.reverse().flatMap(shapeThreadReply),
+    approvals,
   });
 }
 

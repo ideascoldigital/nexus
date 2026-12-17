@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseTouchBlocks, parseTouchState, renderTouchPrompt, toTouchDraft, touchForClaude, touchRun, type TouchDraft } from "./bot-touch";
+import { dueTouches, parseTouchBlocks, parseTouchState, renderTouchPrompt, toTouchDraft, touchForClaude, touchRun, type TouchDraft } from "./bot-touch";
 
 const block = (d: unknown) => "```touch\n" + JSON.stringify(d) + "\n```";
 const base = { channel: "whatsapp-web", to: "+573100000000", prospect: "Colegio San José", text: "Buenos días." };
@@ -67,4 +67,18 @@ test("the page to open comes from the channel, never from a branch on its id", (
   const tg = touchForClaude({ channel: "telegram-web", to: "@alguien", text: "Hola" } as TouchDraft);
   assert.match(tg, /https:\/\/web\.telegram\.org/);
   assert.doesNotMatch(tg, /whatsapp/i, "a Telegram send must never mention WhatsApp");
+});
+
+test("a batch's touches are handed over when due, oldest first, the rest left alone", () => {
+  const t = { ...base };
+  const state = {
+    0: { status: "scheduled" as const, touch: t, at: "2026-12-17T15:10:00.000Z" },
+    1: { status: "scheduled" as const, touch: t, at: "2026-12-17T15:05:00.000Z" },
+    2: { status: "scheduled" as const, touch: t, at: "2026-12-17T16:00:00.000Z" },
+    3: { status: "discarded" as const },
+    4: { status: "scheduled" as const, touch: t, at: "not a date" },
+  };
+  const due = dueTouches(state, new Date("2026-12-17T15:30:00.000Z"));
+  assert.deepEqual(due.map((d) => d.index), [1, 0]);
+  assert.deepEqual(dueTouches({}, new Date()), []);
 });

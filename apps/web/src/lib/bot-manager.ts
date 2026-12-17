@@ -19,6 +19,8 @@ import {
   probeDockerEndpoint,
   launchBotContainer,
   listBotContainers,
+  listRunningBotContainers,
+  strayBotComputers,
   renderBotSystemPrompt,
   runBotPrompt,
   botScreenPort,
@@ -44,6 +46,7 @@ import {
   botContainerConfig,
   botComputerFingerprint,
   botImageTag,
+  botContainerPrefix,
 } from "@nexux/sandbox";
 import { detectNeedsInput, NEEDS_INPUT_MARKER } from "@/lib/agent-core";
 import { parseChoices } from "@/lib/bot-choices";
@@ -76,7 +79,7 @@ import {
 } from "@/lib/bot-handoffs";
 import { dueScheduled, mailForClaude, mailRun, parseMailState, renderMailPrompt } from "@/lib/bot-mail";
 import { addressOf } from "@/lib/gmail";
-import { touchForClaude, touchRun } from "@/lib/bot-touch";
+import { dueTouches, parseTouchState, renderTouchPrompt, touchForClaude, touchRun } from "@/lib/bot-touch";
 import { chainNote, handoffHop } from "@/lib/bot-chain";
 import { chainForBot, channelForBot } from "@/services/teams";
 import { validateBotMcpServers } from "@/lib/bot-mcp";
@@ -98,6 +101,7 @@ import {
 import { NO_CLAUDE_TOKEN } from "@/lib/claude-setup";
 import { clearRunDraft, setRunDraft } from "@/lib/run-drafts";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
+import { singleFlight } from "@/lib/single-flight";
 import { cancelNexusRun, describeTeammate, enqueueNexusPrompt, isNexusBot, recoverNexusChats } from "@/lib/nexus-assistant";
 
 export const ACTIVE_SESSION_STATUSES = ["starting", "ready"] as const;
@@ -115,6 +119,7 @@ const g = globalThis as unknown as {
   nexuxBotReaper?: NodeJS.Timeout;
   nexuxBotBootProgress?: Map<string, string>;
   nexuxHeldBusy?: boolean;
+  nexuxBotOpening?: Map<string, Promise<BotSession>>;
 };
 /** One drain loop per session. */
 const workers = (g.nexuxBotWorkers ??= new Set<string>());
@@ -122,6 +127,8 @@ const workers = (g.nexuxBotWorkers ??= new Set<string>());
 const aborts = (g.nexuxBotAborts ??= new Map<string, AbortController>());
 /** Latest boot progress line per starting session — shown on the computer pane. */
 const bootProgress = (g.nexuxBotBootProgress ??= new Map<string, string>());
+/** A bot's computer being opened right now: one at a time, or two get made (singleFlight). */
+const opening = (g.nexuxBotOpening ??= new Map<string, Promise<BotSession>>());
 
 export function botBootProgress(sessionId: string): string | null {
   return bootProgress.get(sessionId) ?? null;
@@ -130,7 +137,7 @@ export function botBootProgress(sessionId: string): string | null {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function botContainerName(botId: string): string {
-  return `nexux-bot-${botId.slice(-8)}-${randomBytes(3).toString("hex")}`;
+  return `${botContainerPrefix(botId)}${randomBytes(3).toString("hex")}`;
 }
 
 export async function activeSession(botId: string): Promise<BotSession | null> {
@@ -172,7 +179,10 @@ function mountsFor(bot: { id: string; name: string }, dockerHost: string | null)
  * boots in the background and the session flips to `ready` (or `error`).
  */
 export async function startBotSession(botId: string): Promise<BotSession> {
-  const session = await openBotSession(botId);
+  // Approving a batch of cards, the minute tick and a routine can all ask at
+  // once; each would find no computer yet and make its own, on the same
+  // browser profile, and the second one fails taking its queued work with it.
+  const session = await singleFlight(opening, botId, () => openBotSession(botId));
   await takeHeldRuns(botId, session);
   return session;
 }
@@ -220,6 +230,15 @@ async function openBotSession(botId: string): Promise<BotSession> {
     mounts: mountsFor(bot, target.host),
     timezone: hostTimezone(),
   });
+
+  // No session holds a computer of this bot, so one still running is a stray
+  // (another Nexus on this Docker, a row that lost its container): it would
+  // keep the browser profile the next one needs. Put it to sleep first.
+  const running = (await listRunningBotContainers({ host: target.host })) ?? [];
+  for (const name of strayBotComputers(running, botId)) {
+    console.warn(`[bots] ${bot.name}: ${name} was still running with no session; putting it to sleep before starting its computer`);
+    await sleepBotContainer(name, { host: target.host });
+  }
 
   // Its own computer, asleep: wake it, when it is still what this bot would
   // be given now. Otherwise it is retired and a new one is made.
@@ -349,6 +368,19 @@ async function bootSession(
       });
       await bootSession(sessionId, claudeToken, { ...opts, wake: false });
       return;
+    }
+    // Another computer of this bot is up or coming up: what waited on this one
+    // goes there instead of ending in error with it.
+    const other = await prisma.botSession.findFirst({
+      where: { botId: session.botId, id: { not: sessionId }, status: { in: [...ACTIVE_SESSION_STATUSES] } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (other) {
+      const moved = await prisma.botRun.updateMany({
+        where: { sessionId, status: "queued" },
+        data: { sessionId: other.id },
+      });
+      if (moved.count && other.status === "ready") kickBotWorker(other.id);
     }
     await endSession(sessionId, "error", `Could not start the computer: ${message}`);
   } finally {
@@ -1330,6 +1362,48 @@ export async function fireDueMail(now = new Date()): Promise<number> {
   return sent;
 }
 
+/**
+ * Hand the bot each touch approved in a batch whose turn has come (D-126): one
+ * per reply per tick, so they go out at the pace they were given. Held rather
+ * than refused when its computer cannot start: what was approved waits in the
+ * bot's chat and leaves when it can, instead of coming back to be approved again.
+ */
+export async function fireDueTouches(now = new Date()): Promise<number> {
+  const waiting = await prisma.botRun.findMany({
+    where: { touchState: { contains: '"scheduled"' } },
+    select: { id: true, botId: true, touchState: true },
+  });
+  let handed = 0;
+  for (const run of waiting) {
+    const state = parseTouchState(run.touchState);
+    const next = dueTouches(state, now)[0];
+    if (!next) continue;
+    let queuedId: string;
+    try {
+      const queued = await enqueueBotPrompt(
+        run.botId,
+        renderTouchPrompt({ sourceRunId: run.id, index: next.index, touch: next.touch }),
+        { hold: true },
+      );
+      queuedId = queued.id;
+    } catch (err) {
+      console.error("[bots] a scheduled message could not reach its bot:", err instanceof Error ? err.message : err);
+      continue;
+    }
+    // Only if nobody acted on the reply meanwhile (a discard): else take it back.
+    const ok = await prisma.botRun.updateMany({
+      where: { id: run.id, touchState: run.touchState },
+      data: { touchState: JSON.stringify({ ...state, [next.index]: { status: "sent", runId: queuedId } }) },
+    });
+    if (ok.count === 0) {
+      await cancelBotRun(run.botId, queuedId).catch(() => {});
+      continue;
+    }
+    handed++;
+  }
+  return handed;
+}
+
 /** Put a card back as it was, for the user to retry or discard. */
 async function giveBackCard(
   run: { id: string; mailState: string | null },
@@ -1502,6 +1576,7 @@ export async function recoverBots(): Promise<void> {
       deliverHeldRuns().catch((err) => console.error("[bots] held messages failed:", err));
       fireDueRoutines().catch((err) => console.error("[bots] routine tick failed:", err));
       fireDueMail().catch((err) => console.error("[bots] mail tick failed:", err));
+      fireDueTouches().catch((err) => console.error("[bots] touch tick failed:", err));
     }, REAPER_INTERVAL_MS);
     g.nexuxBotReaper.unref?.();
   }

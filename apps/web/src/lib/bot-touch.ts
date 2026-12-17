@@ -46,6 +46,14 @@ export type TouchState = Record<
   | { status: "sent"; runId: string }
   /** Sent by Nexus through an API channel, as it went out. */
   | { status: "delivered"; touch: TouchDraft; at: string }
+  /**
+   * Approved with the rest of its reply in one go (D-126) and waiting its turn:
+   * `at` is when it is due, and the minute tick hands it to the bot then, one at
+   * a time at the channel's pace — a dozen WhatsApp messages in a dozen seconds
+   * is how a number gets reported. Approved as read, so not editable; Discard
+   * still takes it back until it leaves.
+   */
+  | { status: "scheduled"; touch: TouchDraft; at: string }
 >;
 
 const BLOCK = new RegExp("```" + TOUCH_FENCE + "[ \\t]*\\n([\\s\\S]*?)\\n?```", "g");
@@ -101,6 +109,17 @@ export function parseTouchState(raw: string | null | undefined): TouchState {
   } catch {
     return {};
   }
+}
+
+/** The touches approved in a batch that are due, oldest first — what the tick hands over. */
+export function dueTouches(state: TouchState, now: Date = new Date()): { index: number; touch: TouchDraft; at: string }[] {
+  const due = [];
+  for (const [key, entry] of Object.entries(state)) {
+    if (entry?.status !== "scheduled") continue;
+    const at = Date.parse(entry.at);
+    if (Number.isFinite(at) && at <= now.getTime()) due.push({ index: Number(key), touch: entry.touch, at: entry.at });
+  }
+  return due.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.index - b.index);
 }
 
 // ---- The run that sends it -----------------------------------------------------

@@ -847,7 +847,8 @@ function BotWorkspace({
       const d = q.state.data as BotFeed | undefined;
       const live =
         d?.session?.status === "starting" ||
-        d?.runs.some((r) => r.status === "queued" || r.status === "running");
+        d?.runs.some((r) => r.status === "queued" || r.status === "running") ||
+        d?.approvals?.some((a) => a.sendRuns.some((r) => r.status === "queued" || r.status === "running"));
       return live ? 1500 : 5000;
     },
   });

@@ -24,6 +24,11 @@ import {
   type TeamDef,
 } from "@/lib/bot-teams";
 import type { TeamFolder } from "@/lib/team-folder";
+import { APPROVAL_WINDOW_MS, hasOpenCard, sendRunIds } from "@/lib/bot-approvals";
+import { parseMailState } from "@/lib/bot-mail";
+import { splitReply } from "@/lib/bot-routines";
+import { parseTouchState } from "@/lib/bot-touch";
+import { shapeRun } from "@/lib/bot-view";
 
 export { readTeamFolder, type TeamFolder, type TeamSkillFile } from "@/lib/team-folder";
 
@@ -338,4 +343,40 @@ export async function channelPaceFor(botId: string): Promise<{ hours?: string; p
 export async function workspaceName(workspaceId: string): Promise<string> {
   const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } });
   return ws?.name ?? "Nexus";
+}
+
+/**
+ * The cards a team's chat shows as waiting for the person (spec 43): its
+ * teammates' recent replies that still hold a touch or an email to act on, each
+ * with the runs those cards were handed to. Acting on one goes through that
+ * teammate's own card routes — the same gate, reached from the team's chat.
+ */
+export async function teamApprovals(teamId: string, chatBotId: string, now = Date.now()) {
+  const runs = await prisma.botRun.findMany({
+    where: {
+      bot: { teamId, id: { not: chatBotId } },
+      status: "completed",
+      createdAt: { gte: new Date(now - APPROVAL_WINDOW_MS) },
+      OR: [{ result: { contains: "```touch" } }, { result: { contains: "```mail" } }],
+    },
+    orderBy: { createdAt: "asc" },
+    include: { bot: { select: { id: true, name: true, color: true, shape: true } } },
+  });
+  const states = runs.map((r) => ({ touch: parseTouchState(r.touchState), mail: parseMailState(r.mailState) }));
+  const ids = sendRunIds(...states.flatMap((s) => [s.touch, s.mail]));
+  const sends = ids.length ? await prisma.botRun.findMany({ where: { id: { in: ids } } }) : [];
+  const statusOf = new Map(sends.map((s) => [s.id, s.status]));
+  const out = [];
+  for (const [i, r] of runs.entries()) {
+    const reply = splitReply(r.result);
+    const { touch, mail } = states[i]!;
+    const open =
+      hasOpenCard(reply.touches.length, touch, (id) => statusOf.get(id)) ||
+      hasOpenCard(reply.mails.length, mail, (id) => statusOf.get(id));
+    if (!open) continue;
+    const mine = new Set(sendRunIds(touch, mail));
+    const { bot, ...run } = r;
+    out.push({ bot, run: shapeRun(run), sendRuns: sends.filter((s) => mine.has(s.id)).map(shapeRun) });
+  }
+  return out;
 }

@@ -360,6 +360,7 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
         touches: d?.limits.channels[0]?.limits?.max_touches,
         perDay: d?.limits.channels[0]?.limits?.per_prospect_per_day,
         hours: d?.limits.channels[0]?.limits?.hours,
+        pause: d?.limits.channels[0]?.limits?.pause_between_actions,
         stop: d?.limits.channels[0]?.stop_if?.replies_in_last,
         chain: d?.chain.join(" → ") || undefined,
       });
@@ -369,6 +370,7 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       say("touches per prospect", a.touches, b.touches);
       say("touches a day each", a.perDay, b.perDay);
       say("hours", a.hours, b.hours);
+      say("pause between messages", a.pause, b.pause);
       say("stops after", a.stop, b.stop);
       say("work order", a.chain, b.chain);
       return { team: team.name, applied };

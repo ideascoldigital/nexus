@@ -43,12 +43,16 @@ export function withinHours(hours: string | undefined, now: Date = new Date()): 
   return mins >= w.fromMin && mins < w.toMin;
 }
 
-/** "4-8s" → a pause in ms; a bot waits a random time in that range between actions. */
+/**
+ * "4-8s", "90s", "5m" or "3-6m" → a pause in ms; a bot waits a random time in
+ * that range between actions. Minutes are for a channel's messages, where
+ * seconds apart is already a burst.
+ */
 export function parsePause(pause: string | undefined): { minMs: number; maxMs: number } | null {
   if (!pause) return null;
-  const m = pause.trim().match(/^(\d+)(?:\s*-\s*(\d+))?\s*(ms|s)$/);
+  const m = pause.trim().match(/^(\d+)(?:\s*-\s*(\d+))?\s*(ms|min|s|m)$/);
   if (!m) return null;
-  const unit = m[3] === "s" ? 1000 : 1;
+  const unit = m[3] === "ms" ? 1 : m[3] === "s" ? 1000 : 60_000;
   const a = Number(m[1]) * unit;
   const b = m[2] ? Number(m[2]) * unit : a;
   return b >= a ? { minMs: a, maxMs: b } : null;

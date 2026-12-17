@@ -514,9 +514,8 @@ skills. A team names the skills it carries, so installing it installs them.
   not make it allowed; it makes it indistinguishable from normal use and
   harmless to anyone. The quotas keep it there and `on_challenge: stop_and_tell`
   is the line: the system asking you to stop is respected.
-- The touch cards have the same shape as the email cards, so they have the
-  batch problem too and still draw one card per message. The list and the pace
-  are written to be shared; nothing reads them for touches yet.
+- ~~The touch cards still draw one card per message.~~ Done (D-133): two or
+  more touches in a reply are one list with one approval, paced like email.
 - A routine that failed at 9am on a Tuesday is invisible today. A team that
   replaces a CRM needs a broken routine to show in `/bots` ("Lucía no pudo con
   lo de ayer").

@@ -318,3 +318,14 @@ test("an edit names the channel or source it means, so a second one is not touch
   assert.equal(r.def!.channels[0]!.limits.max_touches, def.channels[0]!.limits.max_touches);
   assert.match(applyLimitEdit(two, { channelId: "ninguno", maxTouches: 9 }).errors[0]!, /no channel to pace/i);
 });
+
+test("the pause between messages is changed, checked and cleared", () => {
+  const { team } = parseTeam(TEAM).parsed!;
+  const set = applyLimitEdit(team, { pause: "5 m" });
+  assert.deepEqual(set.errors, []);
+  assert.equal(set.def!.channels[0]!.limits.pause_between_actions, "5m");
+  assert.equal(applyLimitEdit(set.def!, { pause: null }).def!.channels[0]!.limits.pause_between_actions, undefined);
+  assert.match(applyLimitEdit(team, { pause: "cinco minutos" }).errors[0]!, /reads like 5m/);
+  assert.match(applyLimitEdit(team, { pause: "3h" }).errors[0]!, /reads like/);
+  assert.match(applyLimitEdit(team, { pause: "180m" }).errors[0]!, /2 hours is the most/);
+});
