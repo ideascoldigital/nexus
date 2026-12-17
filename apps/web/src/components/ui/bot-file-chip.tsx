@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { MarkdownReport } from "@/components/ui/markdown-report";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 /** Shown in the chat; past this the file is opened, not read here. */
 const MAX_PREVIEW_CHARS = 400_000;
@@ -38,6 +39,7 @@ function nameOf(href: string): string {
 /** Ask Nexus to put a bot's file in Downloads, then open it or show it in its folder. */
 function useBotFileAction(href: string, name: string) {
   const { toast } = useToast();
+  const t = useT("layout");
   const [busy, setBusy] = useState<"open" | "save" | null>(null);
   const act = async (action: "open" | "save") => {
     setBusy(action);
@@ -49,10 +51,10 @@ function useBotFileAction(href: string, name: string) {
       });
       const body = (await res.json().catch(() => ({}))) as { saved?: string; error?: string };
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      toast({ title: action === "open" ? `Opened ${name}` : "Saved to Downloads", description: body.saved });
+      toast({ title: action === "open" ? t("fileOpened", { name }) : t("fileSavedToDownloads"), description: body.saved });
     } catch (err) {
       toast({
-        title: action === "open" ? "Could not open the file" : "Could not save the file",
+        title: action === "open" ? t("fileOpenFailed") : t("fileSaveFailed"),
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -66,6 +68,7 @@ function useBotFileAction(href: string, name: string) {
 /** "Save to Downloads" for a bot's image in the full-size view. */
 export function BotFileSaveButton({ href }: { href: string }) {
   const { busy, act } = useBotFileAction(href, nameOf(href));
+  const t = useT("layout");
   return (
     <button
       type="button"
@@ -74,7 +77,7 @@ export function BotFileSaveButton({ href }: { href: string }) {
       className="inline-flex w-fit items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground disabled:opacity-60"
     >
       {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-      Save to Downloads
+      {t("fileSaveToDownloads")}
     </button>
   );
 }
@@ -92,13 +95,15 @@ export function BotFileChip({ href, children }: { href: string; children: React.
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const { busy, act } = useBotFileAction(href, name);
+  const t = useT("layout");
+  const tc = useT("common");
 
   const load = async () => {
     if (kind !== "markdown" && kind !== "text") return;
     if (text !== null) return;
     try {
       const res = await fetch(href);
-      if (!res.ok) throw new Error(res.status === 404 ? "This file is no longer available." : `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(res.status === 404 ? t("fileGone") : `HTTP ${res.status}`);
       const body = await res.text();
       setText(body.length > MAX_PREVIEW_CHARS ? `${body.slice(0, MAX_PREVIEW_CHARS)}\n\n…` : body);
     } catch (err) {
@@ -112,7 +117,7 @@ export function BotFileChip({ href, children }: { href: string; children: React.
     <>
       <a
         href={href}
-        title={`View ${name}`}
+        title={t("fileView", { name })}
         onClick={(e) => {
           e.preventDefault();
           setOpen(true);
@@ -132,7 +137,7 @@ export function BotFileChip({ href, children }: { href: string; children: React.
               <img src={href} alt={name} className="mx-auto max-h-[70vh] object-contain" />
             ) : kind === "none" ? (
               <p className="text-sm text-muted-foreground">
-                This file can&apos;t be shown here. Open it with your computer&apos;s app or save it to Downloads.
+                {t("fileCantShow")}
               </p>
             ) : failed ? (
               <p className="text-sm text-destructive">{failed}</p>
@@ -148,12 +153,12 @@ export function BotFileChip({ href, children }: { href: string; children: React.
             {canOpen && (
               <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act("open")}>
                 {busy === "open" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />}
-                Open
+                {tc("open")}
               </Button>
             )}
             <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act("save")}>
               {busy === "save" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-              Save to Downloads
+              {t("fileSaveToDownloads")}
             </Button>
           </div>
         </DialogContent>

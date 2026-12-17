@@ -36,6 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
 import type { Project, Repository } from "@nexux/db";
 import {
   createProject,
@@ -53,6 +54,7 @@ import {
   slugifyProjectName,
 } from "@/lib/bootstrap/templates";
 import { FolderPicker } from "./folder-picker";
+import { BOOTSTRAP_COPY } from "./project-card";
 import {
   GitHubRepoPicker,
   type PickedGitHubRepo,
@@ -105,6 +107,8 @@ export function ProjectCreateForm({
 }: {
   onCreated: (project: Project & { repositories: Repository[] }) => void;
 }) {
+  const t = useT("projects");
+  const tc = useT("common");
   const queryClient = useQueryClient();
 
   // Saved git credentials, so a repo added by URL can pick which account
@@ -175,7 +179,7 @@ export function ProjectCreateForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        setScanError(data.error || "Scan failed");
+        setScanError(data.error || t("createScanFailed"));
         return;
       }
       setDiscovered(data.repos);
@@ -187,7 +191,7 @@ export function ProjectCreateForm({
         setName(dirName);
       }
     } catch (err) {
-      setScanError(err instanceof Error ? err.message : "Scan failed");
+      setScanError(err instanceof Error ? err.message : t("createScanFailed"));
     } finally {
       setIsScanning(false);
     }
@@ -309,9 +313,9 @@ export function ProjectCreateForm({
               <Sparkles className="h-5 w-5 text-purple-400" />
             </div>
             <div>
-              <p className="text-sm font-medium">Bootstrap Idea</p>
+              <p className="text-sm font-medium">{t("createBootstrapIdea")}</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Start a brand-new project from scratch
+                {t("createBootstrapIdeaHint")}
               </p>
             </div>
           </button>
@@ -329,9 +333,9 @@ export function ProjectCreateForm({
               <FolderSearch className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <p className="text-sm font-medium">Scan Directory</p>
+              <p className="text-sm font-medium">{t("createScanDirectory")}</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Auto-discover git repos in a folder
+                {t("createScanDirectoryHint")}
               </p>
             </div>
           </button>
@@ -344,9 +348,9 @@ export function ProjectCreateForm({
               <Plus className="h-5 w-5 text-blue-400" />
             </div>
             <div>
-              <p className="text-sm font-medium">Add Manually</p>
+              <p className="text-sm font-medium">{t("createAddManually")}</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Enter repo paths and URLs by hand
+                {t("createAddManuallyHint")}
               </p>
             </div>
           </button>
@@ -361,14 +365,14 @@ export function ProjectCreateForm({
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-3 w-3" />
-            Back
+            {tc("back")}
           </button>
 
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label className="text-xs">Idea Name</Label>
+              <Label className="text-xs">{t("createIdeaName")}</Label>
               <Input
-                placeholder="My next big thing"
+                placeholder={t("createIdeaNamePlaceholder")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-8 text-xs w-full"
@@ -376,9 +380,9 @@ export function ProjectCreateForm({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs">What&apos;s the idea? (optional)</Label>
+              <Label className="text-xs">{t("createIdeaDescription")}</Label>
               <Textarea
-                placeholder="One or two sentences — this seeds docs/IDEA.md and the Definition step..."
+                placeholder={t("createIdeaDescriptionPlaceholder")}
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -390,16 +394,17 @@ export function ProjectCreateForm({
           <Separator />
 
           <div className="space-y-2">
-            <Label className="text-xs">Project Type</Label>
+            <Label className="text-xs">{t("createProjectType")}</Label>
             <div className="grid grid-cols-2 gap-2">
-              {BOOTSTRAP_TEMPLATES.map((t) => {
-                const Icon = BOOTSTRAP_ICONS[t.key] ?? Sparkles;
-                const selected = bootstrapType === t.key;
+              {BOOTSTRAP_TEMPLATES.map((tpl) => {
+                const Icon = BOOTSTRAP_ICONS[tpl.key] ?? Sparkles;
+                const selected = bootstrapType === tpl.key;
+                const copy = BOOTSTRAP_COPY[tpl.key];
                 return (
                   <button
-                    key={t.key}
+                    key={tpl.key}
                     type="button"
-                    onClick={() => setBootstrapType(t.key)}
+                    onClick={() => setBootstrapType(tpl.key)}
                     className={cn(
                       "flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors",
                       selected
@@ -414,13 +419,13 @@ export function ProjectCreateForm({
                       )}
                     />
                     <div className="min-w-0">
-                      <p className="text-xs font-medium">{t.name}</p>
+                      <p className="text-xs font-medium">{copy ? t(copy.name) : tpl.name}</p>
                       <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
-                        {t.tagline}
+                        {copy ? t(copy.tagline) : tpl.tagline}
                       </p>
-                      {t.services.length > 0 && (
+                      {tpl.services.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5">
-                          {t.services.map((s) => (
+                          {tpl.services.map((s) => (
                             <Badge
                               key={s}
                               variant="outline"
@@ -437,15 +442,14 @@ export function ProjectCreateForm({
               })}
             </div>
             <p className="text-[10px] text-muted-foreground">
-              The type seeds the workspace scaffold and pre-wires the Stack
-              canvas with the services it needs.
+              {t("createProjectTypeHint")}
             </p>
           </div>
 
           <Separator />
 
           <div className="grid gap-1.5">
-            <Label className="text-xs">Location</Label>
+            <Label className="text-xs">{t("createLocation")}</Label>
             <div className="flex gap-2">
               <Input
                 placeholder="~/Projects"
@@ -458,15 +462,16 @@ export function ProjectCreateForm({
                 size="icon-sm"
                 variant="outline"
                 onClick={() => setParentPickerOpen(true)}
-                title="Browse folders"
+                title={t("repoBrowseFolders")}
               >
                 <FolderSearch className="h-3.5 w-3.5" />
               </Button>
             </div>
             {name.trim() && parentPath.trim() && (
               <p className="text-[10px] text-muted-foreground font-mono">
-                Will create {parentPath.replace(/\/+$/, "")}/
-                {slugifyProjectName(name) || "…"} (git initialized)
+                {t("createWillCreate", {
+                  path: `${parentPath.replace(/\/+$/, "")}/${slugifyProjectName(name) || "…"}`,
+                })}
               </p>
             )}
           </div>
@@ -488,12 +493,12 @@ export function ProjectCreateForm({
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-3 w-3" />
-            Back
+            {tc("back")}
           </button>
 
           <div className="flex gap-2">
             <Input
-              placeholder="~/Projects/cris or /absolute/path"
+              placeholder={t("createScanPlaceholder")}
               value={scanPath}
               onChange={(e) => setScanPath(e.target.value)}
               onKeyDown={(e) => {
@@ -509,7 +514,7 @@ export function ProjectCreateForm({
               size="icon-sm"
               variant="outline"
               onClick={() => setFolderPickerOpen(true)}
-              title="Browse folders"
+              title={t("repoBrowseFolders")}
             >
               <FolderSearch className="h-3.5 w-3.5" />
             </Button>
@@ -524,7 +529,7 @@ export function ProjectCreateForm({
               {isScanning ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                "Scan"
+                t("createScan")
               )}
             </Button>
           </div>
@@ -542,8 +547,7 @@ export function ProjectCreateForm({
             <>
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">
-                  Found {discovered.length} repo
-                  {discovered.length !== 1 ? "s" : ""}
+                  {t("createFoundRepos", { count: discovered.length })}
                 </span>
                 <button
                   type="button"
@@ -559,8 +563,8 @@ export function ProjectCreateForm({
                   className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
                 >
                   {selectedPaths.size === discovered.length
-                    ? "Deselect all"
-                    : "Select all"}
+                    ? t("createDeselectAll")
+                    : t("createSelectAll")}
                 </button>
               </div>
 
@@ -606,9 +610,9 @@ export function ProjectCreateForm({
 
               <div className="grid gap-3">
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">Project Name</Label>
+                  <Label className="text-xs">{t("createProjectName")}</Label>
                   <Input
-                    placeholder="Project name"
+                    placeholder={t("createProjectNamePlaceholder")}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="h-8 text-xs w-full"
@@ -616,9 +620,9 @@ export function ProjectCreateForm({
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">Description (optional)</Label>
+                  <Label className="text-xs">{t("createDescription")}</Label>
                   <Textarea
-                    placeholder="Brief description..."
+                    placeholder={t("createDescriptionPlaceholder")}
                     rows={2}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
@@ -639,14 +643,14 @@ export function ProjectCreateForm({
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-3 w-3" />
-            Back
+            {tc("back")}
           </button>
 
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label className="text-xs">Project Name</Label>
+              <Label className="text-xs">{t("createProjectName")}</Label>
               <Input
-                placeholder="My Awesome Project"
+                placeholder={t("createManualNamePlaceholder")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-8 text-xs w-full"
@@ -654,9 +658,9 @@ export function ProjectCreateForm({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs">Description (optional)</Label>
+              <Label className="text-xs">{t("createDescription")}</Label>
               <Textarea
-                placeholder="Brief description..."
+                placeholder={t("createDescriptionPlaceholder")}
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -669,7 +673,7 @@ export function ProjectCreateForm({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <Label className="text-xs">Repositories</Label>
+              <Label className="text-xs">{t("createRepositories")}</Label>
               <Button
                 type="button"
                 variant="ghost"
@@ -677,7 +681,7 @@ export function ProjectCreateForm({
                 onClick={addRepo}
                 className="gap-1 h-6 text-[11px]"
               >
-                Add Repo
+                {t("repoAddButton")}
               </Button>
             </div>
 
@@ -688,7 +692,7 @@ export function ProjectCreateForm({
               >
                 <div className="flex items-center gap-2">
                   <Input
-                    placeholder="Repo name (e.g. frontend, api)"
+                    placeholder={t("createRepoNamePlaceholder")}
                     value={repo.name}
                     onChange={(e) =>
                       updateRepo(repo._key, "name", e.target.value)
@@ -721,7 +725,7 @@ export function ProjectCreateForm({
                   )}
                 </div>
                 <Input
-                  placeholder="Local path: /home/user/projects/repo"
+                  placeholder={t("createRepoPathPlaceholder")}
                   value={repo.localPath}
                   onChange={(e) =>
                     updateRepo(repo._key, "localPath", e.target.value)
@@ -730,7 +734,7 @@ export function ProjectCreateForm({
                 />
                 <div className="flex gap-1.5">
                   <Input
-                    placeholder="Git URL (optional): https://github.com/user/repo"
+                    placeholder={t("createRepoUrlPlaceholder")}
                     value={repo.repoUrl}
                     onChange={(e) =>
                       updateRepo(repo._key, "repoUrl", e.target.value)
@@ -751,14 +755,14 @@ export function ProjectCreateForm({
                     <SimpleSelect
                       size="sm"
                       className="text-xs text-muted-foreground"
-                      aria-label="Git credential this repository is cloned with"
+                      aria-label={t("createCredentialAria")}
                       value={repo.gitCredentialId ?? ""}
                       onChange={(v) => updateRepo(repo._key, "gitCredentialId", v)}
                       disabled={options.length === 0}
                       emptyLabel={
                         options.length === 0
-                          ? "No git credentials saved — add one in Settings → Git"
-                          : `Automatic (${credentialLabel(options[0])})`
+                          ? t("repoNoCredentials")
+                          : t("repoAutomaticCredential", { credential: credentialLabel(options[0]) })
                       }
                       options={options.map((c) => ({ value: c.id, label: credentialLabel(c) }))}
                     />
@@ -769,7 +773,7 @@ export function ProjectCreateForm({
                     variant="outline"
                     className="text-[9px] h-4 bg-amber-500/10 text-amber-400 border-amber-500/20"
                   >
-                    Main — working directory for conversations
+                    {t("createMainBadge")}
                   </Badge>
                 )}
               </div>
@@ -795,12 +799,12 @@ export function ProjectCreateForm({
             }
           >
             {mutation.isPending
-              ? "Creating..."
+              ? t("createCreating")
               : mode === "scan"
-                ? `Create with ${selectedPaths.size} repo${selectedPaths.size !== 1 ? "s" : ""}`
+                ? t("createWithRepos", { count: selectedPaths.size })
                 : mode === "bootstrap"
-                  ? "Bootstrap Project"
-                  : "Create Project"}
+                  ? t("createBootstrapProject")
+                  : t("createProject")}
           </Button>
         </div>
       )}

@@ -29,6 +29,8 @@ import {
   Server,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
+import type { Key, Translator } from "@/i18n/translate";
 import { AboutSection } from "@/components/settings/about";
 import { ApiTokensSection } from "@/components/settings/api-tokens";
 import { BackupMigrationSection } from "@/components/settings/backup-migration";
@@ -192,10 +194,10 @@ const PANEL_SECTIONS: Record<SettingsPanelKind, readonly SettingsTab[]> = {
     "workspaces", "machines", "api", "terminal", "appearance", "desktop", "backup", "about",
   ],
 };
-const PANEL_COPY: Record<SettingsPanelKind, { title: string; subtitle: string }> = {
-  vault: { title: "Vault", subtitle: "Every key and login, encrypted on this machine" },
-  apps: { title: "Connect apps", subtitle: "What Nexus and your bots talk to" },
-  settings: { title: "Settings", subtitle: "This machine and the app" },
+const PANEL_COPY: Record<SettingsPanelKind, { title: Key<"settings"> | null; subtitle: Key<"settings"> }> = {
+  vault: { title: "settingsPanelVaultTitle", subtitle: "settingsPanelVaultSubtitle" },
+  apps: { title: "settingsPanelAppsTitle", subtitle: "settingsPanelAppsSubtitle" },
+  settings: { title: null, subtitle: "settingsPanelSettingsSubtitle" },
 };
 
 /** Which panel shows a section — where an old ?tab= link should land. */
@@ -211,163 +213,167 @@ const isSettingsTab = (v: string | null): v is SettingsTab =>
 
 type NavItem = {
   id: SettingsTab;
-  label: string;
+  label: Key<"settings">;
   icon: typeof Bot;
-  description: string;
+  description: Key<"settings">;
   /** KV keys whose configured count the rail shows for this section. */
   keys?: Provider[];
 };
 
 // The rail's mental model: what thinks (providers), what talks (channels &
 // apps), what the machine itself needs (system).
-const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
+const NAV_GROUPS: Array<{ label: Key<"settings">; items: NavItem[] }> = [
   {
-    label: "Vault",
+    label: "settingsPanelGroupVault",
     items: [
       {
         id: "vault",
-        label: "Logins & secrets",
+        label: "settingsPanelTabVault",
         icon: ShieldCheck,
-        description:
-          "Logins, API keys, cards and contact details bots use without seeing them. Encrypted on this machine; the key lives in your Keychain.",
+        description: "settingsPanelTabVaultDesc",
       },
       {
         id: "ai",
-        label: "AI Providers",
+        label: "settingsPanelTabAi",
         icon: Bot,
-        description:
-          "API keys and local server URLs for the brains Nexus can run. Stored locally, masked here.",
+        description: "settingsPanelTabAiDesc",
         keys: AI_PROVIDERS,
       },
       {
         id: "cloud",
-        label: "Cloud",
+        label: "settingsPanelTabCloud",
         icon: Cloud,
-        description:
-          "Compute credentials for sandboxes (Civo, AWS) and the tailnet key that reaches your hosts.",
+        description: "settingsPanelTabCloudDesc",
       },
       {
         id: "git",
-        label: "Git",
+        label: "settingsPanelTabGit",
         icon: GitBranch,
-        description:
-          "Tokens for the git hosts your repositories live on — cloning, pushing and opening PRs from sandboxes.",
+        description: "settingsPanelTabGitDesc",
       },
     ],
   },
   {
-    label: "Connect apps",
+    label: "settingsPanelGroupApps",
     items: [
       {
         id: "connectors",
-        label: "Apps for bots",
+        label: "settingsPanelTabConnectors",
         icon: Blocks,
-        description:
-          "Apps your bots use as tools — Gmail, Slack, Notion, GitHub, databases and more. Connect once; tokens stay encrypted here.",
+        description: "settingsPanelTabConnectorsDesc",
       },
       {
         id: "communications",
-        label: "Channels",
+        label: "settingsPanelTabCommunications",
         icon: MessageSquare,
-        description:
-          "Where Nexus notifies you and takes replies — Telegram (with remote control), Slack (reply in a thread), WhatsApp through Simplifybot, and calls through ElevenLabs.",
+        description: "settingsPanelTabCommunicationsDesc",
         keys: COMMUNICATION_PROVIDERS,
       },
       {
         id: "integrations",
-        label: "Accounts",
+        label: "settingsPanelTabIntegrations",
         icon: Plug,
-        description:
-          "Accounts Nexus reads issues and repositories from: GitHub, GitLab, ClickUp.",
+        description: "settingsPanelTabIntegrationsDesc",
       },
     ],
   },
   {
-    label: "System",
+    label: "settingsPanelGroupSystem",
     items: [
       {
         id: "workspaces",
-        label: "Workspaces",
+        label: "settingsPanelTabWorkspaces",
         icon: Boxes,
-        description: "Separate spaces, each with its own projects, bots and settings. Create, rename, switch or delete them.",
+        description: "settingsPanelTabWorkspacesDesc",
       },
       {
         id: "machines",
-        label: "Machines",
+        label: "settingsPanelTabMachines",
         icon: Cloud,
-        description:
-          "Other machines' Docker for bots and local sandboxes, how new machines get their names, and the local model behind search.",
+        description: "settingsPanelTabMachinesDesc",
       },
       {
         id: "api",
-        label: "API tokens",
+        label: "settingsPanelTabApi",
         icon: Plug,
-        description: "Tokens other systems use to reach Nexus over its MCP control surface.",
+        description: "settingsPanelTabApiDesc",
       },
       {
         id: "terminal",
-        label: "Terminal",
+        label: "settingsPanelTabTerminal",
         icon: TerminalIcon,
-        description: "The shell the in-app terminal opens with.",
+        description: "settingsPanelTabTerminalDesc",
       },
       {
         id: "appearance",
-        label: "Appearance",
+        label: "settingsPanelTabAppearance",
         icon: Columns3,
-        description: "Theme, zoom, and how pages use the window.",
+        description: "settingsPanelTabAppearanceDesc",
       },
       {
         id: "desktop",
-        label: "Desktop app",
+        label: "settingsPanelTabDesktop",
         icon: AppWindow,
-        description:
-          "Which database and data folder the desktop app opens — point it at your dev database to test the packaged app on real data.",
+        description: "settingsPanelTabDesktopDesc",
       },
       {
         id: "backup",
-        label: "Backup & migration",
+        label: "settingsPanelTabBackup",
         icon: DatabaseBackup,
-        description:
-          "Nexus hosts to move onto, and taking your configuration with you.",
+        description: "settingsPanelTabBackupDesc",
       },
       {
         id: "about",
-        label: "About Nexus",
+        label: "settingsPanelTabAbout",
         icon: Info,
-        description: "Which build is running, the commit it came from, and whether anything newer is published.",
+        description: "settingsPanelTabAboutDesc",
       },
     ],
   },
 ];
 
 /** Every section, flat — what ⌘K offers under "Settings". */
-export const SETTINGS_SECTIONS = NAV_GROUPS.flatMap((g) =>
-  g.items.map(({ id, label, icon, description }) => ({ id, label, icon, description, group: g.label })),
-);
+export function settingsSections(t: Translator<"settings">) {
+  return NAV_GROUPS.flatMap((g) =>
+    g.items.map(({ id, label, icon, description }) => ({
+      id,
+      label: t(label),
+      icon,
+      description: t(description),
+      group: t(g.label),
+    })),
+  );
+}
 
-type SubPage = { id: string; name: string; tagline: string; icon: typeof Bot; render: () => React.ReactNode };
+type SubPage = {
+  id: string;
+  name: Key<"settings">;
+  tagline: Key<"settings">;
+  icon: typeof Bot;
+  render: () => React.ReactNode;
+};
 
 /** Machines and Backup hold several things: a list of them, each opening its own page (as Connect apps). */
 const SUB_PAGES: Partial<Record<SettingsTab, SubPage[]>> = {
   machines: [
     {
       id: "docker",
-      name: "Docker endpoints",
-      tagline: "Other machines' Docker for bots and local sandboxes",
+      name: "settingsPanelSubDocker",
+      tagline: "settingsPanelSubDockerTagline",
       icon: Container,
       render: () => <DockerEndpointsSection />,
     },
     {
       id: "naming",
-      name: "Machine names",
-      tagline: "The word generated sandbox names start with",
+      name: "settingsPanelSubNaming",
+      tagline: "settingsPanelSubNamingTagline",
       icon: Box,
       render: () => <SandboxNamingSection />,
     },
     {
       id: "search",
-      name: "Local search model",
-      tagline: "The model behind project search and ⌘K, on this machine",
+      name: "settingsPanelSubSearch",
+      tagline: "settingsPanelSubSearchTagline",
       icon: Search,
       render: () => <EmbeddingsSection />,
     },
@@ -375,15 +381,15 @@ const SUB_PAGES: Partial<Record<SettingsTab, SubPage[]>> = {
   backup: [
     {
       id: "hosts",
-      name: "Nexus hosts",
-      tagline: "Machines running Nexus that you can move onto",
+      name: "settingsPanelSubHosts",
+      tagline: "settingsPanelSubHostsTagline",
       icon: Server,
       render: () => <NexusHostsSection />,
     },
     {
       id: "migration",
-      name: "Backup & migration",
-      tagline: "Export your configuration, or bring it from another Nexus",
+      name: "settingsPanelSubMigration",
+      tagline: "settingsPanelSubMigrationTagline",
       icon: DatabaseBackup,
       render: () => <BackupMigrationSection />,
     },
@@ -391,6 +397,7 @@ const SUB_PAGES: Partial<Record<SettingsTab, SubPage[]>> = {
 };
 
 function SubPageList({ pages, back }: { pages: SubPage[]; back: string }) {
+  const t = useT("settings");
   const [openId, setOpenId] = useState<string | null>(null);
   const open = pages.find((p) => p.id === openId);
   if (open) {
@@ -409,8 +416,8 @@ function SubPageList({ pages, back }: { pages: SubPage[]; back: string }) {
             <open.icon className="h-5 w-5 text-muted-foreground" />
           </span>
           <div className="min-w-0">
-            <h3 className="text-[16px] font-semibold">{open.name}</h3>
-            <p className="text-[12.5px] text-muted-foreground">{open.tagline}</p>
+            <h3 className="text-[16px] font-semibold">{t(open.name)}</h3>
+            <p className="text-[12.5px] text-muted-foreground">{t(open.tagline)}</p>
           </div>
         </div>
         <div className="nexux-flat nexux-sub space-y-6">{open.render()}</div>
@@ -430,8 +437,8 @@ function SubPageList({ pages, back }: { pages: SubPage[]; back: string }) {
             <p.icon className="h-4.5 w-4.5 text-muted-foreground" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-medium">{p.name}</span>
-            <span className="block truncate text-[12px] text-muted-foreground">{p.tagline}</span>
+            <span className="block truncate text-[13.5px] font-medium">{t(p.name)}</span>
+            <span className="block truncate text-[12px] text-muted-foreground">{t(p.tagline)}</span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 group-hover:text-foreground" />
         </button>
@@ -454,6 +461,8 @@ export function SettingsPanel({
   /** Something to start on inside the section, e.g. "new-workspace". */
   intent?: string | null;
 }) {
+  const t = useT("settings");
+  const tc = useT("common");
   const sections = PANEL_SECTIONS[panel];
   const inPanel = (v: string | null): v is SettingsTab => isSettingsTab(v) && sections.includes(v);
   const storageKey = `${TAB_STORAGE_KEY}:${panel}`;
@@ -527,14 +536,14 @@ export function SettingsPanel({
         <Icon
           className={cn("h-4 w-4 shrink-0", isActive && "text-primary")}
         />
-        <span className="truncate">{item.label}</span>
+        <span className="truncate">{t(item.label)}</span>
         {count !== null && item.keys && (
           <span
             className={cn(
               "ml-auto font-mono text-[10px] tabular-nums",
               count > 0 ? "text-emerald-400/90" : "text-muted-foreground/60",
             )}
-            title={`${count} of ${item.keys.length} configured`}
+            title={t("settingsPanelConfigured", { count, total: item.keys.length })}
           >
             {count}/{item.keys.length}
           </span>
@@ -550,19 +559,19 @@ export function SettingsPanel({
       <div className="flex min-h-0 flex-1 gap-6">
           {/* ---- Rail (md+) -------------------------------------------- */}
           <nav
-            aria-label="Settings sections"
+            aria-label={t("settingsPanelSectionsLabel")}
             className="hidden w-56 shrink-0 overflow-y-auto pb-4 md:block"
           >
             <h1 className="px-2.5 text-lg font-semibold tracking-tight">
-              {PANEL_COPY[panel].title}
+              {PANEL_COPY[panel].title ? t(PANEL_COPY[panel].title) : tc("settings")}
             </h1>
             <p className="px-2.5 pb-2 text-xs text-muted-foreground">
-              {PANEL_COPY[panel].subtitle}
+              {t(PANEL_COPY[panel].subtitle)}
             </p>
             {navGroups.map((group) => (
               <div key={group.label}>
                 <div className="px-2.5 pt-5 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground/70 uppercase">
-                  {group.label}
+                  {t(group.label)}
                 </div>
                 <div className="space-y-0.5">
                   {group.items.map((item) => navButton(item, false))}
@@ -589,10 +598,10 @@ export function SettingsPanel({
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-base leading-tight font-semibold">
-                    {active.label}
+                    {t(active.label)}
                   </h2>
                   <p className="mt-0.5 text-sm text-muted-foreground">
-                    {active.description}
+                    {t(active.description)}
                   </p>
                 </div>
               </header>
@@ -603,7 +612,7 @@ export function SettingsPanel({
 
               {activeTab === "workspaces" && <WorkspacesSection startNew={intent === "new-workspace"} />}
 
-              {activeTab === "machines" && <SubPageList pages={SUB_PAGES.machines!} back="Machines" />}
+              {activeTab === "machines" && <SubPageList pages={SUB_PAGES.machines!} back={t("settingsPanelTabMachines")} />}
 
               {activeTab === "api" && (
                 <div className="nexux-flat space-y-6">
@@ -640,7 +649,7 @@ export function SettingsPanel({
               {activeTab === "connectors" && <ConnectApps />}
 
               {/* Create the machine first, then move configuration onto it. */}
-              {activeTab === "backup" && <SubPageList pages={SUB_PAGES.backup!} back="Backup & migration" />}
+              {activeTab === "backup" && <SubPageList pages={SUB_PAGES.backup!} back={t("settingsPanelTabBackup")} />}
 
               {activeTab === "about" && (
                 <div className="nexux-flat space-y-6">

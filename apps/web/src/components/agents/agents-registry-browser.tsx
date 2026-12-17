@@ -19,6 +19,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 type RegistryAgent = {
   name: string;
@@ -62,6 +63,8 @@ export function AgentsRegistryBrowser({
   onOpenChange: (open: boolean) => void;
   installedNames: Set<string>;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const { toast } = useToast();
   const qc = useQueryClient();
   const [query, setQuery] = useState("");
@@ -75,7 +78,7 @@ export function AgentsRegistryBrowser({
         `/api/agents/registry?q=${encodeURIComponent(debounced)}`,
       );
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Search failed");
+      if (!res.ok) throw new Error(body.error ?? t("registrySearchFailed"));
       return body.agents as RegistryAgent[];
     },
     enabled: open,
@@ -89,7 +92,7 @@ export function AgentsRegistryBrowser({
         `/api/agents/registry/resolve?path=${encodeURIComponent(selected!.path)}`,
       );
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not load the agent");
+      if (!res.ok) throw new Error(body.error ?? t("agentsRegistryLoadFailed"));
       return body as ResolvedAgent;
     },
     enabled: open && selected !== null,
@@ -105,19 +108,19 @@ export function AgentsRegistryBrowser({
         body: JSON.stringify({ path }),
       });
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Install failed");
+      if (!res.ok) throw new Error(body.error ?? t("registryInstallFailed"));
       return body;
     },
     onSuccess: (agent) => {
       qc.invalidateQueries({ queryKey: ["agents"] });
       toast({
-        title: "Agent installed",
-        description: `“${agent.name}” is now in this workspace — wire it to projects from Orchestrate.`,
+        title: t("agentsRegistryInstalled"),
+        description: t("agentsRegistryInstalledDescription", { name: agent.name }),
       });
     },
     onError: (err) =>
       toast({
-        title: "Install failed",
+        title: t("registryInstallFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -142,12 +145,15 @@ export function AgentsRegistryBrowser({
       >
         <SheetHeader className="border-b border-border/60 px-4 py-3">
           <SheetTitle className="text-sm">
-            {selected ? selected.name : "Browse agents — aitmpl.com"}
+            {selected ? selected.name : t("agentsRegistryTitle")}
           </SheetTitle>
           <SheetDescription className="text-xs">
             {selected
-              ? `${selected.category} · ${selected.downloads.toLocaleString()} downloads`
-              : "Claude Code Templates catalog (420+ agents) — search, preview and install into this workspace."}
+              ? t("agentsRegistryDownloads", {
+                  category: selected.category,
+                  downloads: selected.downloads.toLocaleString(t.locale),
+                })
+              : t("agentsRegistryDescription")}
           </SheetDescription>
         </SheetHeader>
 
@@ -160,7 +166,7 @@ export function AgentsRegistryBrowser({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search agents… (security, react, database)"
+                  placeholder={t("agentsRegistrySearch")}
                   className="pl-8 text-sm"
                 />
               </div>
@@ -169,7 +175,7 @@ export function AgentsRegistryBrowser({
               {results.isLoading && (
                 <p className="flex items-center gap-2 py-8 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Loading catalog…
+                  {t("agentsRegistryLoading")}
                 </p>
               )}
               {results.isError && (
@@ -179,7 +185,7 @@ export function AgentsRegistryBrowser({
               )}
               {results.data?.length === 0 && (
                 <p className="py-8 text-center text-xs text-muted-foreground">
-                  No agents match “{debounced}”.
+                  {t("agentsRegistryNoMatch", { query: debounced })}
                 </p>
               )}
               <div className="space-y-1.5">
@@ -206,11 +212,11 @@ export function AgentsRegistryBrowser({
                         variant="outline"
                         className="shrink-0 text-[10px] text-emerald-400"
                       >
-                        installed
+                        {t("registryInstalledBadge")}
                       </Badge>
                     )}
                     <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
-                      {fmtDownloads(agent.downloads)} installs
+                      {t("registryInstalls", { n: fmtDownloads(agent.downloads) })}
                     </span>
                   </button>
                 ))}
@@ -227,11 +233,11 @@ export function AgentsRegistryBrowser({
                 className="gap-1.5"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back
+                {tc("back")}
               </Button>
               {detail.data?.model && (
                 <Badge variant="outline" className="text-[10px]">
-                  model: {detail.data.model}
+                  {t("agentsRegistryModel", { model: detail.data.model })}
                 </Badge>
               )}
               {detail.data && (
@@ -240,7 +246,7 @@ export function AgentsRegistryBrowser({
                   target="_blank"
                   rel="noreferrer"
                   className="ml-auto text-muted-foreground hover:text-foreground"
-                  title="View on GitHub"
+                  title={t("registryViewOnGithub")}
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -250,7 +256,7 @@ export function AgentsRegistryBrowser({
               {detail.isLoading && (
                 <p className="flex items-center gap-2 py-8 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Fetching the agent definition…
+                  {t("agentsRegistryFetching")}
                 </p>
               )}
               {detail.isError && (
@@ -267,7 +273,7 @@ export function AgentsRegistryBrowser({
             <div className="border-t border-border/60 px-4 py-3">
               <div className="flex items-center justify-end gap-2">
                 <Button variant="outline" onClick={() => setSelected(null)}>
-                  Back
+                  {tc("back")}
                 </Button>
                 <Button
                   onClick={() => install.mutate(selected.path)}
@@ -284,8 +290,8 @@ export function AgentsRegistryBrowser({
                     <Download className="h-3.5 w-3.5" />
                   )}
                   {detail.data && isInstalled(detail.data.name)
-                    ? "Installed"
-                    : "Install"}
+                    ? t("registryInstalled")
+                    : t("registryInstall")}
                 </Button>
               </div>
             </div>

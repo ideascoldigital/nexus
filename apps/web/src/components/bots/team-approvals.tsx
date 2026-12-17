@@ -5,13 +5,12 @@
 // going to each bot's chat. Each card is the teammate's own and acts through
 // the teammate's own routes: the tap is the same gate, only reached from here.
 
-import { format } from "date-fns";
-
 import { BotAvatar } from "@/components/bots/bot-avatar";
 import { MailBatch } from "@/components/bots/bot-mail-batch";
 import { MailCard } from "@/components/bots/bot-mail-card";
 import { TouchBatch } from "@/components/bots/bot-touch-batch";
 import { TouchCard } from "@/components/bots/bot-touch-card";
+import { useT } from "@/i18n/provider";
 import { parseMailState } from "@/lib/bot-mail";
 import { splitReply } from "@/lib/bot-routines";
 import { parseTouchState } from "@/lib/bot-touch";
@@ -26,10 +25,11 @@ export function TeamApprovals({
   onOpenBot: (id: string) => void;
   onChange: () => void;
 }) {
+  const t = useT("teams");
   if (approvals.length === 0) return null;
   return (
     <section className="mt-4 space-y-4 rounded-2xl border border-border bg-muted/20 px-4 py-3.5">
-      <p className="text-[12.5px] font-semibold">Waiting for your OK</p>
+      <p className="text-[12.5px] font-semibold">{t("approvalsTitle")}</p>
       {approvals.map((a) => (
         <Approval
           key={a.run.id}
@@ -51,6 +51,7 @@ function Approval({
   onOpenBot: (id: string) => void;
   onChange: () => void;
 }) {
+  const t = useT("teams");
   const reply = splitReply(run.result);
   const byId = new Map<string, BotRun>(sendRuns.map((r) => [r.id, r]));
   const touchState = parseTouchState(run.touchState);
@@ -59,7 +60,7 @@ function Approval({
     s?.status === "sent" && s.runId ? byId.get(s.runId) : undefined;
   // Only what is still open: a card discarded or already out says nothing here.
   const touches = reply.touches
-    .map((t, i) => ({ t, i, state: touchState[i] }))
+    .map((draft, i) => ({ draft, i, state: touchState[i] }))
     .filter(
       ({ state }) =>
         !state ||
@@ -72,7 +73,12 @@ function Approval({
         <BotAvatar shape={bot.shape} color={bot.color} size={22} />
         <span className="text-[12.5px] font-semibold">{bot.name}</span>
         <span className="text-[11px] text-muted-foreground">
-          {format(new Date(run.finishedAt ?? run.createdAt), "MMM d, h:mm a")}
+          {new Date(run.finishedAt ?? run.createdAt).toLocaleString(t.locale, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
         </span>
         <span className="flex-1" />
         <button
@@ -80,7 +86,7 @@ function Approval({
           onClick={() => onOpenBot(bot.id)}
           className="text-[11px] text-muted-foreground hover:text-foreground"
         >
-          Open {bot.name}&apos;s chat →
+          {t("approvalsOpenChat", { name: bot.name })}
         </button>
       </div>
       {touches.length > 1 ? (
@@ -94,13 +100,13 @@ function Approval({
           only={touches.map(({ i }) => i)}
         />
       ) : (
-        touches.map(({ t, i, state }) => (
+        touches.map(({ draft, i, state }) => (
           <TouchCard
             key={`t${i}`}
             botId={bot.id}
             runId={run.id}
             index={i}
-            draft={t}
+            draft={draft}
             state={state}
             sendRun={sendRun(state)}
             onChange={onChange}

@@ -11,6 +11,7 @@ import {
   readPlacement,
   type PanelPlacement,
 } from "@/lib/panel-placement";
+import { useT } from "@/i18n/provider";
 
 export type { PanelPlacement };
 
@@ -46,6 +47,8 @@ export function FloatingPanel({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   // Read storage in the initializer, not in an effect. With an effect, the
   // first committed state is still the unpositioned default, and the
   // first-paint effect below reacts to it — overwriting the placement that
@@ -207,8 +210,8 @@ export function FloatingPanel({
           onClick={() =>
             persist(floating ? { mode: "docked" } : { mode: "floating", x: 0, y: 0 })
           }
-          aria-label={floating ? "Dock to the side" : "Float"}
-          title={floating ? "Dock to the side" : "Float"}
+          aria-label={floating ? t("panelDock") : t("panelFloat")}
+          title={floating ? t("panelDock") : t("panelFloat")}
           className="tap-target ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           {floating ? (
@@ -220,7 +223,7 @@ export function FloatingPanel({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close"
+          aria-label={tc("close")}
           className="tap-target rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <X className="h-4 w-4" />

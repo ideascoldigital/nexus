@@ -7,12 +7,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import { Bell, CircleAlert, CircleCheck, CircleX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { freshNotifications, notificationTitle } from "@/lib/bot-notifications";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
+import { freshNotifications } from "@/lib/bot-notifications";
 import {
   askNotificationPermission,
   getBotNotifications,
@@ -26,6 +29,13 @@ import {
 
 const QUERY_KEY = ["bot-notifications"];
 
+/** What the notification says about a run: it needs the user, it failed, or it finished. */
+function notificationTitle(t: Translator<"bots">, n: { botName: string; status: string; needsInput: boolean }) {
+  if (n.needsInput) return t("notifNeedsHelp", { name: n.botName });
+  if (n.status === "error") return t("notifProblem", { name: n.botName });
+  return t("notifFinished", { name: n.botName });
+}
+
 function useBotNotifications() {
   return useQuery({ queryKey: QUERY_KEY, queryFn: getBotNotifications, refetchInterval: 8_000 });
 }
@@ -36,6 +46,7 @@ function useBotNotifications() {
  * they are already reading it. Renders nothing.
  */
 export function BotNotifier({ activeBotId = null }: { activeBotId?: string | null }) {
+  const t = useT("bots");
   const { data } = useBotNotifications();
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -46,14 +57,15 @@ export function BotNotifier({ activeBotId = null }: { activeBotId?: string | nul
     const looking = typeof document !== "undefined" && document.hasFocus();
     for (const n of fresh) {
       if (looking && n.botId === activeBotId) continue;
-      void showSystemNotification(notificationTitle(n), n.summary || (n.projectName ?? ""));
+      void showSystemNotification(notificationTitle(t, n), n.summary || (n.projectName ?? ""));
     }
-  }, [data, activeBotId]);
+  }, [data, activeBotId, t]);
   return null;
 }
 
 /** The bell: who needs you, and what finished, newest first. */
 export function BotNotificationBell({ onOpenBot }: { onOpenBot: (botId: string) => void }) {
+  const t = useT("bots");
   const { data } = useBotNotifications();
   const [open, setOpen] = useState(false);
   // The mark as it was when the panel opened, so items don't change under the cursor.
@@ -103,8 +115,8 @@ export function BotNotificationBell({ onOpenBot }: { onOpenBot: (botId: string) 
             size="icon-sm"
             variant="ghost"
             className="relative shrink-0 rounded-full"
-            aria-label={`Notifications${count ? ` (${count})` : ""}`}
-            title={count ? `${count} notification${count === 1 ? "" : "s"}` : "Notifications"}
+            aria-label={count ? t("notifLabelCount", { count }) : t("notifTitle")}
+            title={count ? t("notifCount", { count }) : t("notifTitle")}
           />
         }
       >
@@ -120,20 +132,20 @@ export function BotNotificationBell({ onOpenBot }: { onOpenBot: (botId: string) 
         )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-96 gap-0 p-0">
-        <div className="border-b border-border/60 px-3 py-2 text-xs font-semibold">Notifications</div>
+        <div className="border-b border-border/60 px-3 py-2 text-xs font-semibold">{t("notifTitle")}</div>
         <div className="max-h-[26rem] overflow-y-auto">
           {!waiting.length && !finished.length && (
-            <p className="px-3 py-6 text-center text-[11.5px] text-muted-foreground">Nothing waiting or finished yet.</p>
+            <p className="px-3 py-6 text-center text-[11.5px] text-muted-foreground">{t("notifEmpty")}</p>
           )}
           {waiting.length > 0 && (
-            <Section title="Needs your help">
+            <Section title={t("notifSectionWaiting")}>
               {waiting.map((n) => (
                 <Row key={n.id} n={n} unread onSelect={go} />
               ))}
             </Section>
           )}
           {finished.length > 0 && (
-            <Section title="Finished">
+            <Section title={t("notifSectionFinished")}>
               {finished.map((n) => (
                 <Row key={n.id} n={n} unread={!seenAtOpen || n.at > seenAtOpen} onSelect={go} />
               ))}
@@ -141,8 +153,8 @@ export function BotNotificationBell({ onOpenBot }: { onOpenBot: (botId: string) 
           )}
         </div>
         <label className="flex items-center gap-2 border-t border-border/60 px-3 py-2 text-[11.5px] text-muted-foreground">
-          <span className="flex-1">System notifications</span>
-          <Switch checked={system} onCheckedChange={(on) => void toggleSystem(on)} aria-label="System notifications" />
+          <span className="flex-1">{t("notifSystem")}</span>
+          <Switch checked={system} onCheckedChange={(on) => void toggleSystem(on)} aria-label={t("notifSystem")} />
         </label>
       </PopoverContent>
     </Popover>
@@ -159,6 +171,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Row({ n, unread, onSelect }: { n: BotNotification; unread: boolean; onSelect: (n: BotNotification) => void }) {
+  const t = useT("bots");
   const Icon = n.waiting ? CircleAlert : n.status === "error" ? CircleX : CircleCheck;
   const tone = n.waiting ? "text-amber-400" : n.status === "error" ? "text-destructive" : "text-emerald-400";
   return (
@@ -169,11 +182,11 @@ function Row({ n, unread, onSelect }: { n: BotNotification; unread: boolean; onS
     >
       <Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${tone}`} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-xs font-medium">{notificationTitle({ ...n, needsInput: n.waiting })}</span>
+        <span className="block truncate text-xs font-medium">{notificationTitle(t, { ...n, needsInput: n.waiting })}</span>
         {n.summary && <span className="line-clamp-2 text-[11px] text-muted-foreground">{n.summary}</span>}
         <span className="block truncate text-[10px] text-muted-foreground/80">
           {n.projectName ? `${n.projectName} · ` : ""}
-          {formatDistanceToNow(new Date(n.at), { addSuffix: true })}
+          {formatDistanceToNow(new Date(n.at), { addSuffix: true, locale: t.locale === "es" ? es : undefined })}
         </span>
       </span>
     </button>

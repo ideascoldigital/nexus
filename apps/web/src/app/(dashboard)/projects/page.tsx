@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   ArrowRight,
   FolderKanban,
@@ -26,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
 import { StatTile } from "@/components/ui/stat-tile";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import type { WorkspaceMetrics } from "@/lib/metrics";
 import {
@@ -121,7 +123,7 @@ type StateFilter = "all" | "running" | "up" | "idle";
 /** Live state of a project, worn by the card's hairline and status line. */
 function stateOf(p: ProjectOverview): {
   id: Exclude<StateFilter, "all">;
-  label: string;
+  labelKey: "projectsStateRunning" | "projectsStateUp" | "projectsStateIndexed" | "projectsStateIdle";
   dot: string;
   text: string;
   bar: string;
@@ -129,7 +131,7 @@ function stateOf(p: ProjectOverview): {
   if (p.runningTasks > 0) {
     return {
       id: "running",
-      label: "task running",
+      labelKey: "projectsStateRunning",
       dot: "bg-primary animate-pulse",
       text: "text-primary",
       bar: "bg-primary",
@@ -138,7 +140,7 @@ function stateOf(p: ProjectOverview): {
   if (p.sandboxUp) {
     return {
       id: "up",
-      label: "sandbox up",
+      labelKey: "projectsStateUp",
       dot: "bg-emerald-400",
       text: "text-emerald-400",
       bar: "bg-emerald-400",
@@ -146,7 +148,7 @@ function stateOf(p: ProjectOverview): {
   }
   return {
     id: "idle",
-    label: p.embeddings > 0 ? "indexed" : "idle",
+    labelKey: p.embeddings > 0 ? "projectsStateIndexed" : "projectsStateIdle",
     dot: "bg-muted-foreground/40",
     text: "text-muted-foreground",
     bar: "bg-muted-foreground/30",
@@ -154,28 +156,30 @@ function stateOf(p: ProjectOverview): {
 }
 
 function NewProjectButton() {
+  const t = useT("layout");
   return (
     <Button size="sm" className="gap-1.5" render={<Link href="/projects/new" />}>
       <Plus className="h-3.5 w-3.5" />
-      New Project
+      {t("newProjectTitle")}
     </Button>
   );
 }
 
 function TaskResult({ task }: { task: RecentTask }) {
+  const t = useT("layout");
   if (task.status === "running" || task.status === "queued") {
     return (
       <span className="flex items-center gap-1.5 text-primary">
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-        running
+        {t("projectsTaskRunning")}
       </span>
     );
   }
   if (task.status === "error") {
-    return <span className="text-destructive">✗ failed</span>;
+    return <span className="text-destructive">✗ {t("projectsTaskFailed")}</span>;
   }
   if (task.status === "canceled") {
-    return <span className="text-muted-foreground">canceled</span>;
+    return <span className="text-muted-foreground">{t("projectsTaskCanceled")}</span>;
   }
   if (task.prUrl) {
     const num = task.prUrl.match(/\/(?:pull|merge_requests)\/(\d+)/)?.[1];
@@ -193,12 +197,14 @@ function TaskResult({ task }: { task: RecentTask }) {
   }
   return (
     <span className="text-emerald-400">
-      ✓ {task.kind === "dev" ? "report" : "done"}
+      ✓ {task.kind === "dev" ? t("projectsTaskReport") : t("projectsTaskDone")}
     </span>
   );
 }
 
 function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
+  const t = useT("layout");
+  const tc = useT("common");
   const status = stateOf(p);
   const prNum = p.lastPrUrl?.match(/\/(?:pull|merge_requests)\/(\d+)/)?.[1];
   return (
@@ -222,7 +228,7 @@ function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
             ? p.stackNames.slice(0, 2).join(" · ")
             : p.techs.length > 0
               ? p.techs.slice(0, 2).join(" · ")
-              : `${p.repos} repo${p.repos === 1 ? "" : "s"}`}
+              : t("projectsRepos", { count: p.repos })}
         </span>
         <span
           className={cn(
@@ -231,7 +237,7 @@ function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
           )}
         >
           <span className={cn("h-1.5 w-1.5 rounded-full", status.dot)} />
-          {status.label}
+          {t(status.labelKey)}
         </span>
       </div>
 
@@ -257,7 +263,7 @@ function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
       <div className="mt-3 flex flex-wrap gap-1.5">
         {p.stackNames.length === 0 && p.techs.length === 0 && (
           <Badge variant="secondary" className="text-[10.5px] font-normal">
-            repo only
+            {t("projectsRepoOnly")}
           </Badge>
         )}
         {p.techs.map((name) => (
@@ -280,11 +286,11 @@ function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
         ))}
         {p.runningTasks > 0 ? (
           <Badge className="bg-primary/20 text-[10.5px] font-medium text-primary hover:bg-primary/20">
-            {p.runningTasks} task{p.runningTasks === 1 ? "" : "s"} running
+            {t("projectsTasksRunning", { count: p.runningTasks })}
           </Badge>
         ) : prNum ? (
           <Badge className="bg-primary/20 text-[10.5px] font-medium text-primary hover:bg-primary/20">
-            PR #{prNum} open
+            {t("projectsPrOpen", { n: prNum })}
           </Badge>
         ) : null}
       </div>
@@ -292,14 +298,17 @@ function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
       {/* Footer */}
       <div className="mt-4 flex items-center gap-1.5 border-t border-border/40 pt-3 text-[11px] text-muted-foreground">
         <span>
-          {p.repos} repo{p.repos === 1 ? "" : "s"}
+          {t("projectsRepos", { count: p.repos })}
         </span>
         <span>·</span>
         <span>
-          {formatDistanceToNow(new Date(p.updatedAt), { addSuffix: true })}
+          {formatDistanceToNow(new Date(p.updatedAt), {
+            addSuffix: true,
+            locale: t.locale === "es" ? es : undefined,
+          })}
         </span>
         <span className="ml-auto flex items-center gap-1 text-primary">
-          Open
+          {tc("open")}
           <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
         </span>
       </div>
@@ -309,6 +318,7 @@ function ProjectCard({ p, index }: { p: ProjectOverview; index: number }) {
 
 export default function ProjectsPage() {
   const router = useRouter();
+  const t = useT("layout");
   const [query, setQuery] = useState("");
   const [state, setState] = useState<StateFilter>("all");
 
@@ -332,7 +342,7 @@ export default function ProjectsPage() {
     queryKey: ["recent-tasks"],
     queryFn: getRecentTasks,
     refetchInterval: (q) =>
-      q.state.data?.some((t) => t.status === "running" || t.status === "queued")
+      q.state.data?.some((task) => task.status === "running" || task.status === "queued")
         ? 4000
         : false,
   });
@@ -353,7 +363,7 @@ export default function ProjectsPage() {
       (p) =>
         p.name.toLowerCase().includes(q) ||
         (p.description ?? "").toLowerCase().includes(q) ||
-        p.techs.some((t) => t.toLowerCase().includes(q)) ||
+        p.techs.some((tech) => tech.toLowerCase().includes(q)) ||
         p.stackNames.some((s) => s.toLowerCase().includes(q)),
     );
   }, [projects, state, query]);
@@ -384,7 +394,7 @@ export default function ProjectsPage() {
 
   return (
     <>
-      <AppHeader title="Projects" />
+      <AppHeader title={t("paletteProjects")} />
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-page space-y-5 px-4 py-6">
           {/* ---- Hero ---------------------------------------------------- */}
@@ -395,11 +405,10 @@ export default function ProjectsPage() {
               </div>
               <div>
                 <h1 className="text-base leading-tight font-semibold">
-                  Projects
+                  {t("paletteProjects")}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  Every project with its live state — sandboxes, runs and
-                  setup at a glance.
+                  {t("projectsIntro")}
                 </p>
               </div>
             </div>
@@ -410,35 +419,35 @@ export default function ProjectsPage() {
           {metrics.data && (
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <StatTile
-                label="Spend · 7 days"
+                label={t("projectsSpend7d")}
                 value={`$${metrics.data.spend7d.toFixed(2)}`}
-                sub={`today $${metrics.data.spendToday.toFixed(2)}`}
+                sub={t("projectsSpendToday", { amount: `$${metrics.data.spendToday.toFixed(2)}` })}
                 aside={
                   <Sparkline
                     points={metrics.data.spendSeries14d}
                     width={90}
                     height={28}
                     className="text-primary"
-                    label="Daily spend, last 14 days"
+                    label={t("projectsSpendSeries")}
                   />
                 }
               />
               <StatTile
-                label="Runs · 7d"
+                label={t("projectsRuns7d")}
                 value={metrics.data.runs7d.completed + metrics.data.runs7d.failed}
                 sub={
                   metrics.data.runs7d.successRate === null
-                    ? "no runs yet"
-                    : `${Math.round(metrics.data.runs7d.successRate * 100)}% success`
+                    ? t("projectsNoRuns")
+                    : t("projectsSuccessRate", { percent: Math.round(metrics.data.runs7d.successRate * 100) })
                 }
               />
               <StatTile
-                label="PRs · 7d"
+                label={t("projectsPrs7d")}
                 value={metrics.data.prs7d}
-                sub="opened by runs"
+                sub={t("projectsPrsSub")}
               />
               <StatTile
-                label="Machines"
+                label={t("projectsMachines")}
                 value={
                   <span
                     className={
@@ -450,7 +459,7 @@ export default function ProjectsPage() {
                     {metrics.data.sandboxes.cloud}
                   </span>
                 }
-                sub={`cloud · ${metrics.data.sandboxes.local} local`}
+                sub={t("projectsMachinesSub", { local: metrics.data.sandboxes.local })}
               />
             </div>
           )}
@@ -463,15 +472,15 @@ export default function ProjectsPage() {
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search by name, description or stack…"
+                  placeholder={t("projectsSearch")}
                   className="h-9 pl-9 text-sm"
                 />
               </div>
               <div className="flex gap-1.5">
-                {filterPill("all", "All")}
-                {filterPill("running", "Running")}
-                {filterPill("up", "Sandbox up")}
-                {filterPill("idle", "Idle")}
+                {filterPill("all", t("agentsFilterAll"))}
+                {filterPill("running", t("projectsFilterRunning"))}
+                {filterPill("up", t("projectsFilterUp"))}
+                {filterPill("idle", t("projectsFilterIdle"))}
               </div>
             </div>
           )}
@@ -489,7 +498,7 @@ export default function ProjectsPage() {
           {isError && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <p className="text-sm text-destructive">
-                Failed to load projects. Please try again.
+                {t("projectsLoadFailed")}
               </p>
             </div>
           )}
@@ -500,9 +509,9 @@ export default function ProjectsPage() {
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-sky-500/20 bg-sky-500/10">
                 <FolderKanban className="h-6 w-6 text-sky-400" />
               </div>
-              <h3 className="mb-1 text-sm font-medium">No projects yet</h3>
+              <h3 className="mb-1 text-sm font-medium">{t("projectsEmpty")}</h3>
               <p className="mb-5 text-xs text-muted-foreground">
-                Create your first project to get started.
+                {t("projectsEmptyHint")}
               </p>
               <NewProjectButton />
             </div>
@@ -514,8 +523,13 @@ export default function ProjectsPage() {
             (projects?.length ?? 0) > 0 &&
             filtered.length === 0 && (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                Nothing matches{query.trim() ? ` "${query.trim()}"` : ""}
-                {state !== "all" ? " in that state" : ""}.
+                {query.trim()
+                  ? state !== "all"
+                    ? t("projectsNoMatchQueryState", { query: query.trim() })
+                    : t("skillsNoMatchQuery", { query: query.trim() })
+                  : state !== "all"
+                    ? t("projectsNoMatchState")
+                    : t("skillsNoMatch")}
               </div>
             )}
 
@@ -534,7 +548,7 @@ export default function ProjectsPage() {
               <div className="flex items-center gap-2">
                 <span className="h-1.5 w-1.5 rounded-full bg-primary/70" />
                 <h3 className="text-[11px] font-semibold tracking-[0.14em] uppercase">
-                  Recent tasks
+                  {t("projectsRecentTasks")}
                 </h3>
                 <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
                   {tasks.data!.length}
@@ -545,49 +559,49 @@ export default function ProjectsPage() {
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Task</TableHead>
+                      <TableHead>{t("projectsColTask")}</TableHead>
                       <TableHead className="hidden sm:table-cell">
-                        Project
+                        {t("projectsColProject")}
                       </TableHead>
                       <TableHead className="hidden md:table-cell">
-                        Agent
+                        {t("agentTitle")}
                       </TableHead>
-                      <TableHead>Result</TableHead>
-                      <TableHead className="text-right">Cost</TableHead>
+                      <TableHead>{t("projectsColResult")}</TableHead>
+                      <TableHead className="text-right">{t("projectsColCost")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {tasks.data!.map((t) => (
+                    {tasks.data!.map((task) => (
                       <TableRow
-                        key={t.id}
+                        key={task.id}
                         onClick={() =>
                           router.push(
-                            `/projects/${t.projectId}?tab=${t.kind === "dev" ? "sandboxes" : "features"}`,
+                            `/projects/${task.projectId}?tab=${task.kind === "dev" ? "sandboxes" : "features"}`,
                           )
                         }
                         className="cursor-pointer"
                       >
                         <TableCell className="max-w-[340px]">
                           <span className="block truncate text-sm">
-                            {t.title}
+                            {task.title}
                           </span>
                         </TableCell>
                         <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
-                          {t.projectName}
+                          {task.projectName}
                         </TableCell>
                         <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
-                          Claude{t.kind === "dev" ? " · dev" : ""}
+                          Claude{task.kind === "dev" ? " · dev" : ""}
                         </TableCell>
                         <TableCell className="text-xs">
-                          <TaskResult task={t} />
+                          <TaskResult task={task} />
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                          {t.status === "running" || t.status === "queued" ? (
+                          {task.status === "running" || task.status === "queued" ? (
                             <Loader2 className="ml-auto h-3 w-3 animate-spin" />
-                          ) : t.costUsd != null ? (
-                            `$${t.costUsd.toFixed(2)}`
-                          ) : t.provider === "local" ? (
-                            "local"
+                          ) : task.costUsd != null ? (
+                            `$${task.costUsd.toFixed(2)}`
+                          ) : task.provider === "local" ? (
+                            t("projectsLocal")
                           ) : (
                             "—"
                           )}

@@ -17,6 +17,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 
+import { useT } from "@/i18n/provider";
 import type { Metric, SystemMetrics } from "@/lib/system-metrics";
 
 type MetricsResponse = { system: SystemMetrics };
@@ -44,6 +45,7 @@ function formatBytes(bytes: number | null | undefined): string | null {
 }
 
 function Meter({ label, metric }: { label: string; metric: Metric }) {
+  const t = useT("layout");
   const { usedPercent } = metric;
   // "—" rather than "0%": a metric this machine cannot answer and a metric
   // that is genuinely at zero are different facts, and only one of them is
@@ -58,8 +60,8 @@ function Meter({ label, metric }: { label: string; metric: Metric }) {
     <span
       className={`flex items-center gap-1 font-mono ${toneFor(usedPercent)}`}
       title={[
-        `${label}: ${shown} used`,
-        free ? `${free} free` : null,
+        t("meterUsed", { label, shown }),
+        free ? t("meterFree", { free }) : null,
         metric.detail,
       ]
         .filter(Boolean)
@@ -85,6 +87,7 @@ export function SystemMeters() {
     retry: false,
   });
 
+  const t = useT("layout");
   if (!data?.system) return null;
   const { memory, cpu, disk, gpu } = data.system;
 
@@ -92,14 +95,14 @@ export function SystemMeters() {
     <Link
       href="/settings/system"
       className="tap-target flex items-center gap-2.5 rounded-sm px-1 hover:bg-accent hover:text-foreground"
-      title="System and sandbox resources"
+      title={t("metersTitle")}
     >
-      <Meter label="mem" metric={memory} />
-      <Meter label="cpu" metric={cpu} />
-      <Meter label="disk" metric={disk} />
+      <Meter label={t("meterMem")} metric={memory} />
+      <Meter label={t("meterCpu")} metric={cpu} />
+      <Meter label={t("meterDisk")} metric={disk} />
       {/* Most machines have no GPU we can read; an empty slot is better than
           a permanent "—" implying something is broken. */}
-      {gpu && <Meter label="gpu" metric={gpu} />}
+      {gpu && <Meter label={t("meterGpu")} metric={gpu} />}
     </Link>
   );
 }

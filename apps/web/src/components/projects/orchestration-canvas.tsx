@@ -36,6 +36,7 @@ import { LG_BREAKPOINT, useBelowBreakpoint } from "@/hooks/use-breakpoint";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   getProjectOrchestration,
   updateProjectOrchestration,
@@ -68,6 +69,7 @@ type SkillNodeData = {
 };
 
 function NodeRemoveButton({ onRemove }: { onRemove?: () => void }) {
+  const t = useT("projects");
   if (!onRemove) return null;
   return (
     <button
@@ -78,7 +80,7 @@ function NodeRemoveButton({ onRemove }: { onRemove?: () => void }) {
         e.stopPropagation();
         onRemove();
       }}
-      title="Remove from project"
+      title={t("orchRemoveFromProject")}
     >
       <X className="h-2.5 w-2.5" />
     </button>
@@ -212,6 +214,7 @@ function CatalogSidebar({
   onRecommend,
   syncing,
 }: CatalogProps) {
+  const t = useT("projects");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"agents" | "skills">("agents");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
@@ -255,7 +258,7 @@ function CatalogSidebar({
           className="flex-1 h-7 text-xs"
           onClick={() => setTab("agents")}
         >
-          Agents ({agents.length})
+          {t("orchAgentsTab", { count: agents.length })}
         </Button>
         <Button
           size="sm"
@@ -263,7 +266,7 @@ function CatalogSidebar({
           className="flex-1 h-7 text-xs"
           onClick={() => setTab("skills")}
         >
-          Skills ({skills.length})
+          {t("orchSkillsTab", { count: skills.length })}
         </Button>
       </div>
 
@@ -272,10 +275,10 @@ function CatalogSidebar({
         variant="outline"
         className="h-7 gap-1.5 border-primary/40 text-xs text-primary hover:text-primary"
         onClick={() => onRecommend(tab)}
-        title="AI-rank the best fits for this project from its definition, dependencies and stack"
+        title={t("orchRecommendTitle")}
       >
         <Sparkles className="h-3 w-3" />
-        {tab === "skills" ? "Recommend skills" : "Recommend agents"}
+        {tab === "skills" ? t("orchRecommendSkills") : t("orchRecommendAgents")}
       </Button>
 
       <div className="relative">
@@ -283,7 +286,7 @@ function CatalogSidebar({
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search..."
+          placeholder={t("orchSearchPlaceholder")}
           className="h-7 pl-7 text-xs"
         />
       </div>
@@ -300,7 +303,7 @@ function CatalogSidebar({
                   : "bg-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {s}
+              {s === "all" ? t("orchAllSources") : s}
             </button>
           ))}
         </div>
@@ -335,7 +338,7 @@ function CatalogSidebar({
                   />
                   <span className="truncate flex-1">{a.name}</span>
                   {attached ? (
-                    <Badge variant="outline" className="text-[9px]">on</Badge>
+                    <Badge variant="outline" className="text-[9px]">{t("orchAttachedBadge")}</Badge>
                   ) : null}
                 </div>
               );
@@ -367,7 +370,7 @@ function CatalogSidebar({
                       {s.source}
                     </Badge>
                     {attached ? (
-                      <Badge variant="outline" className="text-[9px]">on</Badge>
+                      <Badge variant="outline" className="text-[9px]">{t("orchAttachedBadge")}</Badge>
                     ) : null}
                   </div>
                   {s.description ? (
@@ -380,7 +383,7 @@ function CatalogSidebar({
             })}
         {(tab === "agents" ? filteredAgents.length : filteredSkills.length) === 0 ? (
           <div className="text-[11px] text-muted-foreground text-center py-4">
-            No matches
+            {t("orchNoMatches")}
           </div>
         ) : null}
       </div>
@@ -392,12 +395,12 @@ function CatalogSidebar({
         className="h-7 text-xs"
         disabled={syncing}
         onClick={tab === "agents" ? onSyncAgents : onSyncSkills}
-        title="Import built-in and on-disk catalog entries"
+        title={t("orchSyncTitle")}
       >
         {syncing ? (
           <Loader2 className="h-3 w-3 mr-1 animate-spin" />
         ) : null}
-        Sync {tab} catalog
+        {tab === "agents" ? t("orchSyncAgents") : t("orchSyncSkills")}
       </Button>
     </div>
   );
@@ -407,6 +410,8 @@ function CanvasInner({ projectId }: { projectId: string }) {
   const theme = useResolvedTheme();
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("projects");
+  const tc = useT("common");
   const wrapperRef = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition } = useReactFlow();
 
@@ -493,13 +498,13 @@ function CanvasInner({ projectId }: { projectId: string }) {
     mutationFn: () =>
       updateProjectOrchestration(projectId, edgesToPayload(edges)),
     onSuccess: () => {
-      toast({ title: "Orchestration saved" });
+      toast({ title: t("orchSaved") });
       setDirty(false);
       qc.invalidateQueries({ queryKey: ["project-orchestration", projectId] });
     },
     onError: (err: Error) => {
       toast({
-        title: "Save failed",
+        title: t("orchSaveFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -517,7 +522,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
     },
     onError: (err: Error) => {
       toast({
-        title: "Attach failed",
+        title: t("orchAttachFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -535,7 +540,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
     },
     onError: (err: Error) => {
       toast({
-        title: "Attach failed",
+        title: t("orchAttachFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -565,11 +570,11 @@ function CanvasInner({ projectId }: { projectId: string }) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["project-orchestration", projectId] });
-      toast({ title: "Removed from project" });
+      toast({ title: t("orchRemoved") });
     },
     onError: (err: Error) => {
       toast({
-        title: "Detach failed",
+        title: t("orchDetachFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -610,20 +615,20 @@ function CanvasInner({ projectId }: { projectId: string }) {
     mutationFn: syncAgents,
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["catalog-agents"] });
-      toast({ title: `Agents synced (${r.synced} new, ${r.total} total)` });
+      toast({ title: t("orchAgentsSynced", { synced: r.synced, total: r.total }) });
     },
     onError: (err: Error) =>
-      toast({ title: "Sync failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("orchSyncFailed"), description: err.message, variant: "destructive" }),
   });
 
   const syncSkillsMutation = useMutation({
     mutationFn: syncSkills,
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["catalog-skills"] });
-      toast({ title: `Skills synced (${r.synced} new, ${r.total} total)` });
+      toast({ title: t("orchSkillsSynced", { synced: r.synced, total: r.total }) });
     },
     onError: (err: Error) =>
-      toast({ title: "Sync failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("orchSyncFailed"), description: err.message, variant: "destructive" }),
   });
 
   const onDrop = useCallback(
@@ -697,7 +702,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
     return (
       <div className="flex h-[600px] items-center justify-center text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading orchestration...
+        {t("orchLoading")}
       </div>
     );
   }
@@ -706,7 +711,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
     return (
       <div className="flex h-[600px] items-center justify-center text-destructive">
         <AlertCircle className="h-4 w-4 mr-2" />
-        Failed to load orchestration.
+        {t("orchLoadFailed")}
       </div>
     );
   }
@@ -715,8 +720,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
     <div className="space-y-3 mt-4">
       <div className="flex items-center justify-between">
         <div className="text-xs text-muted-foreground">
-          Drag from sidebar to canvas to add. Drag agent handle to skill to
-          grant capability. Dashed = global edge.
+          {t("orchHint")}
         </div>
         <Button
           size="sm"
@@ -724,15 +728,14 @@ function CanvasInner({ projectId }: { projectId: string }) {
           disabled={!dirty || saveMutation.isPending}
         >
           {saveMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-          Save
+          {tc("save")}
         </Button>
       </div>
       {narrow ? (
         <div className="rounded-lg border bg-background p-3">
           {nodes.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">
-              No agents or skills wired yet. Open this project on a larger
-              screen to connect them.
+              {t("orchNarrowEmpty")}
             </p>
           ) : (
             <div className="space-y-2">
@@ -752,8 +755,12 @@ function CanvasInner({ projectId }: { projectId: string }) {
                       {label}
                     </span>
                     <span className="shrink-0 text-[10px] text-muted-foreground">
-                      {n.type}
-                      {edgeCount ? ` · ${edgeCount} link${edgeCount === 1 ? "" : "s"}` : ""}
+                      {n.type === "agent"
+                        ? t("orchTypeAgent")
+                        : n.type === "skill"
+                          ? t("orchTypeSkill")
+                          : n.type}
+                      {edgeCount ? ` · ${t("orchLinks", { count: edgeCount })}` : ""}
                     </span>
                   </div>
                 );

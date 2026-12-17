@@ -26,16 +26,24 @@ import {
   sendDefinerMessage,
   type ChatMessage,
 } from "@/services/definition";
+import { useT } from "@/i18n/provider";
+import type { Key, Translator } from "@/i18n/translate";
 
-const ROLE_LABEL: Record<string, string> = {
-  user: "You",
-  triage: "Triage",
-  "project-manager": "Project Manager",
-  "finance-manager": "Finance",
-  "technical-architect": "Architect",
-  "product-ux": "Product/UX",
-  detractor: "Detractor",
+const ROLE_LABEL_KEYS: Record<string, Key<"features">> = {
+  user: "definerRoleUser",
+  triage: "definerRoleTriage",
+  "project-manager": "definerRoleProjectManager",
+  "finance-manager": "definerRoleFinance",
+  "technical-architect": "definerRoleArchitect",
+  "product-ux": "definerRoleProductUx",
+  detractor: "definerRoleDetractor",
 };
+
+/** A definer role id ("technical-architect") as the reader sees it; an unknown one shows as stored. */
+export function definerRoleLabel(t: Translator<"features">, role: string): string {
+  const key = ROLE_LABEL_KEYS[role];
+  return key ? t(key) : role;
+}
 
 const ROLE_COLOR: Record<string, string> = {
   user: "bg-primary text-primary-foreground",
@@ -48,9 +56,10 @@ const ROLE_COLOR: Record<string, string> = {
 };
 
 function RoleBadge({ role }: { role: string }) {
+  const t = useT("features");
   return (
     <span className={`text-[10px] px-2 py-0.5 rounded-full ${ROLE_COLOR[role] ?? ROLE_COLOR.triage}`}>
-      {ROLE_LABEL[role] ?? role}
+      {definerRoleLabel(t, role)}
     </span>
   );
 }
@@ -91,6 +100,7 @@ interface PersistedMessage {
 }
 
 export function MultiRoleChat({ projectId }: { projectId: string }) {
+  const t = useT("features");
   const queryClient = useQueryClient();
   const [input, setInput] = useState("");
   const [triageNote, setTriageNote] = useState<string | null>(null);
@@ -131,8 +141,12 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
     },
     onSuccess: (data) => {
       const lastTransfer = data.transfers?.[data.transfers.length - 1];
-      const reason = lastTransfer?.reason ? ` — ${lastTransfer.reason}` : "";
-      setTriageNote(`Routed to ${data.finalRole}${reason}`);
+      const role = definerRoleLabel(t, data.finalRole);
+      setTriageNote(
+        lastTransfer?.reason
+          ? t("definerRoutedToWithReason", { role, reason: lastTransfer.reason })
+          : t("definerRoutedTo", { role }),
+      );
       queryClient.invalidateQueries({ queryKey: ["definer-state", projectId] });
       queryClient.invalidateQueries({ queryKey: ["definer-document", projectId] });
     },
@@ -164,7 +178,7 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
       <div className="flex items-center justify-between px-3 py-2 border-b border-border/50">
         <div className="flex items-center gap-2">
           <Compass className="h-4 w-4 text-muted-foreground" />
-          <span className="text-xs font-medium">Definition Chat</span>
+          <span className="text-xs font-medium">{t("definerChatTitle")}</span>
         </div>
         <Button
           variant="ghost"
@@ -173,15 +187,14 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
           onClick={() => init.mutate()}
           disabled={init.isPending}
         >
-          <RotateCcw className="h-3 w-3 mr-1" /> Re-init
+          <RotateCcw className="h-3 w-3 mr-1" /> {t("definerReinit")}
         </Button>
       </div>
 
       <ScrollArea className="flex-1 min-h-0 px-3 py-2">
         {messages.length === 0 && (
           <div className="text-center text-xs text-muted-foreground py-8">
-            Ask the team anything to start. Try: <em>&quot;draft an overview for a
-            B2B saas invoicing tool with budget under 50k&quot;</em>.
+            {t.rich("definerEmpty", undefined, { em: (c) => <em>{c}</em> })}
           </div>
         )}
         <div className="space-y-3">
@@ -203,8 +216,7 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
                   key={m.id}
                   className="text-[10px] text-muted-foreground border-l-2 border-slate-500/40 pl-2 italic"
                 >
-                  Triage →{" "}
-                  {last?.to ?? "?"}
+                  {t("definerTriageTo", { role: last?.to ? definerRoleLabel(t, last.to) : "?" })}
                   {last?.reason ? ` · ${last.reason}` : ""}
                 </div>
               );
@@ -248,7 +260,7 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
           {send.isPending && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Triage routing…
+              {t("definerRouting")}
             </div>
           )}
           <div ref={bottomRef} />
@@ -264,7 +276,7 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
         <Alert variant="destructive" className="m-2">
           <AlertCircle className="h-3.5 w-3.5" />
           <AlertDescription className="text-[11px]">
-            {(send.error as Error)?.message ?? "Chat error"}
+            {(send.error as Error)?.message ?? t("definerChatError")}
           </AlertDescription>
         </Alert>
       )}
@@ -273,7 +285,7 @@ export function MultiRoleChat({ projectId }: { projectId: string }) {
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Talk to the specialists…"
+          placeholder={t("definerPlaceholder")}
           className="text-xs"
           disabled={send.isPending}
         />

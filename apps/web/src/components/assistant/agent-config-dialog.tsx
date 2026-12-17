@@ -23,6 +23,7 @@ import { AssistantChat } from "./assistant-chat";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useT } from "@/i18n/provider";
 
 const AGENT_COLORS = [
   "#3b82f6",
@@ -58,6 +59,8 @@ export function AgentConfigDialog({
   onSave,
   isSaving,
 }: AgentConfigDialogProps) {
+  const t = useT("integrations");
+  const tc = useT("common");
   const {
     register,
     handleSubmit,
@@ -98,9 +101,9 @@ export function AgentConfigDialog({
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="max-h-[90vh] gap-0 p-0 sm:max-w-7xl">
         <DialogHeader className="px-6 pt-6 pb-4">
-          <DialogTitle>Create New Agent with AI Assistant</DialogTitle>
+          <DialogTitle>{t("agentDialogTitle")}</DialogTitle>
           <DialogDescription>
-            Chat with the AI assistant on the right to generate configuration, or edit manually on the left
+            {t("assistantDialogDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -110,44 +113,44 @@ export function AgentConfigDialog({
             <ScrollArea className="h-[calc(90vh-180px)]">
               <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Name</Label>
+                  <Label htmlFor="name">{tc("name")}</Label>
                   <Input
                     id="name"
-                    placeholder="e.g., frontend-expert"
+                    placeholder={t("agentNamePlaceholder")}
                     {...register("name")}
                   />
                   {errors.name && (
-                    <p className="text-sm text-destructive">{errors.name.message}</p>
+                    <p className="text-sm text-destructive">{t("assistantNameRequired")}</p>
                   )}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="description">Description (optional)</Label>
+                  <Label htmlFor="description">{t("assistantDescriptionOptional")}</Label>
                   <Input
                     id="description"
-                    placeholder="Brief description of what this agent does"
+                    placeholder={t("agentDescriptionPlaceholder")}
                     {...register("description")}
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="systemPrompt">System Prompt</Label>
+                  <Label htmlFor="systemPrompt">{t("agentSystemPrompt")}</Label>
                   <Textarea
                     id="systemPrompt"
-                    placeholder="You are an expert in..."
+                    placeholder={t("agentSystemPromptPlaceholder")}
                     rows={8}
                     {...register("systemPrompt")}
                   />
                   {errors.systemPrompt && (
                     <p className="text-sm text-destructive">
-                      {errors.systemPrompt.message}
+                      {t("agentSystemPromptRequired")}
                     </p>
                   )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="model">Model</Label>
+                    <Label htmlFor="model">{t("agentModel")}</Label>
                     <Controller
                       name="model"
                       control={control}
@@ -173,7 +176,7 @@ export function AgentConfigDialog({
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="color">Color</Label>
+                    <Label htmlFor="color">{t("agentColor")}</Label>
                     <Controller
                       name="color"
                       control={control}
@@ -207,10 +210,10 @@ export function AgentConfigDialog({
                     variant="outline"
                     onClick={() => handleClose(false)}
                   >
-                    Cancel
+                    {tc("cancel")}
                   </Button>
                   <Button type="submit" disabled={isSaving}>
-                    {isSaving ? "Creating..." : "Create Agent"}
+                    {isSaving ? t("assistantCreating") : t("agentCreate")}
                   </Button>
                 </div>
               </form>
@@ -220,16 +223,16 @@ export function AgentConfigDialog({
           {/* Right Side - AI Assistant Chat */}
           <div className="w-[600px] flex flex-col bg-muted/30">
             <div className="p-4 border-b bg-background/50">
-              <h3 className="font-medium text-sm">AI Assistant</h3>
+              <h3 className="font-medium text-sm">{t("assistantAiAssistant")}</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Describe the agent you want to create and I&apos;ll help configure it
+                {t("agentAssistantHint")}
               </p>
             </div>
             <div className="flex-1 p-4">
               <AssistantChat
                 type="agent"
                 onConfigGenerated={handleConfigGenerated}
-                placeholder="Tell me what kind of agent you want to create..."
+                placeholder={t("agentChatPlaceholder")}
                 initialMessage="Hello! I can help you create a custom agent. Tell me about what you need - for example: 'Create an agent specialized in React performance optimization' or 'I need an agent that reviews code for security issues'."
               />
             </div>

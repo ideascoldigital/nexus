@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ScrollText } from "lucide-react";
 
 import { WorkingDots } from "@/components/bots/run-indicator";
+import { useT } from "@/i18n/provider";
 import { elapsedLabel, sandboxPhase } from "@/lib/sandbox-phase";
 import type { SandboxSummary } from "@/services/sandbox";
 
@@ -24,6 +25,7 @@ export function SandboxStatusBar({
   color: string;
   onOpenLog: () => void;
 }) {
+  const t = useT("botPanel");
   const booting = sandbox.status === "provisioning" || sandbox.status === "pending";
   // Same queries (and keys) as the panel's Setup log, so both share one poll.
   const provisioning = useQuery({
@@ -31,7 +33,7 @@ export function SandboxStatusBar({
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}/sandboxes/${sandbox.id}`);
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the sandbox");
+      if (!res.ok) throw new Error(body.error ?? t("sandboxReadFailed"));
       return (body.log as string) ?? "";
     },
     refetchInterval: booting ? 3000 : false,
@@ -41,7 +43,7 @@ export function SandboxStatusBar({
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}/sandboxes/${sandbox.id}/bootstrap-log`);
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not read the setup log");
+      if (!res.ok) throw new Error(body.error ?? t("setupLogReadFailed"));
       return body as { log: string; complete: boolean; failed: boolean };
     },
     enabled: booting && /bootstrap started|bootstrap complete/.test(provisioning.data ?? ""),
@@ -53,8 +55,8 @@ export function SandboxStatusBar({
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!booting) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
   }, [booting]);
 
   // A failure is news for a while, not forever.
@@ -71,9 +73,9 @@ export function SandboxStatusBar({
       )}
       <div className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[12.5px]">
         {failed ? (
-          <span className="shrink-0 font-medium text-destructive">The sandbox failed</span>
+          <span className="shrink-0 font-medium text-destructive">{t("statusFailed")}</span>
         ) : (
-          <span className="nexux-shimmer shrink-0 font-medium">Setting up the sandbox</span>
+          <span className="nexux-shimmer shrink-0 font-medium">{t("statusSettingUp")}</span>
         )}
         <span className="truncate text-muted-foreground">
           {failed ? (sandbox.error ? `· ${sandbox.error}` : "") : phase ? `· ${phase}` : ""}
@@ -88,7 +90,7 @@ export function SandboxStatusBar({
         className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       >
         <ScrollText className="h-3.5 w-3.5" />
-        Setup log
+        {t("setupLog")}
       </button>
     </div>
   );

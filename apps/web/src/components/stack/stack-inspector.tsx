@@ -25,6 +25,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { mergeEnv, parseDotenv } from "@/lib/stack/dotenv";
 import { columnsOf, phasesOf } from "@/lib/stack/phases";
 import type {
@@ -47,18 +49,18 @@ function scriptCommand(
 }
 
 /** Tooltip telling the user what a `make` target hides. */
-function makeTargetHint(target: MakeTarget | null): string | undefined {
+function makeTargetHint(t: Translator<"features">, target: MakeTarget | null): string | undefined {
   if (!target?.usesDocker) return undefined;
   const parts = [
     target.detached
-      ? "starts containers and exits"
-      : "runs docker in the foreground",
+      ? t("inspectorMakeDetached")
+      : t("inspectorMakeForeground"),
   ];
   if (target.composeServices.length) {
-    parts.push(`services: ${target.composeServices.join(", ")}`);
+    parts.push(t("inspectorMakeServices", { services: target.composeServices.join(", ") }));
   }
   if (target.composeFiles.length) {
-    parts.push(`compose: ${target.composeFiles.join(", ")}`);
+    parts.push(t("inspectorMakeCompose", { files: target.composeFiles.join(", ") }));
   }
   return `make ${target.name} — ${parts.join(" · ")}`;
 }
@@ -74,6 +76,7 @@ type Props = {
 
 function KeyValueEditor<T extends Record<string, string | number>>({
   label,
+  addTitle,
   items,
   fields,
   placeholders,
@@ -83,6 +86,7 @@ function KeyValueEditor<T extends Record<string, string | number>>({
   headerExtra,
 }: {
   label: string;
+  addTitle: string;
   items: T[];
   fields: [keyof T & string, keyof T & string];
   placeholders: [string, string];
@@ -92,6 +96,7 @@ function KeyValueEditor<T extends Record<string, string | number>>({
   secret?: boolean;
   headerExtra?: ReactNode;
 }) {
+  const t = useT("features");
   // Reveal is per row, plus a "show all" that flips every row at once.
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
   const allRevealed = items.length > 0 && revealed.size >= items.length;
@@ -129,8 +134,8 @@ function KeyValueEditor<T extends Record<string, string | number>>({
               variant="ghost"
               className="h-6 px-1.5"
               onClick={toggleAll}
-              title={allRevealed ? "Hide all values" : "Show all values"}
-              aria-label={allRevealed ? "Hide all values" : "Show all values"}
+              title={allRevealed ? t("inspectorHideAll") : t("inspectorShowAll")}
+              aria-label={allRevealed ? t("inspectorHideAll") : t("inspectorShowAll")}
             >
               {allRevealed ? (
                 <EyeOff className="h-3 w-3" />
@@ -144,7 +149,7 @@ function KeyValueEditor<T extends Record<string, string | number>>({
             variant="ghost"
             className="h-6 px-1.5"
             onClick={() => onChange([...items, empty])}
-            title={`Add ${label.toLowerCase()} entry`}
+            title={addTitle}
           >
             <Plus className="h-3 w-3" />
           </Button>
@@ -176,8 +181,8 @@ function KeyValueEditor<T extends Record<string, string | number>>({
                 variant="ghost"
                 className="h-6 px-1.5 shrink-0"
                 onClick={() => toggleRow(i)}
-                title={hidden ? "Show value" : "Hide value"}
-                aria-label={hidden ? "Show value" : "Hide value"}
+                title={hidden ? t("inspectorShowValue") : t("inspectorHideValue")}
+                aria-label={hidden ? t("inspectorShowValue") : t("inspectorHideValue")}
               >
                 {hidden ? (
                   <Eye className="h-3 w-3" />
@@ -220,6 +225,8 @@ export function StackInspector({
   onRedetect,
   detecting,
 }: Props) {
+  const t = useT("features");
+  const tc = useT("common");
   // Phases win on save, so a command field edited here has to re-derive them —
   // otherwise typing a new command would appear to work and then be discarded
   // in favour of the phases the node already had.
@@ -247,12 +254,12 @@ export function StackInspector({
   };
   // What a `make` target actually does, once its recipe has been read.
   const makeTarget = (name: string) =>
-    detection?.makeTargetDetails?.find((t) => t.name === name) ?? null;
+    detection?.makeTargetDetails?.find((target) => target.name === name) ?? null;
   // Make targets that read like teardown — offered next to the stop command.
   // The parsed recipe decides when it is available; the name is the fallback
   // for detections scanned before recipes were read.
   const stopTargets = (detection?.makeTargets ?? []).filter(
-    (t) => makeTarget(t)?.teardown ?? /(^|-)(down|stop|kill|clean)$/.test(t)
+    (name) => makeTarget(name)?.teardown ?? /(^|-)(down|stop|kill|clean)$/.test(name)
   );
 
   return (
@@ -261,13 +268,13 @@ export function StackInspector({
     <div className="flex h-full w-full min-w-0 flex-col bg-card/40">
       <div className="border-b px-3 py-2">
         <span className="text-xs text-muted-foreground">
-          {isRepo ? "Repository node" : "Service node"}
+          {isRepo ? t("inspectorRepoNode") : t("inspectorServiceNode")}
         </span>
       </div>
 
       <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
         <div className="space-y-1.5">
-          <Label className="text-sm">Name</Label>
+          <Label className="text-sm">{tc("name")}</Label>
           <Input
             className="h-9 text-sm"
             value={node.name}
@@ -276,7 +283,7 @@ export function StackInspector({
         </div>
 
         <div className="space-y-1.5">
-          <Label className="text-sm">Run mode</Label>
+          <Label className="text-sm">{t("inspectorRunMode")}</Label>
           <div className="flex gap-1">
             <Button
               size="sm"
@@ -293,12 +300,12 @@ export function StackInspector({
               onClick={() => onChange({ runMode: "local" })}
               disabled={!isRepo}
             >
-              Local
+              {t("inspectorLocal")}
             </Button>
           </div>
           {node.runMode === "local" ? (
             <p className="text-xs text-muted-foreground">
-              Runs directly on your machine, like the Terminal tab.
+              {t("inspectorLocalHint")}
             </p>
           ) : null}
         </div>
@@ -307,7 +314,7 @@ export function StackInspector({
           <>
             {!isRepo ? (
               <div className="space-y-1.5">
-                <Label className="text-sm">Image</Label>
+                <Label className="text-sm">{t("inspectorImage")}</Label>
                 <Input
                   className="h-9 text-sm font-mono"
                   value={node.image ?? ""}
@@ -329,7 +336,7 @@ export function StackInspector({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-sm">Build context (subdir)</Label>
+                  <Label className="text-sm">{t("inspectorBuildContext")}</Label>
                   <Input
                     className="h-9 text-sm font-mono"
                     value={node.buildContext ?? ""}
@@ -342,11 +349,11 @@ export function StackInspector({
               </>
             )}
             <div className="space-y-1.5">
-              <Label className="text-sm">Command override</Label>
+              <Label className="text-sm">{t("inspectorCommandOverride")}</Label>
               <Input
                 className="h-9 text-sm font-mono"
                 value={node.command ?? ""}
-                placeholder="(image default)"
+                placeholder={t("inspectorImageDefault")}
                 onChange={(e) => onChange({ command: e.target.value || null })}
               />
             </div>
@@ -356,7 +363,7 @@ export function StackInspector({
             {/* Install/build live here too: sandboxes inherit all three, so
                 the canvas is the one place a repo's commands are described. */}
             <div className="space-y-1.5">
-              <Label className="text-sm">Install command</Label>
+              <Label className="text-sm">{t("inspectorInstallCommand")}</Label>
               <Input
                 className="h-9 text-sm font-mono"
                 value={node.installCommand ?? ""}
@@ -367,7 +374,7 @@ export function StackInspector({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm">Build command</Label>
+              <Label className="text-sm">{t("inspectorBuildCommand")}</Label>
               <Input
                 className="h-9 text-sm font-mono"
                 value={node.buildCommand ?? ""}
@@ -378,7 +385,7 @@ export function StackInspector({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm">Command</Label>
+              <Label className="text-sm">{t("inspectorCommand")}</Label>
               <Input
                 className="h-9 text-sm font-mono"
                 value={node.localCommand ?? ""}
@@ -398,37 +405,36 @@ export function StackInspector({
                     })
                   }
                 >
-                  Use &quot;{detection.suggestedCommands.dev}&quot;
+                  {t("inspectorUseCommand", { command: detection.suggestedCommands.dev })}
                 </Button>
               ) : null}
             </div>
             <div className="space-y-1.5 rounded-lg border border-border/60 p-2.5">
               <div className="flex items-start justify-between gap-2">
-                <Label className="min-w-0 text-sm">Starts background services</Label>
+                <Label className="min-w-0 text-sm">{t("inspectorManagesServices")}</Label>
                 <Switch
                   checked={node.managesServices}
                   onCheckedChange={(checked) =>
                     onChange({ managesServices: checked })
                   }
-                  aria-label="Command starts background services"
+                  aria-label={t("inspectorManagesServicesAria")}
                   className="mt-0.5 shrink-0"
                 />
               </div>
               <p className="text-[11px] text-muted-foreground">
-                For commands that launch containers or a daemon and then exit,
-                like <span className="font-mono">make docker-up</span>. Liveness
-                is read from what they started, not from the process, and Down
-                uses the stop command below.
+                {t.rich("inspectorManagesServicesHint", undefined, {
+                  mono: (c) => <span className="font-mono">{c}</span>,
+                })}
               </p>
               {node.managesServices && !node.stopCommand?.trim() ? (
                 <p className="text-[11px] text-amber-400">
-                  Without a stop command, Down cannot shut these services down.
+                  {t("inspectorNoStopCommand")}
                 </p>
               ) : null}
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-sm">Stop command (optional)</Label>
+              <Label className="text-sm">{t("inspectorStopCommand")}</Label>
               <Input
                 className="h-9 text-sm font-mono"
                 value={node.stopCommand ?? ""}
@@ -438,28 +444,26 @@ export function StackInspector({
                 }
               />
               <p className="text-[11px] text-muted-foreground">
-                Runs on Down. Needed when the command above only launches
-                something (containers, a daemon) and exits — killing it would
-                leave that running.
+                {t("inspectorStopCommandHint")}
               </p>
               {stopTargets.length > 0 && !node.stopCommand ? (
                 <div className="flex flex-wrap gap-1">
-                  {stopTargets.map((t) => (
+                  {stopTargets.map((name) => (
                     <Button
-                      key={t}
+                      key={name}
                       size="sm"
                       variant="outline"
                       className="h-7 text-xs font-mono"
-                      onClick={() => onChange({ stopCommand: `make ${t}` })}
+                      onClick={() => onChange({ stopCommand: `make ${name}` })}
                     >
-                      make {t}
+                      make {name}
                     </Button>
                   ))}
                 </div>
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm">Working dir (subdir)</Label>
+              <Label className="text-sm">{t("inspectorWorkdir")}</Label>
               <Input
                 className="h-9 text-sm font-mono"
                 value={node.workdir ?? ""}
@@ -489,7 +493,8 @@ export function StackInspector({
         <Separator />
 
         <KeyValueEditor<PortMapping>
-          label="Ports (host → container)"
+          label={t("inspectorPorts")}
+          addTitle={t("inspectorAddPort")}
           items={node.ports ?? []}
           fields={["host", "container"]}
           placeholders={["3000", "3000"]}
@@ -498,10 +503,11 @@ export function StackInspector({
         />
 
         <KeyValueEditor<EnvVar>
-          label="Environment"
+          label={t("inspectorEnv")}
+          addTitle={t("inspectorAddEnv")}
           items={node.env ?? []}
           fields={["key", "value"]}
-          placeholders={["KEY", "value"]}
+          placeholders={["KEY", t("inspectorEnvValuePlaceholder")]}
           onChange={(env) => onChange({ env })}
           secret
           headerExtra={
@@ -510,8 +516,8 @@ export function StackInspector({
               variant="ghost"
               className="h-6 px-1.5"
               onClick={() => setEnvImportOpen(true)}
-              title="Import a .env file"
-              aria-label="Import a .env file"
+              title={t("inspectorImportEnvTitle")}
+              aria-label={t("inspectorImportEnvTitle")}
             >
               <Upload className="h-3 w-3" />
             </Button>
@@ -519,7 +525,8 @@ export function StackInspector({
         />
 
         <KeyValueEditor<VolumeMapping>
-          label="Volumes (host/named → container)"
+          label={t("inspectorVolumes")}
+          addTitle={t("inspectorAddVolume")}
           items={node.volumes ?? []}
           fields={["host", "container"]}
           placeholders={["pgdata", "/var/lib/..."]}
@@ -535,7 +542,7 @@ export function StackInspector({
             <Separator />
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1">
-                <Label className="min-w-0 text-sm">Detection</Label>
+                <Label className="min-w-0 text-sm">{t("inspectorDetection")}</Label>
                 <Button
                   size="sm"
                   variant="outline"
@@ -544,7 +551,7 @@ export function StackInspector({
                   disabled={detecting}
                 >
                   {detecting && <Loader2 className="h-3 w-3 mr-1 animate-spin" />}
-                  Re-detect
+                  {t("inspectorRedetect")}
                 </Button>
               </div>
               {detection ? (
@@ -565,7 +572,7 @@ export function StackInspector({
                   {Object.keys(detection.scripts).length > 0 ? (
                     <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">
-                        Scripts — click to use as command
+                        {t("inspectorScripts")}
                       </p>
                       <div className="flex flex-wrap gap-1">
                         {Object.keys(detection.scripts).map((s) => (
@@ -592,23 +599,23 @@ export function StackInspector({
                   {(detection.makeTargets ?? []).length > 0 ? (
                     <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">
-                        Make targets — click to use as command
+                        {t("inspectorMakeTargets")}
                       </p>
                       <div className="flex flex-wrap gap-1">
-                        {(detection.makeTargets ?? []).map((t) => {
-                          const target = makeTarget(t);
+                        {(detection.makeTargets ?? []).map((name) => {
+                          const target = makeTarget(name);
                           return (
                             <button
-                              key={t}
+                              key={name}
                               type="button"
-                              title={makeTargetHint(target)}
+                              title={makeTargetHint(t, target)}
                               className="text-[11px] font-mono px-1.5 py-0.5 rounded border bg-secondary/50 hover:border-primary/60"
                               onClick={() =>
                                 // A target that only launches containers is a
                                 // service launcher, not the app's command —
                                 // picking it should say so on the node too.
                                 onChange({
-                                  localCommand: `make ${t}`,
+                                  localCommand: `make ${name}`,
                                   ...(target?.usesDocker && target.detached
                                     ? { managesServices: true }
                                     : {}),
@@ -616,7 +623,7 @@ export function StackInspector({
                               }
                             >
                               {target?.usesDocker ? "🐳 " : ""}
-                              {t}
+                              {name}
                             </button>
                           );
                         })}
@@ -626,7 +633,7 @@ export function StackInspector({
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Not scanned yet.
+                  {t("inspectorNotScanned")}
                 </p>
               )}
             </div>
@@ -641,17 +648,16 @@ export function StackInspector({
           className="w-full h-8 text-sm"
           onClick={onDelete}
         >
-          Remove from canvas
+          {t("inspectorRemoveFromCanvas")}
         </Button>
       </div>
 
       <Dialog open={envImportOpen} onOpenChange={setEnvImportOpen}>
         <DialogContent className="flex max-h-[85vh] flex-col overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Import .env</DialogTitle>
+            <DialogTitle>{t("inspectorImportEnv")}</DialogTitle>
             <DialogDescription>
-              Pick a file or paste its contents. Existing keys are overwritten,
-              new ones appended. Values stay hidden in the list until revealed.
+              {t("inspectorImportEnvDescription")}
             </DialogDescription>
           </DialogHeader>
 
@@ -663,7 +669,7 @@ export function StackInspector({
               onClick={() => envFileRef.current?.click()}
             >
               <Upload className="h-3.5 w-3.5" />
-              Choose .env file
+              {t("inspectorChooseEnv")}
             </Button>
             <input
               ref={envFileRef}
@@ -685,17 +691,20 @@ export function StackInspector({
             onChange={(e) => setEnvText(e.target.value)}
             rows={10}
             spellCheck={false}
-            placeholder={"# or paste here\nAPI_URL=https://example.com\nAPI_KEY=\"secret value\""}
+            placeholder={t("inspectorEnvPlaceholder")}
             className="max-h-64 min-h-40 resize-none overflow-y-auto font-mono text-xs break-all [field-sizing:fixed]"
           />
 
           <p className="break-all text-[11px] text-muted-foreground">
             {parsedEnv.length
-              ? `${parsedEnv.length} variable${parsedEnv.length === 1 ? "" : "s"} detected: ${parsedEnv
-                  .slice(0, 6)
-                  .map((v) => v.key)
-                  .join(", ")}${parsedEnv.length > 6 ? "…" : ""}`
-              : "No variables detected yet."}
+              ? t("inspectorEnvDetected", {
+                  count: parsedEnv.length,
+                  keys: `${parsedEnv
+                    .slice(0, 6)
+                    .map((v) => v.key)
+                    .join(", ")}${parsedEnv.length > 6 ? "…" : ""}`,
+                })
+              : t("inspectorEnvNone")}
           </p>
 
           <DialogFooter>
@@ -706,10 +715,10 @@ export function StackInspector({
                 setEnvText("");
               }}
             >
-              Cancel
+              {tc("cancel")}
             </Button>
             <Button onClick={applyEnvImport} disabled={!parsedEnv.length}>
-              Import {parsedEnv.length || ""}
+              {t("inspectorImportCount", { n: parsedEnv.length || "" })}
             </Button>
           </DialogFooter>
         </DialogContent>

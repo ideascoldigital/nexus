@@ -14,6 +14,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Clock, Loader2, MessageSquare, X } from "lucide-react";
 
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { channelById } from "@/lib/bot-channels";
 import { touchRun, type TouchDraft, type TouchState } from "@/lib/bot-touch";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,8 @@ type Props = {
 
 export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange, value, onEdit, hideActions }: Props) {
   const { toast } = useToast();
+  const t = useT("teams");
+  const tc = useT("common");
   const [own, setOwn] = useState<TouchDraft>(draft);
   const touch = value ?? own;
   const setTouch: (touch: TouchDraft) => void = onEdit ?? setOwn;
@@ -46,7 +49,7 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
     onSuccess: onChange,
     onError: (err) =>
       toast({
-        title: "No se pudo",
+        title: t("batchFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -66,7 +69,7 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
     return (
       <p className="flex items-center gap-1.5 px-1 text-[12px] text-muted-foreground">
         <X className="h-3 w-3" />
-        Descartaste el mensaje para {who}
+        {t("touchDiscardedFor", { who })}
       </p>
     );
   }
@@ -98,8 +101,9 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
         <span className="flex-1" />
         {draft.touch ? (
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground/80">
-            Toque {draft.touch}
-            {draft.of ? ` de ${draft.of}` : ""}
+            {draft.of
+              ? t("touchNumberOf", { n: draft.touch, of: draft.of })
+              : t("touchNumber", { n: draft.touch })}
           </span>
         ) : null}
       </div>
@@ -122,7 +126,7 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
             "w-full resize-none rounded-lg border border-border bg-background px-3 py-2.5 text-[13px] leading-relaxed outline-none",
             locked ? "text-muted-foreground" : "focus:border-ring",
           )}
-          aria-label={`Mensaje para ${who}`}
+          aria-label={t("touchMessageFor", { who })}
         />
       </div>
 
@@ -140,19 +144,21 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
           {scheduled ? (
             <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
               <Clock className="h-3.5 w-3.5" />
-              Sale a las {new Date(scheduled.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+              {t("touchLeavesAt", {
+                time: new Date(scheduled.at).toLocaleTimeString(t.locale, { hour: "numeric", minute: "2-digit" }),
+              })}
             </span>
           ) : locked ? (
             <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
               {sendRun?.status === "completed" || delivered ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  Enviado
+                  {t("touchSent")}
                 </>
               ) : (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Enviando…
+                  {t("touchSendingEllipsis")}
                 </>
               )}
             </span>
@@ -165,7 +171,7 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                {failed ? "Reintentar" : "Enviar"}
+                {failed ? tc("retry") : tc("send")}
               </button>
               <button
                 type="button"
@@ -173,11 +179,11 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
                 onClick={() => act.mutate("discard")}
                 className="min-h-9 rounded-lg px-3 text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
-                Descartar
+                {tc("discard")}
               </button>
               <span className="flex-1" />
               <span className="text-[10.5px] text-muted-foreground">
-                {channel && channel.caps.identity !== "business_account" ? "sale desde tu cuenta" : ""}
+                {channel && channel.caps.identity !== "business_account" ? t("touchFromYourAccount") : ""}
               </span>
             </>
           )}

@@ -60,6 +60,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import {
   DEFAULT_REGISTRY_HOST,
   sandboxProviderLabel,
@@ -95,15 +97,23 @@ import {
   type NexusHostSummary,
 } from "@/services/hosts";
 
-const STATUS_LABEL: Record<HostStatus, string> = {
-  pending: "Queued",
-  provisioning: "Creating the VM",
-  bootstrapping: "Installing",
-  running: "Running",
-  error: "Failed",
-  destroying: "Destroying",
-  destroyed: "Destroyed",
-};
+function statusLabel(t: Translator<"settings">, status: HostStatus): string {
+  return {
+    pending: t("nexusHostsStatusPending"),
+    provisioning: t("nexusHostsStatusProvisioning"),
+    bootstrapping: t("nexusHostsStatusBootstrapping"),
+    running: t("nexusHostsStatusRunning"),
+    error: t("nexusHostsStatusError"),
+    destroying: t("nexusHostsStatusDestroying"),
+    destroyed: t("nexusHostsStatusDestroyed"),
+  }[status];
+}
+
+function channelText(t: Translator<"settings">, channel: HostChannel): { label: string; detail: string } {
+  return channel === "edge"
+    ? { label: t("nexusHostsChannelEdge"), detail: t("nexusHostsChannelEdgeDetail") }
+    : { label: t("nexusHostsChannelLatest"), detail: t("nexusHostsChannelLatestDetail") };
+}
 
 /**
  * The registry an image reference points at. Mirrors `registryHost` in
@@ -130,6 +140,7 @@ function credentialRegistryHost(cred: CloudCredentialSummary): string {
 
 function StatusPill({ status }: { status: HostStatus }) {
   const busy = HOST_IN_FLIGHT.includes(status);
+  const t = useT("settings");
   return (
     <Badge
       variant={
@@ -142,7 +153,7 @@ function StatusPill({ status }: { status: HostStatus }) {
       className="gap-1.5"
     >
       {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-      {STATUS_LABEL[status]}
+      {statusLabel(t, status)}
     </Badge>
   );
 }
@@ -150,6 +161,8 @@ function StatusPill({ status }: { status: HostStatus }) {
 export function NexusHostsSection() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const [showForm, setShowForm] = useState(false);
   const [destroyTarget, setDestroyTarget] = useState<NexusHostSummary | null>(
     null,
@@ -198,7 +211,7 @@ export function NexusHostsSection() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
-      toast({ title: "Host destroyed" });
+      toast({ title: t("nexusHostsDestroyed") });
     },
     onError: (err: Error) => {
       // A failed destroy leaves the row at `error` with the reason on it —
@@ -206,7 +219,7 @@ export function NexusHostsSection() {
       // pre-destroy status.
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
       toast({
-        title: "Could not destroy the host",
+        title: t("nexusHostsDestroyFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -231,12 +244,12 @@ export function NexusHostsSection() {
   if (readiness && !vmReady && !endpointReady) {
     blockers.push(
       !readiness.terraformInstalled
-        ? "no machine to put it on: terraform is not installed for a cloud VM, and no Docker endpoint is added (Settings → Machines)"
-        : "no machine to put it on: no Civo or AWS credential, and no Docker endpoint (Vault → Cloud, Settings → Machines)",
+        ? t("nexusHostsBlockerNoTerraform")
+        : t("nexusHostsBlockerNoCredential"),
     );
   }
   if (readiness && !readiness.hasTailscaleCredential) {
-    blockers.push("no Tailscale auth key saved (Vault → Cloud)");
+    blockers.push(t("nexusHostsBlockerNoTailscale"));
   }
   const canCreate = blockers.length === 0;
 
@@ -245,20 +258,17 @@ export function NexusHostsSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Server className="h-5 w-5" />
-          Nexus hosts
+          {t("nexusHostsTitle")}
         </CardTitle>
         <CardDescription>
-          A VM that runs Nexus 24/7, so schedules and Telegram keep working with
-          your laptop closed. It joins your Tailscale network and is reachable
-          only from there — the app has no login, so it must never be exposed to
-          the internet.
+          {t("nexusHostsDescription")}
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-6">
         {blockers.length > 0 && (
           <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
-            <p className="text-sm font-medium">Before you can create a host:</p>
+            <p className="text-sm font-medium">{t("nexusHostsBeforeCreate")}</p>
             <ul className="space-y-1">
               {blockers.map((b) => (
                 <li
@@ -271,9 +281,7 @@ export function NexusHostsSection() {
               ))}
             </ul>
             <p className="text-sm text-muted-foreground pt-1">
-              The Tailscale key must be <strong>ephemeral</strong>,{" "}
-              <strong>pre-authorized</strong> and <strong>reusable</strong>, or
-              the machine comes up unreachable.
+              {t.rich("nexusHostsTailscaleKeyNote", undefined, { b: (c) => <strong>{c}</strong> })}
             </p>
           </div>
         )}
@@ -305,7 +313,7 @@ export function NexusHostsSection() {
         ) : (
           <Button onClick={() => setShowForm(true)} disabled={!canCreate}>
             <Plus className="h-4 w-4 mr-1.5" />
-            Create a host
+            {t("nexusHostsCreateAHost")}
           </Button>
         )}
       </CardContent>
@@ -319,29 +327,26 @@ export function NexusHostsSection() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Destroy “{destroyTarget?.name}”?
+              {t("nexusHostsDestroyTitle", { name: destroyTarget?.name ?? "" })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {destroyTarget?.provider === "docker-endpoint" ? (
                 <>
-                  Its containers on {destroyTarget.region} <strong>and their volumes</strong>{" "}
-                  — the database, credentials, checkouts and search indexes —
-                  are deleted permanently, the same as destroying a VM host.
-                  Export its configuration first if you want to keep it. This
-                  cannot be undone.
+                  {t.rich(
+                    "nexusHostsDestroyEndpointBody",
+                    { region: destroyTarget.region },
+                    { b: (c) => <strong>{c}</strong> },
+                  )}
                 </>
               ) : (
                 <>
-                  The {destroyTarget?.size} instance and everything on it —
-                  including the database and search indexes — are deleted
-                  permanently. Export its configuration first if you want to
-                  keep it. This cannot be undone.
+                  {t("nexusHostsDestroyVmBody", { size: destroyTarget?.size ?? "" })}
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 if (destroyTarget) destroy.mutate(destroyTarget.id);
@@ -349,7 +354,7 @@ export function NexusHostsSection() {
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Destroy host
+              {t("nexusHostsDestroyHost")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -359,12 +364,12 @@ export function NexusHostsSection() {
 }
 
 /** One line naming a build, e.g. `v0.5.0 · a1b2c3d · built 2 Aug 2026`. */
-function describeVersion(v: AppVersion): string {
+function describeVersion(t: Translator<"settings">, v: AppVersion): string {
   const parts = [`v${v.version}`];
   if (v.gitSha) parts.push(v.gitSha.slice(0, 7));
   if (v.builtAt) {
     const d = new Date(v.builtAt);
-    if (!Number.isNaN(d.getTime())) parts.push(`built ${d.toLocaleDateString()}`);
+    if (!Number.isNaN(d.getTime())) parts.push(t("nexusHostsBuilt", { date: d.toLocaleDateString(t.locale) }));
   }
   return parts.join(" · ");
 }
@@ -387,6 +392,8 @@ function buildKey(v: AppVersion | null | undefined): string {
  */
 function SelfUpdateCard() {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const queryClient = useQueryClient();
   const [showLog, setShowLog] = useState(false);
   // Set while an accepted update runs; holds what "before" looked like so
@@ -422,9 +429,8 @@ function SelfUpdateCard() {
       if (lastUpdateFailed(data?.log ?? null)) {
         setShowLog(true);
         toast({
-          title: "The update failed",
-          description:
-            "The updater could not pull the image — the log below says why. The host keeps running the old build.",
+          title: t("nexusHostsUpdateFailed"),
+          description: t("nexusHostsUpdateFailedDesc"),
           variant: "destructive",
         });
         return;
@@ -441,16 +447,15 @@ function SelfUpdateCard() {
         window.dispatchEvent(new Event("nexux:build-changed"));
         if (buildKey(v) !== pending.buildBefore) {
           toast({
-            title: "Update finished",
+            title: t("nexusHostsUpdateFinished"),
             description: v
-              ? `Now running ${describeVersion(v)}.`
-              : "The host restarted on the newly pulled image.",
+              ? t("nexusHostsNowRunning", { version: describeVersion(t, v) })
+              : t("nexusHostsRestartedNewImage"),
           });
         } else {
           toast({
-            title: "Already up to date",
-            description:
-              "The pull found no newer image, so nothing was restarted.",
+            title: t("nexusHostsUpToDate"),
+            description: t("nexusHostsUpToDateDesc"),
           });
         }
       });
@@ -462,13 +467,12 @@ function SelfUpdateCard() {
       setPending(null);
       setShowLog(true);
       toast({
-        title: "No confirmation from the updater",
-        description:
-          "15 minutes passed without the updater reporting completion. The log below shows how far it got.",
+        title: t("nexusHostsNoConfirmation"),
+        description: t("nexusHostsNoConfirmationDesc"),
         variant: "destructive",
       });
     }
-  }, [pending, data, dataUpdatedAt, queryClient, toast]);
+  }, [pending, data, dataUpdatedAt, queryClient, toast, t]);
 
   // A channel picked but not yet confirmed — switching pulls and restarts.
   const [switchTo, setSwitchTo] = useState<HostChannel | null>(null);
@@ -477,7 +481,7 @@ function SelfUpdateCard() {
     onSuccess: (res) => {
       setSwitchTo(null);
       toast({
-        title: res.ok ? "Updating" : "Could not update",
+        title: res.ok ? t("nexusHostsUpdating") : t("nexusHostsCouldNotUpdate"),
         description: res.message,
         variant: res.ok ? undefined : "destructive",
       });
@@ -491,7 +495,7 @@ function SelfUpdateCard() {
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not update",
+        title: t("nexusHostsCouldNotUpdate"),
         description: err.message,
         variant: "destructive",
       }),
@@ -504,38 +508,30 @@ function SelfUpdateCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Server className="h-5 w-5" />
-          This Nexus host
+          {t("nexusHostsThisHostTitle")}
         </CardTitle>
         <CardDescription>
-          This install is itself a Nexus host, so it manages no others — create
-          and destroy hosts from your local install. It can update itself:
-          pulling the published image and restarting keeps the database,
-          credentials and search indexes, which live in a volume.
+          {t("nexusHostsThisHostDescription")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Running{" "}
-          <span className="font-mono text-foreground">
-            {version === undefined
-              ? "…"
-              : version === null
-                ? "an unknown build"
-                : describeVersion(version)}
-          </span>
-          {version === null &&
-            " — this image predates version reporting; updating fixes that."}
+          {t.rich(
+            version === null ? "nexusHostsRunningUnknown" : "nexusHostsRunning",
+            { build: version ? describeVersion(t, version) : "…" },
+            { v: (c) => <span className="font-mono text-foreground">{c}</span> },
+          )}
         </p>
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Release channel</span>
-            <div className="flex rounded-md border p-0.5" role="group" aria-label="Release channel">
+            <span className="text-muted-foreground">{t("nexusHostsReleaseChannel")}</span>
+            <div className="flex rounded-md border p-0.5" role="group" aria-label={t("nexusHostsReleaseChannel")}>
               {HOST_CHANNELS.map((c) => (
                 <button
                   key={c.value}
                   type="button"
-                  title={c.detail}
+                  title={channelText(t, c.value).detail}
                   disabled={busy || !data?.image}
                   onClick={() => setSwitchTo(c.value === data?.channel ? null : c.value)}
                   className={`rounded px-2.5 py-0.5 text-xs transition-colors disabled:opacity-50 ${
@@ -544,7 +540,7 @@ function SelfUpdateCard() {
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {c.label}
+                  {channelText(t, c.value).label}
                 </button>
               ))}
             </div>
@@ -552,23 +548,25 @@ function SelfUpdateCard() {
               <span className="truncate font-mono text-xs text-muted-foreground">{data.image}</span>
             ) : (
               <span className="text-xs text-muted-foreground">
-                Update once from the install that created this host to enable switching here.
+                {t("nexusHostsEnableSwitching")}
               </span>
             )}
           </div>
           {switchTo && data?.image && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-xs">
               <span className="text-muted-foreground">
-                Switch to <code className="font-mono">{withChannel(data.image, switchTo)}</code>, pull it and
-                restart.
-                {switchTo === "latest" &&
-                  " If Edge is ahead of the last release, this runs older code on a database newer code may have migrated."}
+                {t.rich(
+                  "nexusHostsSwitchTo",
+                  { image: withChannel(data.image, switchTo) },
+                  { code: (c) => <code className="font-mono">{c}</code> },
+                )}
+                {switchTo === "latest" && ` ${t("nexusHostsEdgeWarning")}`}
               </span>
               <Button size="sm" className="h-6 px-2 text-xs" disabled={busy} onClick={() => update.mutate(switchTo)}>
-                Switch
+                {t("nexusHostsSwitch")}
               </Button>
               <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={busy} onClick={() => setSwitchTo(null)}>
-                Cancel
+                {tc("cancel")}
               </Button>
             </div>
           )}
@@ -581,7 +579,7 @@ function SelfUpdateCard() {
             ) : (
               <RefreshCw className="h-4 w-4 mr-1.5" />
             )}
-            {pending ? "Updating…" : "Update this host"}
+            {pending ? t("nexusHostsUpdatingEllipsis") : t("nexusHostsUpdateThisHost")}
           </Button>
           {data?.log && (
             <Button
@@ -589,15 +587,15 @@ function SelfUpdateCard() {
               size="sm"
               onClick={() => setShowLog((v) => !v)}
             >
-              {showLog ? "Hide" : "Show"} last update
+              {showLog ? t("nexusHostsHideLastUpdate") : t("nexusHostsShowLastUpdate")}
             </Button>
           )}
         </div>
 
         <p className="text-sm text-muted-foreground">
           {pending
-            ? "Updating — the page may drop out while the app restarts; the result is reported here when the updater finishes."
-            : "Checking for a newer image and applying it are the same operation: if the pull finds nothing, this reports “already up to date” and restarts nothing."}
+            ? t("nexusHostsUpdatingNote")
+            : t("nexusHostsCheckingNote")}
         </p>
 
         {showLog && data?.log && (
@@ -620,6 +618,8 @@ function HostRow({
   destroying: boolean;
 }) {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const [showLog, setShowLog] = useState(false);
   // Kept in state rather than refetched: the pull's output exists only in the
   // response to the request that caused it.
@@ -651,17 +651,17 @@ function HostRow({
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       toast({
         title: !res.ok
-          ? "The update failed"
+          ? t("nexusHostsUpdateFailed")
           : res.updated === false
-            ? "Already up to date"
-            : "Host updated",
+            ? t("nexusHostsUpToDate")
+            : t("nexusHostsHostUpdated"),
         description: res.message,
         variant: res.ok ? undefined : "destructive",
       });
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not update the host",
+        title: t("nexusHostsUpdateHostFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -686,12 +686,12 @@ function HostRow({
           <div className="flex min-w-0 items-center gap-2">
             {/* Release channel: the tag Update pulls. Stable = release tags,
                 Edge = every merge to main (host-channel.ts). */}
-            <div className="flex shrink-0 rounded-md border p-0.5" role="group" aria-label="Release channel">
+            <div className="flex shrink-0 rounded-md border p-0.5" role="group" aria-label={t("nexusHostsReleaseChannel")}>
               {HOST_CHANNELS.map((c) => (
                 <button
                   key={c.value}
                   type="button"
-                  title={c.detail}
+                  title={channelText(t, c.value).detail}
                   disabled={host.status !== "running" || update.isPending}
                   onClick={() => setSwitchTo(c.value === channel ? null : c.value)}
                   className={`rounded px-2 py-0.5 text-xs transition-colors disabled:opacity-50 ${
@@ -700,7 +700,7 @@ function HostRow({
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {c.label}
+                  {channelText(t, c.value).label}
                 </button>
               ))}
             </div>
@@ -714,15 +714,18 @@ function HostRow({
           {switchTo && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-xs">
               <span className="text-muted-foreground">
-                Pull <code className="font-mono">{withChannel(host.imageRef, switchTo)}</code> and restart.
-                {switchTo === "latest" &&
-                  " If Edge is ahead of the last release, this runs older code on a database newer code may have migrated."}
+                {t.rich(
+                  "nexusHostsPull",
+                  { image: withChannel(host.imageRef, switchTo) },
+                  { code: (c) => <code className="font-mono">{c}</code> },
+                )}
+                {switchTo === "latest" && ` ${t("nexusHostsEdgeWarning")}`}
               </span>
               <Button size="sm" className="h-6 px-2 text-xs" disabled={update.isPending} onClick={() => update.mutate(switchTo)}>
-                {update.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Switch"}
+                {update.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : t("nexusHostsSwitch")}
               </Button>
               <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={update.isPending} onClick={() => setSwitchTo(null)}>
-                Cancel
+                {tc("cancel")}
               </Button>
             </div>
           )}
@@ -741,7 +744,7 @@ function HostRow({
                 size="icon-sm"
                 onClick={() => {
                   void copyText(url);
-                  toast({ title: "Address copied" });
+                  toast({ title: t("nexusHostsAddressCopied") });
                 }}
               >
                 <Copy className="h-3.5 w-3.5" />
@@ -758,14 +761,14 @@ function HostRow({
             // Only a running host has a stack to pull into; anything else is
             // still being built or taken down.
             disabled={host.status !== "running" || update.isPending}
-            title="Pull the published image and restart the stack"
+            title={t("nexusHostsUpdateTitle")}
           >
             {update.isPending ? (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4 mr-1.5" />
             )}
-            Update
+            {t("nexusHostsUpdate")}
           </Button>
 
           <Button
@@ -775,7 +778,7 @@ function HostRow({
             disabled={destroying || host.status === "destroying"}
           >
             <Trash2 className="h-4 w-4 mr-1.5" />
-            Destroy
+            {t("nexusHostsDestroy")}
           </Button>
         </div>
       </div>
@@ -792,7 +795,7 @@ function HostRow({
         <>
           <p className="text-sm text-muted-foreground flex gap-1.5">
             <Check className="h-4 w-4 mt-0.5 shrink-0 text-emerald-600" />
-            Open Backup &amp; migration below to move your configuration onto it.
+            {t("nexusHostsOpenBackup")}
           </p>
           {onEndpoint ? <EndpointHostAccess host={host} /> : <HostSshAccess host={host} />}
         </>
@@ -822,11 +825,11 @@ function HostRow({
             onClick={() => setShowLog((v) => !v)}
             className="h-7 px-2 text-xs"
           >
-            {showLog ? "Hide" : "Show"} log
+            {showLog ? t("nexusHostsHideLog") : t("nexusHostsShowLog")}
           </Button>
           {showLog && (
             <pre className="max-h-64 overflow-auto rounded bg-muted p-3 text-xs whitespace-pre-wrap">
-              {detail?.log?.trim() || "Waiting for output…"}
+              {detail?.log?.trim() || t("nexusHostsWaitingOutput")}
             </pre>
           )}
         </div>
@@ -866,6 +869,8 @@ function CredentialField({
   // An id is opaque, so "no credential" needs a value of its own rather than
   // the empty string, which Base UI treats as nothing selected.
   const NONE = "__none__";
+  const t = useT("settings");
+  const tc = useT("common");
 
   return (
     <div className="space-y-2">
@@ -886,9 +891,9 @@ function CredentialField({
                 return (
                   <span className="truncate">
                     {v === NONE
-                      ? "None"
+                      ? tc("none")
                       : !cred
-                        ? "Select…"
+                        ? t("nexusHostsSelect")
                         : showProvider
                           ? `${cred.name} · ${sandboxProviderLabel(cred.provider)}`
                           : cred.name}
@@ -898,7 +903,7 @@ function CredentialField({
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {optional && <SelectItem value={NONE}>None</SelectItem>}
+            {optional && <SelectItem value={NONE}>{tc("none")}</SelectItem>}
             {credentials.map((c) => (
               <SelectItem key={c.id} value={c.id}>
                 {c.name}
@@ -929,6 +934,8 @@ function CreateHostForm({
   onCancel: () => void;
 }) {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const [name, setName] = useState("nexus-host");
   // Start where the user can actually create one: a VM when that is set up,
   // otherwise their first endpoint.
@@ -979,14 +986,14 @@ function CreateHostForm({
     mutationFn: createHost,
     onSuccess: () => {
       toast({
-        title: "Creating the host",
-        description: "This takes a few minutes. The status updates here.",
+        title: t("nexusHostsCreating"),
+        description: t("nexusHostsCreatingDesc"),
       });
       onDone();
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not create the host",
+        title: t("nexusHostsCreateFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -1020,7 +1027,7 @@ function CreateHostForm({
     <div className="space-y-4 rounded-lg border p-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="host-name">Name</Label>
+          <Label htmlFor="host-name">{tc("name")}</Label>
           <Input
             id="host-name"
             value={name}
@@ -1030,12 +1037,12 @@ function CreateHostForm({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="host-provider">Provider</Label>
+          <Label htmlFor="host-provider">{t("nexusHostsProvider")}</Label>
           <Select value={provider} onValueChange={onProviderChange}>
             <SelectTrigger id="host-provider">
               <SelectValue>
                 {(v) =>
-                  v === "docker-endpoint" ? "Docker endpoint" : v === "aws" ? "AWS EC2" : "Civo"
+                  v === "docker-endpoint" ? t("nexusHostsDockerEndpoint") : v === "aws" ? "AWS EC2" : "Civo"
                 }
               </SelectValue>
             </SelectTrigger>
@@ -1043,7 +1050,7 @@ function CreateHostForm({
               <SelectItem value="civo">Civo</SelectItem>
               <SelectItem value="aws">AWS EC2</SelectItem>
               {endpoints.length > 0 && (
-                <SelectItem value="docker-endpoint">Docker endpoint (a machine you have)</SelectItem>
+                <SelectItem value="docker-endpoint">{t("nexusHostsDockerEndpointOption")}</SelectItem>
               )}
             </SelectContent>
           </Select>
@@ -1051,14 +1058,14 @@ function CreateHostForm({
 
         {onEndpoint && (
           <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="host-endpoint">Machine</Label>
+            <Label htmlFor="host-endpoint">{t("nexusHostsMachine")}</Label>
             <Select
               value={dockerEndpointId ?? ""}
               onValueChange={(v) => v && setDockerEndpointId(v)}
             >
               <SelectTrigger id="host-endpoint">
                 <SelectValue>
-                  {(v) => endpoints.find((e) => e.id === v)?.name ?? "Pick an endpoint"}
+                  {(v) => endpoints.find((e) => e.id === v)?.name ?? t("nexusHostsPickEndpoint")}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -1076,7 +1083,7 @@ function CreateHostForm({
 
         {!onEndpoint && (<>
         <div className="space-y-2">
-          <Label htmlFor="host-region">Region</Label>
+          <Label htmlFor="host-region">{t("nexusHostsRegion")}</Label>
           <Select
             value={region}
             onValueChange={(v) => v && setRegion(v)}
@@ -1095,7 +1102,7 @@ function CreateHostForm({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="host-size">Size</Label>
+          <Label htmlFor="host-size">{t("nexusHostsSize")}</Label>
           <Select value={size} onValueChange={(v) => v && setSize(v)}>
             <SelectTrigger id="host-size">
               <SelectValue />
@@ -1116,25 +1123,25 @@ function CreateHostForm({
         {!onEndpoint && (
           <CredentialField
             id="host-credential"
-            label={provider === "aws" ? "AWS credential" : "Civo credential"}
+            label={t("nexusHostsCloudCredential", { provider: provider === "aws" ? "AWS" : "Civo" })}
             credentials={cloudCredentials}
             value={credentialId}
             onChange={setCredentialId}
-            empty={`No ${provider === "aws" ? "AWS" : "Civo"} credential saved (Vault → Cloud).`}
+            empty={t("nexusHostsNoCloudCredential", { provider: provider === "aws" ? "AWS" : "Civo" })}
           />
         )}
         <CredentialField
           id="host-tailscale-credential"
-          label="Tailscale auth key"
+          label={t("nexusHostsTailscaleKey")}
           credentials={tailscaleCredentials}
           value={tailscaleCredentialId}
           onChange={setTailscaleCredentialId}
-          empty="No Tailscale auth key saved (Vault → Cloud)."
+          empty={t("nexusHostsNoTailscaleKey")}
         />
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="host-image">Image</Label>
+        <Label htmlFor="host-image">{t("nexusHostsImage")}</Label>
         <Input
           id="host-image"
           value={imageRef}
@@ -1142,51 +1149,50 @@ function CreateHostForm({
           className="font-mono text-sm"
         />
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-          <span>Channel:</span>
+          <span>{t("nexusHostsChannel")}</span>
           {HOST_CHANNELS.map((c) => (
             <button
               key={c.value}
               type="button"
               onClick={() => setImageRef(withChannel(imageRef || defaultImage, c.value))}
               className={`underline-offset-2 hover:underline ${channelOf(imageRef) === c.value ? "font-medium text-foreground" : ""}`}
-              title={c.detail}
+              title={channelText(t, c.value).detail}
             >
-              {c.label}
+              {channelText(t, c.value).label}
             </button>
           ))}
-          <span>· pulled at boot. A private package needs a registry credential below.</span>
+          <span>{t("nexusHostsPulledAtBoot")}</span>
         </p>
       </div>
 
       {needsRegistryLogin && (
         <CredentialField
           id="host-registry-credential"
-          label={`Registry credential · ${imageRegistry}`}
+          label={t("nexusHostsRegistryCredential", { registry: imageRegistry })}
           credentials={registryCredentials}
           value={registryCredentialId}
           onChange={setRegistryCredentialId}
           optional
           showProvider
-          empty={`No saved git token logs in to ${imageRegistry}. Add one in Vault → Git — set its registry host if it is a self-hosted install. Only needed if the image is private.`}
-          hint={`The token the host runs docker login with against ${imageRegistry}. It needs registry read access to that image; a public image needs none.`}
+          empty={t("nexusHostsNoRegistryToken", { registry: imageRegistry })}
+          hint={t("nexusHostsRegistryHint", { registry: imageRegistry })}
         />
       )}
       {needsRegistryLogin && (
         <ContextCheck
           credentialId={registryCredentialId}
           image={imageRef.trim()}
-          label="Check it can pull this image"
+          label={t("nexusHostsCheckPull")}
         />
       )}
 
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <Label className="text-base font-medium">
-            Install the embedding model
+            {t("nexusHostsInstallEmbedding")}
           </Label>
           <p className="text-sm text-muted-foreground">
-            Needed for semantic search and ⌘K. Adds a few minutes to the first
-            boot.
+            {t("nexusHostsInstallEmbeddingDesc")}
           </p>
         </div>
         <Switch
@@ -1197,14 +1203,15 @@ function CreateHostForm({
 
       {onEndpoint ? (
         <p className="text-sm text-muted-foreground">
-          Runs as containers on <strong>{endpoint?.name ?? "the endpoint"}</strong>&apos;s
-          Docker — nothing is billed and nothing is installed on the machine
-          itself. It publishes no port there: only your tailnet can reach it.
+          {t.rich(
+            "nexusHostsEndpointNote",
+            { endpoint: endpoint?.name ?? t("nexusHostsTheEndpoint") },
+            { b: (c) => <strong>{c}</strong> },
+          )}
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          This launches a <strong>{sizeLabel}</strong> instance on {provider} and
-          starts billing immediately.
+          {t.rich("nexusHostsVmNote", { size: sizeLabel, provider }, { b: (c) => <strong>{c}</strong> })}
         </p>
       )}
 
@@ -1233,10 +1240,10 @@ function CreateHostForm({
           {create.isPending && (
             <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
           )}
-          Create host
+          {t("nexusHostsCreateHost")}
         </Button>
         <Button variant="ghost" onClick={onCancel} disabled={create.isPending}>
-          Cancel
+          {tc("cancel")}
         </Button>
       </div>
     </div>

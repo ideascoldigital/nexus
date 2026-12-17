@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import {
   Check,
   Columns3,
+  Languages,
   Maximize2,
   Minus,
   Monitor,
@@ -31,6 +32,8 @@ import {
   type LayoutWidth,
   type Theme,
 } from "@/lib/appearance";
+import { LOCALES, LOCALE_NAMES, type Locale } from "@/i18n/locale";
+import { useLocale, useSetLocale, useT } from "@/i18n/provider";
 
 /** A row of mutually exclusive cards — the same shape as the other pickers. */
 function Choice<T extends string>({
@@ -83,25 +86,50 @@ export function AppearanceSection() {
   const theme = useSyncExternalStore(themeStore.subscribe, themeStore.get, () => "dark" as Theme);
   const zoom = useZoom();
   const canZoom = useCanZoom();
+  const t = useT("settings");
+  const locale = useLocale();
+  const setLocale = useSetLocale();
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Palette className="h-5 w-5" />
-            Theme
+            <Languages className="h-5 w-5" />
+            {t("languageTitle")}
           </CardTitle>
-          <CardDescription>Nexus is drawn dark first; light and following the system are here too.</CardDescription>
+          <CardDescription>{t("languageDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Choice<Locale>
+            value={locale}
+            onChange={setLocale}
+            options={LOCALES.map((l) => ({
+              value: l,
+              title: LOCALE_NAMES[l],
+              desc: l === "en" ? t("languageEnglishDesc") : t("languageSpanishDesc"),
+              icon: Languages,
+            }))}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Palette className="h-5 w-5" />
+            {t("appearanceThemeTitle")}
+          </CardTitle>
+          <CardDescription>{t("appearanceThemeDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           <Choice
             value={theme}
-            onChange={(t) => themeStore.set(t)}
+            onChange={(next) => themeStore.set(next)}
             options={[
-              { value: "dark", title: "Dark", desc: "The default.", icon: Moon },
-              { value: "light", title: "Light", desc: "For bright rooms and screenshots.", icon: Sun },
-              { value: "system", title: "System", desc: "Follows your OS, and changes with it.", icon: Monitor },
+              { value: "dark", title: t("appearanceThemeDark"), desc: t("appearanceThemeDarkDesc"), icon: Moon },
+              { value: "light", title: t("appearanceThemeLight"), desc: t("appearanceThemeLightDesc"), icon: Sun },
+              { value: "system", title: t("appearanceThemeSystem"), desc: t("appearanceThemeSystemDesc"), icon: Monitor },
             ]}
           />
         </CardContent>
@@ -111,12 +139,10 @@ export function AppearanceSection() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ZoomIn className="h-5 w-5" />
-            Zoom
+            {t("appearanceZoomTitle")}
           </CardTitle>
           <CardDescription>
-            {canZoom
-              ? "Also in the status bar and on ⌘+ / ⌘− / ⌘0 — all three move the same setting, and it is kept for the next launch."
-              : "In a browser, use its own zoom — ⌘+ / ⌘− (Ctrl on Windows and Linux). The desktop app has its own control here."}
+            {canZoom ? t("appearanceZoomApp") : t("appearanceZoomBrowser")}
           </CardDescription>
         </CardHeader>
         {canZoom && (
@@ -126,7 +152,7 @@ export function AppearanceSection() {
             size="icon-sm"
             onClick={() => zoomStore.step("out")}
             disabled={zoom <= ZOOM_STEPS[0]}
-            aria-label="Zoom out"
+            aria-label={t("appearanceZoomOut")}
           >
             <Minus className="h-3.5 w-3.5" />
           </Button>
@@ -136,7 +162,7 @@ export function AppearanceSection() {
             size="icon-sm"
             onClick={() => zoomStore.step("in")}
             disabled={zoom >= ZOOM_STEPS.at(-1)!}
-            aria-label="Zoom in"
+            aria-label={t("appearanceZoomIn")}
           >
             <Plus className="h-3.5 w-3.5" />
           </Button>
@@ -161,12 +187,9 @@ export function AppearanceSection() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Columns3 className="h-5 w-5" />
-            Page width
+            {t("appearanceWidthTitle")}
           </CardTitle>
-          <CardDescription>
-            On a window narrower than ~1200px the two look the same — the
-            contained column is already using all of it.
-          </CardDescription>
+          <CardDescription>{t("appearanceWidthDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           <Choice
@@ -175,14 +198,14 @@ export function AppearanceSection() {
             options={[
               {
                 value: "contained",
-                title: "Contained",
-                desc: "A centred column, as designed — line lengths and card grids keep their proportions on a wide screen.",
+                title: t("appearanceWidthContained"),
+                desc: t("appearanceWidthContainedDesc"),
                 icon: Columns3,
               },
               {
                 value: "full",
-                title: "Full width",
-                desc: "Every page uses the whole window — more room for the canvas, the rails and long tables.",
+                title: t("appearanceWidthFull"),
+                desc: t("appearanceWidthFullDesc"),
                 icon: Maximize2,
               },
             ]}
@@ -190,11 +213,7 @@ export function AppearanceSection() {
         </CardContent>
       </Card>
 
-      <p className="text-[11px] text-muted-foreground">
-        All of these are remembered on this device — the desktop app and the
-        browser each keep their own, since they are usually different windows
-        on different screens.
-      </p>
+      <p className="text-[11px] text-muted-foreground">{t("appearanceRemembered")}</p>
     </div>
   );
 }

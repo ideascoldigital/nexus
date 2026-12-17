@@ -10,6 +10,6 @@ import { BotMessageSquare, Settings } from "lucide-react";
  * happen again.
  */
 export const NAV_ITEMS = [
-  { icon: BotMessageSquare, label: "Bots", href: "/bots" },
-  { icon: Settings, label: "Settings", href: "/settings" },
+  { icon: BotMessageSquare, labelKey: "navBots", href: "/bots" },
+  { icon: Settings, labelKey: "navSettings", href: "/settings" },
 ] as const;

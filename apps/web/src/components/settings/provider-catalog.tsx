@@ -14,6 +14,8 @@ import { KeysForm, type App } from "@/components/settings/channels-accounts";
 import { ClaudeProfileSection } from "@/components/settings/claude-profile";
 import { ProviderCredentials } from "@/components/settings/cloud-credentials";
 import { HostModelSection } from "@/components/settings/host-model";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import type { CredentialProvider } from "@/services/sandbox";
 import { getCredentials } from "@/services/sandbox";
 
@@ -32,133 +34,125 @@ type Entry = {
   extra?: "claude-profile";
 };
 
-const legacy = (key: string, providerName: string, label: string, placeholder: string): App => ({
+const legacy = (t: Translator<"settings">, key: string, providerName: string, label: string, placeholder: string): App => ({
   id: key,
   name: label,
   tagline: "",
   providerName,
-  fields: [{ key, label, help: "One key for this whole workspace", placeholder, secret: !key.endsWith("_url") }],
+  fields: [{ key, label, help: t("providerCatalogWorkspaceKeyHelp"), placeholder, secret: !key.endsWith("_url") }],
 });
 
-const CATALOG: Record<"ai" | "cloud" | "git", Entry[]> = {
+const catalog = (t: Translator<"settings">): Record<"ai" | "cloud" | "git", Entry[]> => ({
   ai: [
     {
       id: "claude",
       name: "Claude Code",
-      tagline: "Your Claude subscription — bots, sandboxes and the project chat run on it",
+      tagline: t("providerCatalogClaudeTagline"),
       credential: "claude",
-      steps: [
-        "In a terminal on this Mac, run `claude setup-token` and sign in. For another account's folder, run it with that folder: `CLAUDE_CONFIG_DIR=~/.claude-personal claude setup-token`.",
-        "Copy the token it prints (sk-ant-oat…) and add it below. The token decides the account: with several, each project picks one and everything else uses the oldest.",
-      ],
+      steps: [t("providerCatalogClaudeStep1"), t("providerCatalogClaudeStep2")],
       extra: "claude-profile",
     },
     {
       id: "host-model",
-      name: "Assistant model",
-      tagline: "Which saved key drives the ⌘I assistant on this machine",
+      name: t("providerCatalogHostModelName"),
+      tagline: t("providerCatalogHostModelTagline"),
       page: "host-model",
     },
     {
       id: "anthropic-key",
       name: "Anthropic API",
-      tagline: "An API key, billed per use (console.anthropic.com)",
+      tagline: t("providerCatalogAnthropicTagline"),
       credential: "anthropic-key",
-      settings: legacy("anthropic_api_key", "Anthropic (Claude)", "Workspace key (older)", "sk-ant-…"),
+      settings: legacy(t, "anthropic_api_key", "Anthropic (Claude)", t("providerCatalogWorkspaceKeyOlder"), "sk-ant-…"),
     },
     {
       id: "openai",
       name: "OpenAI",
-      tagline: "API key for GPT models (platform.openai.com)",
+      tagline: t("providerCatalogOpenaiTagline"),
       credential: "openai",
-      settings: legacy("openai_api_key", "OpenAI", "Workspace key (older)", "sk-…"),
+      settings: legacy(t, "openai_api_key", "OpenAI", t("providerCatalogWorkspaceKeyOlder"), "sk-…"),
     },
-    { id: "openrouter", name: "OpenRouter", tagline: "One key for many models (openrouter.ai)", credential: "openrouter" },
-    { id: "google", name: "Google Gemini", tagline: "API key from Google AI Studio", credential: "google" },
+    { id: "openrouter", name: "OpenRouter", tagline: t("providerCatalogOpenrouterTagline"), credential: "openrouter" },
+    { id: "google", name: "Google Gemini", tagline: t("providerCatalogGoogleTagline"), credential: "google" },
     {
       id: "xai-llm",
       name: "xAI (Grok)",
-      tagline: "API key from console.x.ai",
+      tagline: t("providerCatalogXaiTagline"),
       credential: "xai-llm",
-      settings: legacy("xai_api_key", "xAI (Grok)", "Workspace key (older)", "xai-…"),
+      settings: legacy(t, "xai_api_key", "xAI (Grok)", t("providerCatalogWorkspaceKeyOlder"), "xai-…"),
     },
     {
       id: "zai",
       name: "Z.ai (GLM)",
-      tagline: "API key for GLM models",
+      tagline: t("providerCatalogZaiTagline"),
       credential: "zai",
-      settings: legacy("zai_api_key", "Z.ai (GLM)", "Workspace key (older)", "…"),
+      settings: legacy(t, "zai_api_key", "Z.ai (GLM)", t("providerCatalogWorkspaceKeyOlder"), "…"),
     },
-    { id: "codex", name: "Codex", tagline: "Key for the Codex CLI", settings: legacy("codex_api_key", "Codex", "API key", "sk-…") },
+    { id: "codex", name: "Codex", tagline: t("providerCatalogCodexTagline"), settings: legacy(t, "codex_api_key", "Codex", t("providerCatalogApiKey"), "sk-…") },
     {
       id: "ollama",
       name: "Ollama",
-      tagline: "Local models, and the embeddings behind search",
-      settings: legacy("ollama_url", "Ollama URL", "Server URL", "http://localhost:11434"),
+      tagline: t("providerCatalogOllamaTagline"),
+      settings: legacy(t, "ollama_url", "Ollama URL", t("providerCatalogServerUrl"), "http://localhost:11434"),
     },
     {
       id: "lmstudio",
       name: "LM Studio",
-      tagline: "Local models served by LM Studio",
-      settings: legacy("lmstudio_url", "LM Studio URL", "Server URL", "http://localhost:1234"),
+      tagline: t("providerCatalogLmstudioTagline"),
+      settings: legacy(t, "lmstudio_url", "LM Studio URL", t("providerCatalogServerUrl"), "http://localhost:1234"),
     },
   ],
   cloud: [
     {
       id: "civo",
       name: "Civo",
-      tagline: "Cloud machines for sandboxes",
+      tagline: t("providerCatalogCivoTagline"),
       credential: "civo",
-      steps: ["In the Civo dashboard: Settings → Profile → Security.", "Copy your API key and add it below."],
+      steps: [t("providerCatalogCivoStep1"), t("providerCatalogCivoStep2")],
     },
     {
       id: "aws",
       name: "AWS",
-      tagline: "EC2 machines for sandboxes",
+      tagline: t("providerCatalogAwsTagline"),
       credential: "aws",
-      steps: [
-        "In the AWS console: IAM → Users → an user with EC2 permissions → Security credentials.",
-        "Create an access key and add its ID and secret below.",
-      ],
+      steps: [t("providerCatalogAwsStep1"), t("providerCatalogAwsStep2")],
     },
     {
       id: "tailscale",
       name: "Tailscale",
-      tagline: "Reach sandboxes and Nexus hosts privately, without exposing them",
+      tagline: t("providerCatalogTailscaleTagline"),
       credential: "tailscale",
-      steps: [
-        "On Tailscale: login.tailscale.com/admin/settings/keys — generate a reusable, ephemeral, pre-authorized key.",
-        "Or, on a self-hosted Headscale, give its URL instead.",
-      ],
+      steps: [t("providerCatalogTailscaleStep1"), t("providerCatalogTailscaleStep2")],
     },
   ],
   git: [
     {
       id: "github",
       name: "GitHub",
-      tagline: "Clone private repositories and open pull requests from sandboxes",
+      tagline: t("providerCatalogGithubTagline"),
       credential: "github",
-      steps: ["github.com → Settings → Developer settings → Personal access tokens.", "Create one with the repo and workflow scopes and add it below."],
+      steps: [t("providerCatalogGithubStep1"), t("providerCatalogGithubStep2")],
     },
     {
       id: "gitlab",
       name: "GitLab",
-      tagline: "gitlab.com or your own server",
+      tagline: t("providerCatalogGitlabTagline"),
       credential: "gitlab",
-      steps: ["GitLab → Preferences → Access tokens: create one with api and read_repository.", "For a self-hosted server, set its host when you add it."],
+      steps: [t("providerCatalogGitlabStep1"), t("providerCatalogGitlabStep2")],
     },
     {
       id: "bitbucket",
       name: "Bitbucket",
-      tagline: "Bitbucket Cloud repositories",
+      tagline: t("providerCatalogBitbucketTagline"),
       credential: "bitbucket",
-      steps: ["bitbucket.org → Personal settings → App passwords: create one with repository read/write."],
+      steps: [t("providerCatalogBitbucketStep1")],
     },
   ],
-};
+});
 
 export function ProviderCatalog({ kind }: { kind: "ai" | "cloud" | "git" }) {
-  const entries = CATALOG[kind];
+  const t = useT("settings");
+  const entries = catalog(t)[kind];
   const [openId, setOpenId] = useState<string | null>(null);
   const credentials = useQuery({ queryKey: ["cloud-credentials"], queryFn: getCredentials });
   const settings = useQuery({
@@ -171,8 +165,8 @@ export function ProviderCatalog({ kind }: { kind: "ai" | "cloud" | "git" }) {
   const status = (e: Entry): string | null => {
     const n = e.credential ? (credentials.data ?? []).filter((c) => c.provider === e.credential).length : 0;
     const keys = (e.settings?.fields ?? []).filter((f) => settings.data?.some((s) => s.key === f.key)).length;
-    if (n) return n === 1 ? "1 key" : `${n} keys`;
-    if (keys) return "Connected";
+    if (n) return t("providerCatalogKeys", { count: n });
+    if (keys) return t("providerCatalogConnected");
     return null;
   };
   const open = entries.find((e) => e.id === openId);
@@ -183,7 +177,7 @@ export function ProviderCatalog({ kind }: { kind: "ai" | "cloud" | "git" }) {
       <div className="space-y-5">
         <button type="button" onClick={() => setOpenId(null)} className="flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground">
           <ChevronLeft className="h-3.5 w-3.5" />
-          All providers
+          {t("providerCatalogAllProviders")}
         </button>
         <div className="flex items-center gap-3">
           <AppIcon id={open.id} size={48} />
@@ -205,7 +199,7 @@ export function ProviderCatalog({ kind }: { kind: "ai" | "cloud" | "git" }) {
         {open.extra === "claude-profile" && <ClaudeProfileSection />}
         {open.settings && (
           <div className="space-y-2">
-            {open.credential && <h4 className="px-1 text-[12px] text-muted-foreground">Workspace key (older setup)</h4>}
+            {open.credential && <h4 className="px-1 text-[12px] text-muted-foreground">{t("providerCatalogWorkspaceKeyOlderSetup")}</h4>}
             <KeysForm app={open.settings} />
           </div>
         )}
@@ -230,11 +224,11 @@ export function ProviderCatalog({ kind }: { kind: "ai" | "cloud" | "git" }) {
               <span className="block truncate text-[12px] text-muted-foreground">{e.tagline}</span>
             </span>
             {e.page ? (
-              <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">Choose</span>
+              <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">{t("providerCatalogChoose")}</span>
             ) : s ? (
               <span className="shrink-0 px-3 text-[12.5px] font-medium text-emerald-500">{s}</span>
             ) : (
-              <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">Connect</span>
+              <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">{t("providerCatalogConnect")}</span>
             )}
           </button>
         );

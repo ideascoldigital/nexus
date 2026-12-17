@@ -24,17 +24,30 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getSkills, syncSkills, type SkillWithCount } from "@/services/skills";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
 const sourceOrder = ["custom", "user", "project", "plugin", "built-in"];
-const sourceLabels: Record<string, string> = {
-  custom: "Custom",
-  user: "User (~/.claude/skills)",
-  project: "Project (./.claude/skills)",
-  plugin: "Plugins",
-  "built-in": "Built-in",
+const sourceShortKeys = {
+  custom: "skillsSourceCustom",
+  user: "skillsSourceUser",
+  project: "skillsSourceProject",
+  plugin: "skillsSourcePlugin",
+  "built-in": "skillsSourceBuiltIn",
+} as const;
+const sourcePaths: Record<string, string> = {
+  user: "~/.claude/skills",
+  project: "./.claude/skills",
+};
+const sourceShort = (t: Translator<"layout">, source: string): string | undefined =>
+  source in sourceShortKeys ? t(sourceShortKeys[source as keyof typeof sourceShortKeys]) : undefined;
+const sourceLabel = (t: Translator<"layout">, source: string): string | undefined => {
+  const short = sourceShort(t, source);
+  if (!short) return undefined;
+  return sourcePaths[source] ? `${short} (${sourcePaths[source]})` : short;
 };
 /** One tint per origin, worn by pills, group labels and card hairlines. */
 const sourceTint: Record<
@@ -75,6 +88,7 @@ const sourceTint: Record<
 const tintOf = (source: string) => sourceTint[source] ?? sourceTint.custom;
 
 function SkillCard({ skill, index }: { skill: SkillWithCount; index: number }) {
+  const t = useT("layout");
   const editable = !skill.isBuiltIn;
   const tint = tintOf(skill.source || "custom");
   const projects = skill._count.projectSkills;
@@ -107,20 +121,20 @@ function SkillCard({ skill, index }: { skill: SkillWithCount; index: number }) {
               {skill.isBuiltIn ? (
                 <span
                   className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground"
-                  title="Built-in — synced from disk, not editable here"
+                  title={t("skillsBuiltInTitle")}
                 >
                   <Lock className="h-3 w-3" />
-                  built-in
+                  {t("agentsBuiltInTag")}
                 </span>
               ) : (
                 <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
                   <Pencil className="h-3 w-3" />
-                  edit
+                  {t("agentsEditTag")}
                 </span>
               )}
             </div>
             <p className="mt-1 line-clamp-2 min-h-8 text-xs text-muted-foreground">
-              {skill.description || "No description."}
+              {skill.description || t("agentsNoDescription")}
             </p>
             <div className="mt-3 flex items-center gap-2 text-[11px]">
               <span
@@ -133,8 +147,8 @@ function SkillCard({ skill, index }: { skill: SkillWithCount; index: number }) {
               >
                 <FileText className="h-3 w-3" />
                 {projects > 0
-                  ? `${projects} project${projects === 1 ? "" : "s"}`
-                  : "unused"}
+                  ? t("paletteProjectCount", { count: projects })
+                  : t("skillsUnused")}
               </span>
             </div>
           </div>
@@ -150,6 +164,8 @@ function SkillCard({ skill, index }: { skill: SkillWithCount; index: number }) {
 export default function SkillsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("layout");
+  const tc = useT("common");
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -208,12 +224,12 @@ export default function SkillsPage() {
     mutationFn: syncSkills,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["skills"] });
-      toast({ title: "Success", description: "Skills synced from disk" });
+      toast({ title: t("toastSuccess"), description: t("skillsSynced") });
     },
     onError: (error: Error) => {
       toast({
-        title: "Error",
-        description: error.message || "Failed to sync skills",
+        title: tc("error"),
+        description: error.message || t("skillsSyncFailed"),
         variant: "destructive",
       });
     },
@@ -245,7 +261,7 @@ export default function SkillsPage() {
 
   return (
     <>
-      <AppHeader title="Skills" />
+      <AppHeader title={t("skillsTitle")} />
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-page space-y-5 px-4 py-6">
           {/* ---- Hero ---------------------------------------------------- */}
@@ -256,11 +272,10 @@ export default function SkillsPage() {
               </div>
               <div>
                 <h1 className="text-base leading-tight font-semibold">
-                  Skills
+                  {t("skillsTitle")}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  Reusable instructions any brain can load — materialized into
-                  sandboxes as native ~/.claude skills.
+                  {t("skillsIntro")}
                 </p>
               </div>
             </div>
@@ -277,20 +292,20 @@ export default function SkillsPage() {
                     syncMutation.isPending && "animate-spin",
                   )}
                 />
-                {syncMutation.isPending ? "Scanning…" : "Scan disk"}
+                {syncMutation.isPending ? t("skillsScanning") : t("skillsScan")}
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setRegistryOpen(true)}
-                title="Browse and install skills from the skills.sh registry"
+                title={t("skillsRegistryTitle")}
               >
-                Browse skills.sh
+                {t("skillsBrowseRegistry")}
               </Button>
               <Link href="/skills/new">
                 <Button size="sm" className="gap-1.5">
                   <Plus className="h-3.5 w-3.5" />
-                  New skill
+                  {t("skillsNew")}
                 </Button>
               </Link>
             </div>
@@ -303,18 +318,18 @@ export default function SkillsPage() {
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search skills by name, description or source…"
+                placeholder={t("skillsSearch")}
                 className="h-9 pl-9 text-sm"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {filterPill("all", "All", skills?.length ?? 0)}
+              {filterPill("all", t("skillsFilterAll"), skills?.length ?? 0)}
               {sourceOrder
                 .filter((s) => (sourceCounts[s] ?? 0) > 0)
                 .map((s) =>
                   filterPill(
                     s,
-                    sourceLabels[s]?.split(" ")[0] ?? s,
+                    sourceShort(t, s) ?? s,
                     sourceCounts[s] ?? 0,
                   ),
                 )}
@@ -345,10 +360,9 @@ export default function SkillsPage() {
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-primary/20 bg-primary/10">
                 <Sparkles className="h-6 w-6 text-primary" />
               </div>
-              <p className="mb-1 text-sm font-medium">No skills yet</p>
+              <p className="mb-1 text-sm font-medium">{t("skillsEmpty")}</p>
               <p className="mb-5 text-xs text-muted-foreground">
-                Create one with AI, install from skills.sh, or scan the ones
-                already on disk.
+                {t("skillsEmptyHint")}
               </p>
               <div className="flex gap-2">
                 <Button
@@ -357,23 +371,28 @@ export default function SkillsPage() {
                   onClick={() => syncMutation.mutate()}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Scan disk
+                  {t("skillsScan")}
                 </Button>
                 <Link href="/skills/new">
                   <Button size="sm" className="gap-1.5">
                     <Plus className="h-3.5 w-3.5" />
-                    New skill
+                    {t("skillsNew")}
                   </Button>
                 </Link>
               </div>
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
-              Nothing matches{query.trim() ? ` "${query.trim()}"` : ""}
               {sourceFilter !== "all"
-                ? ` in ${sourceLabels[sourceFilter] ?? sourceFilter}`
-                : ""}
-              .
+                ? query.trim()
+                  ? t("skillsNoMatchQueryIn", {
+                      query: query.trim(),
+                      source: sourceLabel(t, sourceFilter) ?? sourceFilter,
+                    })
+                  : t("skillsNoMatchIn", { source: sourceLabel(t, sourceFilter) ?? sourceFilter })
+                : query.trim()
+                  ? t("skillsNoMatchQuery", { query: query.trim() })
+                  : t("skillsNoMatch")}
             </div>
           ) : (
             <div className="space-y-7">
@@ -394,7 +413,7 @@ export default function SkillsPage() {
                       )}
                       <span className={cn("h-1.5 w-1.5 rounded-full", tint.bar)} />
                       <h2 className="text-[11px] font-semibold tracking-[0.14em] uppercase">
-                        {sourceLabels[source] ?? source}
+                        {sourceLabel(t, source) ?? source}
                       </h2>
                       <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
                         {items.length}

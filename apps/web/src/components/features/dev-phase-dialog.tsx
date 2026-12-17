@@ -29,15 +29,16 @@ import {
   type DevPhase,
   type DevPhaseStatus,
 } from "@/services/dev-phases";
+import { useT } from "@/i18n/provider";
 
 export const DEV_PHASE_STATUSES: {
   value: DevPhaseStatus;
-  label: string;
+  labelKey: "devPhaseStatusPlanned" | "devPhaseStatusInProgress" | "devPhaseStatusDone";
   dotClassName: string;
 }[] = [
-  { value: "planned", label: "Planned", dotClassName: "bg-slate-400" },
-  { value: "in_progress", label: "In progress", dotClassName: "bg-amber-400" },
-  { value: "done", label: "Done", dotClassName: "bg-emerald-400" },
+  { value: "planned", labelKey: "devPhaseStatusPlanned", dotClassName: "bg-slate-400" },
+  { value: "in_progress", labelKey: "devPhaseStatusInProgress", dotClassName: "bg-amber-400" },
+  { value: "done", labelKey: "devPhaseStatusDone", dotClassName: "bg-emerald-400" },
 ];
 
 export function devPhaseStatusConfig(status: string) {
@@ -58,12 +59,13 @@ export function DevPhaseDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT("features");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {phase ? "Edit dev phase" : "New dev phase"}
+            {phase ? t("devPhaseEditTitle") : t("devPhaseNewTitle")}
           </DialogTitle>
         </DialogHeader>
         {/* Keyed remount resets the form per phase / per open. */}
@@ -89,6 +91,8 @@ function DevPhaseForm({
   phase: DevPhase | null;
   onDone: () => void;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [name, setName] = useState(phase?.name ?? "");
   const [goal, setGoal] = useState(phase?.goal ?? "");
@@ -125,40 +129,40 @@ function DevPhaseForm({
       }}
     >
           <div className="grid gap-1.5">
-            <Label htmlFor="dev-phase-name">Name</Label>
+            <Label htmlFor="dev-phase-name">{tc("name")}</Label>
             <Input
               id="dev-phase-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder='e.g. "MVP" or "Fase 2 — Pagos"'
+              placeholder={t("devPhaseNamePlaceholder")}
               autoFocus
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="dev-phase-goal">Goal (optional)</Label>
+            <Label htmlFor="dev-phase-goal">{t("devPhaseGoalLabel")}</Label>
             <Textarea
               id="dev-phase-goal"
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
-              placeholder="What shipping this phase proves"
+              placeholder={t("devPhaseGoalPlaceholder")}
               rows={3}
             />
           </div>
           <div className="grid gap-1.5">
-            <Label>Status</Label>
+            <Label>{t("devPhaseStatusLabel")}</Label>
             <Select
               value={status}
               onValueChange={(v) => v && setStatus(v as DevPhaseStatus)}
             >
               <SelectTrigger className="w-40">
                 <SelectValue>
-                  {(v) => devPhaseStatusConfig(v as string).label}
+                  {(v) => t(devPhaseStatusConfig(v as string).labelKey)}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {DEV_PHASE_STATUSES.map((s) => (
                   <SelectItem key={s.value} value={s.value}>
-                    {s.label}
+                    {t(s.labelKey)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -178,9 +182,9 @@ function DevPhaseForm({
           {mutation.isPending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : phase ? (
-            "Save"
+            tc("save")
           ) : (
-            "Create"
+            tc("create")
           )}
         </Button>
       </DialogFooter>

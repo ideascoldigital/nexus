@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { Check, Play, SquareTerminal } from "lucide-react";
 
+import { useT } from "@/i18n/provider";
 import type { RunCommand } from "@/lib/nexus-cards";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,7 @@ export function RunCard({
   color: string;
   onRun: (commands: RunCommand[]) => void;
 }) {
+  const t = useT("bots");
   const [started, setStarted] = useState<Set<number>>(new Set());
   const run = (idx: number[]) => {
     onRun(idx.map((i) => commands[i]!));
@@ -32,7 +34,7 @@ export function RunCard({
     <div className="w-full max-w-[560px] rounded-2xl border border-border bg-card px-4 pt-3.5 pb-3">
       <div className="flex items-center gap-2 pb-2.5">
         <SquareTerminal className="h-4 w-4 text-muted-foreground" />
-        <p className="flex-1 text-[13.5px] font-semibold">Run on this Mac</p>
+        <p className="flex-1 text-[13.5px] font-semibold">{t("runCardTitle")}</p>
         {commands.length > 1 && (
           <button
             type="button"
@@ -42,7 +44,7 @@ export function RunCard({
             style={{ background: color }}
           >
             <Play className="h-3 w-3 fill-current" />
-            Run all
+            {t("runCardRunAll")}
           </button>
         )}
       </div>
@@ -65,15 +67,15 @@ export function RunCard({
                   ? "border-emerald-500/30 text-emerald-300"
                   : "border-border text-foreground hover:bg-accent",
               )}
-              title={started.has(i) ? "Started — run again to restart it" : "Run on this Mac"}
+              title={started.has(i) ? t("runCardRestartHint") : t("runCardTitle")}
             >
               {started.has(i) ? <Check className="h-3 w-3" /> : <Play className="h-3 w-3 fill-current" />}
-              {started.has(i) ? "Running" : "Run"}
+              {started.has(i) ? t("runCardRunning") : t("runCardRun")}
             </button>
           </li>
         ))}
       </ul>
-      <p className="mt-2.5 text-[11px] text-muted-foreground">Each runs in its repository&apos;s folder and keeps running after a reload — see, open or stop it from the bar above the chat.</p>
+      <p className="mt-2.5 text-[11px] text-muted-foreground">{t("runCardFooter")}</p>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import { Bell, CircleAlert, CircleCheck, CircleX } from "lucide-react";
 
 import {
@@ -17,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useT } from "@/i18n/provider";
 import {
   activityHref,
   getActivity,
@@ -28,6 +30,7 @@ import {
 
 export function NotificationBell() {
   const router = useRouter();
+  const t = useT("layout");
   const [open, setOpen] = useState(false);
   // Captured when the panel opens, before marking: computing "unseen" against a
   // mark this very opening wrote would always come back empty.
@@ -76,10 +79,10 @@ export function NotificationBell() {
             className="tap-target flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 text-muted-foreground transition-colors hover:border-primary/40 hover:text-accent-foreground"
             title={
               count > 0
-                ? `${count} notification${count === 1 ? "" : "s"}`
-                : "No notifications"
+                ? t("bellCount", { count })
+                : t("bellNone")
             }
-            aria-label={`Notifications${count > 0 ? ` (${count})` : ""}`}
+            aria-label={count > 0 ? t("bellLabelCount", { count }) : t("bellTitle")}
           />
         }
       >
@@ -97,7 +100,7 @@ export function NotificationBell() {
 
       <PopoverContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
-          <span className="text-xs font-semibold">Notifications</span>
+          <span className="text-xs font-semibold">{t("bellTitle")}</span>
           <kbd className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
             ⌘J
           </kbd>
@@ -106,26 +109,26 @@ export function NotificationBell() {
         <div className="max-h-96 overflow-y-auto">
           {blocked.length === 0 && finished.length === 0 && (
             <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
-              Nothing finished or waiting.
+              {t("bellEmpty")}
             </p>
           )}
 
           {blocked.length > 0 && (
-            <Section title="Waiting for your reply">
-              {blocked.map((t) => (
-                <NotificationRow key={t.id} entry={t} onSelect={go} unread />
+            <Section title={t("bellWaiting")}>
+              {blocked.map((e) => (
+                <NotificationRow key={e.id} entry={e} onSelect={go} unread />
               ))}
             </Section>
           )}
 
           {finished.length > 0 && (
-            <Section title="Finished">
-              {finished.map((t) => (
+            <Section title={t("toastFinished")}>
+              {finished.map((e) => (
                 <NotificationRow
-                  key={t.id}
-                  entry={t}
+                  key={e.id}
+                  entry={e}
                   onSelect={go}
-                  unread={unseenIds.has(t.id)}
+                  unread={unseenIds.has(e.id)}
                 />
               ))}
             </Section>
@@ -163,6 +166,7 @@ function NotificationRow({
   /** New since the panel was last opened — marked, not hidden. */
   unread?: boolean;
 }) {
+  const t = useT("layout");
   const Icon = entry.needsInput
     ? CircleAlert
     : entry.status === "error"
@@ -189,7 +193,7 @@ function NotificationRow({
         <span className="block truncate text-[10px] text-muted-foreground">
           {entry.projectName} · {entry.sandboxName}
           {when
-            ? ` · ${formatDistanceToNow(new Date(when), { addSuffix: true })}`
+            ? ` · ${formatDistanceToNow(new Date(when), { addSuffix: true, locale: t.locale === "es" ? es : undefined })}`
             : ""}
         </span>
       </span>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   MessageSquareCode,
   Bot,
@@ -40,6 +41,7 @@ import { getProjectAgents } from "@/services/skills";
 import { getFeatures } from "@/services/features";
 import type { Agent, Feature } from "@nexux/db";
 import Link from "next/link";
+import { useT } from "@/i18n/provider";
 
 const statusColors: Record<string, string> = {
   idle: "bg-muted-foreground/30",
@@ -52,6 +54,8 @@ const statusColors: Record<string, string> = {
 const SIDECAR_URL = "http://localhost:3001";
 
 function StartConversationDialog({ projectId }: { projectId: string }) {
+  const t = useT("features");
+  const tc = useT("common");
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -142,7 +146,7 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
         nativeButton={true}
         render={
           <Button size="sm" className="gap-1.5">
-            New Conversation
+            {t("convNew")}
           </Button>
         }
       />
@@ -154,17 +158,17 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Start Conversation</DialogTitle>
+            <DialogTitle>{t("convStartTitle")}</DialogTitle>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
             {/* Prompt */}
             <div className="grid gap-1.5">
               <Label className="text-xs">
-                Prompt <span className="text-destructive">*</span>
+                {t("convPrompt")} <span className="text-destructive">*</span>
               </Label>
               <Textarea
-                placeholder="What should Claude work on? e.g. 'Implement user authentication with JWT tokens'"
+                placeholder={t("convPromptPlaceholder")}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 rows={4}
@@ -175,9 +179,9 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
 
             {/* Name */}
             <div className="grid gap-1.5">
-              <Label className="text-xs">Name (optional)</Label>
+              <Label className="text-xs">{t("convName")}</Label>
               <Input
-                placeholder="A short name for this conversation"
+                placeholder={t("convNamePlaceholder")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-8 text-xs"
@@ -187,13 +191,13 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
             <div className="grid grid-cols-2 gap-3">
               {/* Agent */}
               <div className="grid gap-1.5">
-                <Label className="text-xs">Agent</Label>
+                <Label className="text-xs">{t("convAgent")}</Label>
                 <Select value={agentId} onValueChange={(v) => setAgentId(v ?? "")}>
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="None" />
+                    <SelectValue placeholder={tc("none")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
+                    <SelectItem value="none">{tc("none")}</SelectItem>
                     {agents.map((agent: Agent) => (
                       <SelectItem key={agent.id} value={agent.id}>
                         <span className="flex items-center gap-1.5">
@@ -211,7 +215,7 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
 
               {/* Model */}
               <div className="grid gap-1.5">
-                <Label className="text-xs">Model</Label>
+                <Label className="text-xs">{t("convModel")}</Label>
                 <Select value={model} onValueChange={(v) => setModel(v ?? "opus")}>
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue />
@@ -228,13 +232,13 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
             {/* Link to feature */}
             {features.length > 0 && (
               <div className="grid gap-1.5">
-                <Label className="text-xs">Link to Feature (optional)</Label>
+                <Label className="text-xs">{t("convLinkFeature")}</Label>
                 <Select value={featureId} onValueChange={(v) => setFeatureId(v ?? "")}>
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="None" />
+                    <SelectValue placeholder={tc("none")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
+                    <SelectItem value="none">{tc("none")}</SelectItem>
                     {features.map((f: Feature & { _count?: { conversations: number } }) => (
                       <SelectItem key={f.id} value={f.id}>
                         {f.title}
@@ -259,7 +263,7 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
               className="gap-1.5"
             >
               {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {mutation.isPending ? "Starting..." : "Start"}
+              {mutation.isPending ? t("convStarting") : tc("start")}
             </Button>
           </DialogFooter>
         </form>
@@ -269,6 +273,7 @@ function StartConversationDialog({ projectId }: { projectId: string }) {
 }
 
 function ConversationRow({ conv, projectId }: { conv: ConversationWithRelations; projectId: string }) {
+  const t = useT("features");
   return (
     <Link href={`/projects/${projectId}/conversations/${conv.id}`}>
       <Card className="border-border/50 hover:border-border transition-colors cursor-pointer">
@@ -303,13 +308,14 @@ function ConversationRow({ conv, projectId }: { conv: ConversationWithRelations;
               )}
             </div>
             <div className="flex items-center gap-3 text-[10px] text-muted-foreground shrink-0">
-              <span>{conv._count.messages} msgs</span>
+              <span>{t("convMessages", { count: conv._count.messages })}</span>
               {conv.totalCostUsd > 0 && (
                 <span>${conv.totalCostUsd.toFixed(3)}</span>
               )}
               <span>
                 {formatDistanceToNow(new Date(conv.lastActivity), {
                   addSuffix: true,
+                  locale: t.locale === "es" ? es : undefined,
                 })}
               </span>
             </div>
@@ -321,6 +327,7 @@ function ConversationRow({ conv, projectId }: { conv: ConversationWithRelations;
 }
 
 export function ProjectConversations({ projectId }: { projectId: string }) {
+  const t = useT("features");
   const { data: conversations, isLoading } = useQuery({
     queryKey: ["conversations", projectId],
     queryFn: () => getConversations(projectId),
@@ -330,8 +337,7 @@ export function ProjectConversations({ projectId }: { projectId: string }) {
     <div className="space-y-4 mt-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          {conversations?.length ?? 0} conversation
-          {(conversations?.length ?? 0) !== 1 ? "s" : ""}
+          {t("cardConversations", { count: conversations?.length ?? 0 })}
         </p>
         <StartConversationDialog projectId={projectId} />
       </div>
@@ -351,7 +357,7 @@ export function ProjectConversations({ projectId }: { projectId: string }) {
             <MessageSquareCode className="h-5 w-5 text-muted-foreground" />
           </div>
           <p className="text-xs text-muted-foreground mb-3">
-            No conversations yet. Start one to begin working with Claude.
+            {t("convEmpty")}
           </p>
           <StartConversationDialog projectId={projectId} />
         </div>

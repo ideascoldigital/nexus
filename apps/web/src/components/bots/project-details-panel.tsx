@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FolderPicker } from "@/components/projects/folder-picker";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import type { BotShape } from "@/lib/bot-shapes";
 import { parseGitUrls } from "@/lib/nexus-cards";
 import { cn } from "@/lib/utils";
@@ -24,6 +26,13 @@ import { getSlackStatus, getTelegramBot } from "@/services/sandbox";
 type Repo = { id: string; name: string; repoUrl: string | null; localPath: string | null; isMain: boolean; cloneStatus: string };
 type ProjectView = { id: string; name: string; description: string | null; workspacePath: string | null; repositories: Repo[] };
 type Skill = { id: string; name: string; description: string | null };
+
+const CLONE_LABEL: Record<string, Key<"botPanel">> = {
+  ready: "cloneReady",
+  cloning: "cloneCloning",
+  pending: "clonePending",
+  error: "cloneError",
+};
 
 const CLONE_DOT: Record<string, string> = {
   ready: "bg-emerald-400",
@@ -55,6 +64,7 @@ function Section({ title, action, children }: { title: string; action?: React.Re
 }
 
 function AddButton({ open, onClick, label }: { open: boolean; onClick: () => void; label: string }) {
+  const tc = useT("common");
   return (
     <button
       type="button"
@@ -62,7 +72,7 @@ function AddButton({ open, onClick, label }: { open: boolean; onClick: () => voi
       className="flex items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground"
     >
       {open ? <X className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-      {open ? "Cancel" : label}
+      {open ? tc("cancel") : label}
     </button>
   );
 }
@@ -88,8 +98,11 @@ export function ProjectDetailsPanel({
   /** Inside the sandbox panel's Settings surface: fills it, no close button of its own. */
   embedded?: boolean;
 }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const qc = useQueryClient();
   const { toast } = useToast();
+  const cloneLabel = (status: string) => (CLONE_LABEL[status] ? t(CLONE_LABEL[status]) : status);
   const fail = (title: string) => (err: unknown) =>
     toast({ title, description: err instanceof Error ? err.message : undefined, variant: "destructive" });
 
@@ -128,13 +141,13 @@ export function ProjectDetailsPanel({
       setGitInput("");
       refreshProject();
     },
-    onError: fail("Could not add it"),
+    onError: fail(t("detailsAddFailed")),
   });
   const removeRepo = useMutation({
     mutationFn: async (repo: Repo) =>
       json(await fetch(`/api/projects/${projectId}/repositories/${repo.id}`, { method: "DELETE" })),
     onSuccess: refreshProject,
-    onError: fail("Could not remove it"),
+    onError: fail(t("detailsRemoveFailed")),
   });
   const repoNameFromUrl = (url: string) => url.replace(/\.git$/, "").split(/[/:]/).filter(Boolean).pop() ?? "repo";
 
@@ -158,7 +171,7 @@ export function ProjectDetailsPanel({
         }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["project-skills", projectId] }),
-    onError: fail("Could not change the skills"),
+    onError: fail(t("detailsSkillsFailed")),
   });
   const loadedIds = new Set((loaded.data ?? []).map((s) => s.id));
   const available = (library.data ?? []).filter((s) => !loadedIds.has(s.id));
@@ -182,9 +195,9 @@ export function ProjectDetailsPanel({
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["project-notifications", projectId] });
-      toast({ title: "Saved" });
+      toast({ title: t("detailsSaved") });
     },
-    onError: fail("Could not save"),
+    onError: fail(t("detailsSaveFailed")),
   });
 
   const p = project.data;
@@ -198,7 +211,7 @@ export function ProjectDetailsPanel({
       {!embedded && (
         <>
           <div data-tauri-drag-region className="titlebar-only absolute inset-x-0 top-0 h-10" />
-          <Button size="icon-sm" variant="ghost" className="absolute top-3 right-3 rounded-full" onClick={onClose} aria-label="Close details">
+          <Button size="icon-sm" variant="ghost" className="absolute top-3 right-3 rounded-full" onClick={onClose} aria-label={t("detailsClose")}>
             <X className="h-4 w-4" />
           </Button>
         </>
@@ -230,18 +243,18 @@ export function ProjectDetailsPanel({
           <div className={cn("space-y-5 px-4 pb-6", embedded && "mx-auto w-full max-w-xl")}>
             {/* ---- Repositories & folders ---- */}
             <Section
-              title={`Repositories · ${p.repositories.length}`}
-              action={<AddButton open={adding !== null} label="Add" onClick={() => setAdding(adding ? null : "menu")} />}
+              title={t("detailsRepositories", { count: p.repositories.length })}
+              action={<AddButton open={adding !== null} label={tc("add")} onClick={() => setAdding(adding ? null : "menu")} />}
             >
               {adding && (
                 <div className={cn(card, "space-y-1 p-1.5")}>
                   {adding === "menu" ? (
                     <>
                       <button type="button" onClick={() => setPicking(true)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-accent">
-                        <FolderOpen className="h-4 w-4 text-muted-foreground" /> A folder on this Mac
+                        <FolderOpen className="h-4 w-4 text-muted-foreground" /> {t("detailsAddFolder")}
                       </button>
                       <button type="button" onClick={() => setAdding("git")} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-accent">
-                        <GitBranch className="h-4 w-4 text-muted-foreground" /> A Git repository
+                        <GitBranch className="h-4 w-4 text-muted-foreground" /> {t("detailsAddGit")}
                       </button>
                     </>
                   ) : (
@@ -261,7 +274,7 @@ export function ProjectDetailsPanel({
                         className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-ring"
                       />
                       <Button type="submit" size="sm" className="h-8 rounded-lg" disabled={!parseGitUrls(gitInput).length || addRepo.isPending}>
-                        {addRepo.isPending && <Loader2 className="h-3 w-3 animate-spin" />} Add
+                        {addRepo.isPending && <Loader2 className="h-3 w-3 animate-spin" />} {tc("add")}
                       </Button>
                     </form>
                   )}
@@ -271,42 +284,42 @@ export function ProjectDetailsPanel({
                 {p.repositories.map((r) => (
                   <li key={r.id} className="group flex items-center gap-2.5 px-3 py-2">
                     <span
-                      title={r.cloneStatus}
+                      title={cloneLabel(r.cloneStatus)}
                       className={cn("h-2 w-2 shrink-0 rounded-full", CLONE_DOT[r.cloneStatus] ?? "bg-muted-foreground")}
                     />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-[13px]">
                         <span className="truncate">{r.name}</span>
-                        {r.isMain && <span className="shrink-0 rounded-full bg-accent px-1.5 text-[10px] text-muted-foreground">main</span>}
+                        {r.isMain && <span className="shrink-0 rounded-full bg-accent px-1.5 text-[10px] text-muted-foreground">{t("cardRepoMain")}</span>}
                       </span>
                       <span className="block truncate text-[11px] text-muted-foreground" title={r.repoUrl ?? r.localPath ?? ""}>
                         {shortSource(r)}
                       </span>
                     </span>
-                    {r.cloneStatus !== "ready" && <span className="shrink-0 text-[11px] text-muted-foreground">{r.cloneStatus}</span>}
+                    {r.cloneStatus !== "ready" && <span className="shrink-0 text-[11px] text-muted-foreground">{cloneLabel(r.cloneStatus)}</span>}
                     <button
                       type="button"
                       onClick={() => setRemoving(r)}
-                      aria-label={`Remove ${r.name}`}
+                      aria-label={t("detailsRemoveItem", { name: r.name })}
                       className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </li>
                 ))}
-                {p.repositories.length === 0 && <li className="px-3 py-2.5 text-[12.5px] text-muted-foreground">No repositories yet.</li>}
+                {p.repositories.length === 0 && <li className="px-3 py-2.5 text-[12.5px] text-muted-foreground">{t("detailsNoRepos")}</li>}
               </ul>
             </Section>
 
             {/* ---- Skills ---- */}
             <Section
-              title={`Skills · ${loaded.data?.length ?? 0}`}
-              action={<AddButton open={skillPicker} label="Add" onClick={() => setSkillPicker(!skillPicker)} />}
+              title={t("detailsSkills", { count: loaded.data?.length ?? 0 })}
+              action={<AddButton open={skillPicker} label={tc("add")} onClick={() => setSkillPicker(!skillPicker)} />}
             >
               {skillPicker && (
                 <div className={cn(card, "max-h-52 overflow-y-auto p-1")}>
                   {available.length === 0 ? (
-                    <p className="px-2.5 py-2 text-[12px] text-muted-foreground">Every skill in the library is loaded.</p>
+                    <p className="px-2.5 py-2 text-[12px] text-muted-foreground">{t("detailsAllSkillsLoaded")}</p>
                   ) : (
                     available.map((s) => (
                       <button
@@ -327,7 +340,7 @@ export function ProjectDetailsPanel({
               )}
               {(loaded.data ?? []).length === 0 ? (
                 <p className={cn(card, "px-3 py-2.5 text-[12.5px] text-muted-foreground")}>
-                  None yet — skills you add go into this project&apos;s sandboxes.
+                  {t("detailsNoSkills")}
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5 px-1">
@@ -342,7 +355,7 @@ export function ProjectDetailsPanel({
                       <button
                         type="button"
                         onClick={() => setSkills.mutate([...loadedIds].filter((id) => id !== s.id))}
-                        aria-label={`Remove ${s.name}`}
+                        aria-label={t("detailsRemoveItem", { name: s.name })}
                         className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-destructive"
                       >
                         <X className="h-3 w-3" />
@@ -354,14 +367,14 @@ export function ProjectDetailsPanel({
             </Section>
 
             {/* ---- Notifications ---- */}
-            <Section title="Notifications">
+            <Section title={t("detailsNotifications")}>
               <div className={cn(card, "divide-y divide-border/60")}>
                 <NotifyRow
                   brand="telegram"
                   label="Telegram"
                   connected={telegram.data?.configured ?? false}
                   connectedAs={telegram.data?.username ? `@${telegram.data.username}` : null}
-                  placeholder="Chat or group id (-100…)"
+                  placeholder={t("detailsTelegramPlaceholder")}
                   value={notif.data?.telegramChatId ?? null}
                   saving={saveNotif.isPending}
                   onSave={(v) => saveNotif.mutate({ telegramChatId: v })}
@@ -371,7 +384,7 @@ export function ProjectDetailsPanel({
                   label="Slack"
                   connected={slack.data?.configured ?? false}
                   connectedAs={slack.data?.team ?? null}
-                  placeholder="Channel (#colony)"
+                  placeholder={t("detailsSlackPlaceholder")}
                   value={notif.data?.slackChannelId ?? null}
                   saving={saveNotif.isPending}
                   onSave={(v) => saveNotif.mutate({ slackChannelId: v })}
@@ -380,7 +393,7 @@ export function ProjectDetailsPanel({
             </Section>
 
             {bot.id && (
-              <Section title="Phone calls">
+              <Section title={t("detailsPhoneCalls")}>
                 <BotCalls bot={{ id: bot.id }} />
               </Section>
             )}
@@ -400,9 +413,9 @@ export function ProjectDetailsPanel({
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
-        title={`Remove ${removing?.name ?? ""} from the project?`}
-        description="Only from the project — its folder and files on your disk stay as they are. New sandboxes will not include it."
-        confirmLabel="Remove"
+        title={t("detailsRemoveRepoTitle", { name: removing?.name ?? "" })}
+        description={t("detailsRemoveRepoDescription")}
+        confirmLabel={tc("remove")}
         onConfirm={() => {
           if (removing) removeRepo.mutate(removing);
           setRemoving(null);
@@ -431,6 +444,8 @@ function NotifyRow({
   saving: boolean;
   onSave: (value: string | null) => void;
 }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? value ?? "";
   return (
@@ -439,10 +454,10 @@ function NotifyRow({
         <BrandIcon brand={brand} className="h-4 w-4" />
         {label}
         <span className={cn("ml-auto text-[11px]", connected ? "text-emerald-400/90" : "text-muted-foreground")}>
-          {connected ? (connectedAs ?? "connected") : "not connected"}
+          {connected ? (connectedAs ?? t("detailsConnected")) : t("detailsNotConnected")}
         </span>
       </div>
-      {!connected && <p className="pt-1 pl-[26px] text-[11.5px] text-muted-foreground">Connect it in Connect apps first.</p>}
+      {!connected && <p className="pt-1 pl-[26px] text-[11.5px] text-muted-foreground">{t("detailsConnectFirst")}</p>}
       {connected && (
         <form
           className="flex gap-1.5 pt-2 pl-[26px]"
@@ -459,7 +474,7 @@ function NotifyRow({
             className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-ring"
           />
           <Button type="submit" size="sm" variant="secondary" className="h-8 rounded-lg" disabled={saving || draft === null}>
-            Save
+            {tc("save")}
           </Button>
         </form>
       )}

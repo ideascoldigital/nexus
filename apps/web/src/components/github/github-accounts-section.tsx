@@ -44,6 +44,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 interface GitHubAccount {
   id: string;
@@ -63,6 +64,8 @@ function AddAccountDialog({ onSuccess }: { onSuccess: () => void }) {
   const [pat, setPat] = useState("");
   const [label, setLabel] = useState("");
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -73,19 +76,19 @@ function AddAccountDialog({ onSuccess }: { onSuccess: () => void }) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to add account");
+        throw new Error(err.error || t("ghAccountsAddFailed"));
       }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "GitHub account connected successfully" });
+      toast({ title: t("ghAccountsConnectedToast") });
       setOpen(false);
       setPat("");
       setLabel("");
       onSuccess();
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -93,31 +96,25 @@ function AddAccountDialog({ onSuccess }: { onSuccess: () => void }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger nativeButton render={<Button size="sm" />}>
         <Plus className="h-4 w-4 mr-1.5" />
-        Add Account
+        {t("ghAccountsAdd")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GitBranch className="h-5 w-5" />
-            Connect GitHub Account
+            {t("ghAccountsConnectTitle")}
           </DialogTitle>
           <DialogDescription>
-            Create a Personal Access Token in GitHub with{" "}
-            <code className="text-xs bg-muted px-1 py-0.5 rounded">repo</code>,{" "}
-            <code className="text-xs bg-muted px-1 py-0.5 rounded">read:user</code>{" "}
-            and{" "}
-            <code className="text-xs bg-muted px-1 py-0.5 rounded">project</code>{" "}
-            and{" "}
-            <code className="text-xs bg-muted px-1 py-0.5 rounded">read:org</code>{" "}
-            scopes (projects/boards analysis, org boards included), then paste
-            it here.{" "}
+            {t.rich("ghAccountsConnectHelp", undefined, {
+              code: (c) => <code className="text-xs bg-muted px-1 py-0.5 rounded">{c}</code>,
+            })}{" "}
             <a
               href="https://github.com/settings/tokens/new?scopes=repo,read:user,project,read:org&description=Nexus%20issues"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-primary hover:underline"
             >
-              Generate token
+              {t("ghAccountsGenerateToken")}
               <ExternalLink className="h-3 w-3" />
             </a>
           </DialogDescription>
@@ -125,10 +122,10 @@ function AddAccountDialog({ onSuccess }: { onSuccess: () => void }) {
 
         <div className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label htmlFor="label">Label</Label>
+            <Label htmlFor="label">{t("accountLabel")}</Label>
             <Input
               id="label"
-              placeholder="e.g. Personal, Work, Client XYZ"
+              placeholder={t("ghAccountsLabelPlaceholder")}
               value={label}
               onChange={(e) => setLabel(e.target.value)}
             />
@@ -143,21 +140,21 @@ function AddAccountDialog({ onSuccess }: { onSuccess: () => void }) {
               onChange={(e) => setPat(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              The token is stored locally and never sent to any external service.
+              {t("ghAccountsTokenStoredLocally")}
             </p>
           </div>
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => mutation.mutate()}
             disabled={!pat || !label || mutation.isPending}
           >
             {mutation.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
-            Connect
+            {t("accountConnect")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -167,6 +164,8 @@ function AddAccountDialog({ onSuccess }: { onSuccess: () => void }) {
 
 function AccountRow({ account }: { account: GitHubAccount }) {
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
   const queryClient = useQueryClient();
 
   const refreshMutation = useMutation({
@@ -174,16 +173,16 @@ function AccountRow({ account }: { account: GitHubAccount }) {
       const res = await fetch(`/api/github/accounts/${account.id}`, { method: "PATCH" });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Validation failed");
+        throw new Error(err.error || t("accountValidationFailed"));
       }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Account re-validated successfully" });
+      toast({ title: t("accountRevalidatedToast") });
       queryClient.invalidateQueries({ queryKey: ["github-accounts"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
       queryClient.invalidateQueries({ queryKey: ["github-accounts"] });
     },
   });
@@ -191,14 +190,14 @@ function AccountRow({ account }: { account: GitHubAccount }) {
   const deleteMutation = useMutation({
     mutationFn: async () => {
       const res = await fetch(`/api/github/accounts/${account.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to remove account");
+      if (!res.ok) throw new Error(t("accountRemoveFailed"));
     },
     onSuccess: () => {
-      toast({ title: "Account removed" });
+      toast({ title: t("accountRemovedToast") });
       queryClient.invalidateQueries({ queryKey: ["github-accounts"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -237,7 +236,11 @@ function AccountRow({ account }: { account: GitHubAccount }) {
             ) : (
               <AlertCircle className="h-3 w-3 mr-1" />
             )}
-            {account.status}
+            {account.status === "connected"
+              ? t("accountStatusConnected")
+              : account.status === "error"
+                ? t("accountStatusError")
+                : account.status}
           </Badge>
         </div>
         {meta?.name && (
@@ -251,7 +254,7 @@ function AccountRow({ account }: { account: GitHubAccount }) {
           size="sm"
           onClick={() => refreshMutation.mutate()}
           disabled={refreshMutation.isPending}
-          title="Re-validate token"
+          title={t("accountRevalidate")}
         >
           {refreshMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
         </Button>
@@ -262,20 +265,20 @@ function AccountRow({ account }: { account: GitHubAccount }) {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove GitHub account?</AlertDialogTitle>
+              <AlertDialogTitle>{t("ghAccountsRemoveTitle")}</AlertDialogTitle>
               <AlertDialogDescription>
-                This will remove{" "}
-                <strong>{account.label}</strong> and its stored token.
-                Any synced issues will also be deleted.
+                {t.rich("ghAccountsRemoveBody", { label: account.label }, {
+                  b: (c) => <strong>{c}</strong>,
+                })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => deleteMutation.mutate()}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Remove
+                {tc("remove")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -291,12 +294,13 @@ function AccountRow({ account }: { account: GitHubAccount }) {
  */
 export function GitHubAccountsSection({ bare = false }: { bare?: boolean } = {}) {
   const queryClient = useQueryClient();
+  const t = useT("integrations");
 
   const { data: accounts = [], isLoading } = useQuery<GitHubAccount[]>({
     queryKey: ["github-accounts"],
     queryFn: async () => {
       const res = await fetch("/api/github/accounts");
-      if (!res.ok) throw new Error("Failed to load GitHub accounts");
+      if (!res.ok) throw new Error(t("ghAccountsLoadFailed"));
       return res.json();
     },
   });
@@ -310,11 +314,10 @@ export function GitHubAccountsSection({ bare = false }: { bare?: boolean } = {})
           <div className={bare ? "sr-only" : undefined}>
             <CardTitle className="flex items-center gap-2">
               <GitBranch className="h-5 w-5" />
-              GitHub Accounts
+              {t("ghAccountsTitle")}
             </CardTitle>
             <CardDescription className="mt-1">
-              Connect multiple GitHub accounts using Personal Access Tokens to
-              import issues into your projects.
+              {t("ghAccountsDescription")}
             </CardDescription>
           </div>
           <AddAccountDialog onSuccess={refresh} />
@@ -324,14 +327,14 @@ export function GitHubAccountsSection({ bare = false }: { bare?: boolean } = {})
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Loading accounts...
+            {t("accountsLoading")}
           </div>
         ) : accounts.length === 0 ? (
           <div className="py-8 text-center">
             <GitBranch className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
-            <p className="text-sm text-muted-foreground">No GitHub accounts connected yet.</p>
+            <p className="text-sm text-muted-foreground">{t("ghAccountsEmpty")}</p>
             <p className="text-xs text-muted-foreground mt-1">
-              Add an account to start importing issues.
+              {t("ghAccountsEmptyHint")}
             </p>
           </div>
         ) : (

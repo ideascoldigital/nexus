@@ -10,6 +10,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import { Check, Copy, FileText, GitPullRequest, ImageIcon, Loader2, Maximize2, Paperclip, Sparkles, Trash2, X } from "lucide-react";
 
 import {
@@ -64,7 +65,8 @@ import {
   prModeToCreatePr,
   type FeaturePrMode,
 } from "@/types";
-import { prLabel, statusConfig, priorityConfig } from "./feature-card";
+import { useT } from "@/i18n/provider";
+import { planStatusLabel, prLabel, runStatusLabel, statusConfig, priorityConfig } from "./feature-card";
 import { PrModeField } from "./pr-mode-field";
 import { IssuePicker, LinkedIssuesList } from "@/components/github/issue-picker";
 import {
@@ -100,6 +102,8 @@ export function EditFeatureDialog({
   open,
   onOpenChange,
 }: EditFeatureDialogProps) {
+  const t = useT("features");
+  const tc = useT("common");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [devPhaseId, setDevPhaseId] = useState<string>("");
   const [prMode, setPrMode] = useState<FeaturePrMode>("inherit");
@@ -271,10 +275,9 @@ export function EditFeatureDialog({
         className="flex w-full flex-col gap-0 p-0 data-[side=right]:sm:max-w-2xl"
       >
         <SheetHeader className="border-b border-border/60 px-4 py-3">
-          <SheetTitle className="text-sm">Edit Feature</SheetTitle>
+          <SheetTitle className="text-sm">{t("editTitle")}</SheetTitle>
           <SheetDescription className="text-xs">
-            Refine it with the assistant — it knows this project&apos;s code —
-            or edit directly. Runs, PRs and issues live here too.
+            {t("editDescription")}
           </SheetDescription>
           {(feature?.prUrls?.length ?? 0) > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -300,7 +303,7 @@ export function EditFeatureDialog({
           <div className="space-y-3 px-4 py-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <Sparkles className="h-3.5 w-3.5 text-primary" />
-              Assistant
+              {t("formAssistant")}
             </div>
             {chat.length > 0 && (
               <div
@@ -327,7 +330,7 @@ export function EditFeatureDialog({
                 {assistant.isPending && (
                   <div className="flex w-fit items-center gap-2 rounded-lg border border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    Searching the project & thinking…
+                    {t("formAssistantThinking")}
                   </div>
                 )}
               </div>
@@ -344,7 +347,7 @@ export function EditFeatureDialog({
                   className="mt-1 h-6 px-2 text-[11px]"
                   onClick={applySuggestion}
                 >
-                  Apply to form
+                  {t("formApplySuggestion")}
                 </Button>
               </div>
             )}
@@ -358,7 +361,7 @@ export function EditFeatureDialog({
                     sendChat();
                   }
                 }}
-                placeholder="e.g. narrow the scope, add acceptance criteria…"
+                placeholder={t("editChatPlaceholder")}
                 rows={2}
                 className="max-h-40 min-h-[52px] resize-none overflow-y-auto text-xs"
               />
@@ -373,7 +376,7 @@ export function EditFeatureDialog({
                 {assistant.isPending && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 )}
-                Ask
+                {t("formAsk")}
               </Button>
             </div>
             {assistant.isError && (
@@ -392,25 +395,25 @@ export function EditFeatureDialog({
             className="space-y-4 px-4 py-4"
           >
             <div className="space-y-2">
-              <Label htmlFor="edit-title">Title</Label>
+              <Label htmlFor="edit-title">{t("formTitle")}</Label>
               <Input
                 id="edit-title"
-                placeholder="Feature title"
+                placeholder={t("formTitlePlaceholder")}
                 {...form.register("title")}
                 aria-invalid={!!form.formState.errors.title}
               />
               {form.formState.errors.title && (
                 <p className="text-xs text-destructive">
-                  {form.formState.errors.title.message}
+                  {t("formTitleRequired")}
                 </p>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="edit-description">Description</Label>
+              <Label htmlFor="edit-description">{t("formDescription")}</Label>
               <Textarea
                 id="edit-description"
-                placeholder="Optional description..."
+                placeholder={t("formDescriptionPlaceholder")}
                 rows={5}
                 {...form.register("description")}
               />
@@ -418,7 +421,7 @@ export function EditFeatureDialog({
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label>Attachments</Label>
+                <Label>{t("formAttachments")}</Label>
                 <input
                   ref={attachInputRef}
                   type="file"
@@ -443,7 +446,7 @@ export function EditFeatureDialog({
                   ) : (
                     <Paperclip className="h-3 w-3" />
                   )}
-                  Add files
+                  {t("formAddFiles")}
                 </Button>
               </div>
               {attachments.length > 0 ? (
@@ -462,14 +465,14 @@ export function EditFeatureDialog({
                       <span className="shrink-0 text-muted-foreground">
                         {a.size < 1024 * 1024
                           ? `${Math.max(1, Math.round(a.size / 1024))} KB`
-                          : `${(a.size / 1024 / 1024).toFixed(1)} MB`}
+                          : `${(a.size / 1024 / 1024).toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`}
                       </span>
                       <button
                         type="button"
                         onClick={() => removeAttachment.mutate(a.name)}
                         disabled={removeAttachment.isPending}
                         className="shrink-0 text-muted-foreground hover:text-destructive"
-                        title="Remove attachment"
+                        title={t("editRemoveAttachment")}
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -478,8 +481,7 @@ export function EditFeatureDialog({
                 </div>
               ) : (
                 <p className="text-[10px] text-muted-foreground">
-                  Designs, docs, screenshots… sent to the sandbox with the
-                  feature (max 10, 25 MB).
+                  {t("editAttachmentsHint")}
                 </p>
               )}
               {(uploadAttachments.isError || removeAttachment.isError) && (
@@ -492,7 +494,7 @@ export function EditFeatureDialog({
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Status</Label>
+                <Label>{t("formStatus")}</Label>
                 <Select
                   value={form.watch("status")}
                   onValueChange={(val) =>
@@ -508,7 +510,7 @@ export function EditFeatureDialog({
                   <SelectContent>
                     {FEATURE_STATUSES.map((s) => (
                       <SelectItem key={s} value={s}>
-                        {statusConfig[s].label}
+                        {t(statusConfig[s].labelKey)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -516,7 +518,7 @@ export function EditFeatureDialog({
               </div>
 
               <div className="space-y-2">
-                <Label>Priority</Label>
+                <Label>{t("formPriority")}</Label>
                 <Select
                   value={form.watch("priority")}
                   onValueChange={(val) =>
@@ -532,7 +534,7 @@ export function EditFeatureDialog({
                   <SelectContent>
                     {FEATURE_PRIORITIES.map((p) => (
                       <SelectItem key={p} value={p}>
-                        {priorityConfig[p].label}
+                        {t(priorityConfig[p].labelKey)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -548,7 +550,7 @@ export function EditFeatureDialog({
 
             {(devPhases.data?.length ?? 0) > 0 && (
               <div className="space-y-2">
-                <Label>Dev phase</Label>
+                <Label>{t("formDevPhase")}</Label>
                 <Select
                   value={devPhaseId}
                   onValueChange={(val) => setDevPhaseId((val as string) ?? "")}
@@ -556,12 +558,12 @@ export function EditFeatureDialog({
                   <SelectTrigger className="w-full">
                     <SelectValue>
                       {(v) =>
-                        devPhases.data?.find((p) => p.id === v)?.name ?? "None"
+                        devPhases.data?.find((p) => p.id === v)?.name ?? tc("none")
                       }
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">None</SelectItem>
+                    <SelectItem value="">{tc("none")}</SelectItem>
                     {devPhases.data?.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.name}
@@ -587,11 +589,11 @@ export function EditFeatureDialog({
               <Separator />
               <div className="space-y-2 px-4 py-4">
                 <Label className="text-sm font-medium">
-                  Runs & pull requests
+                  {t("editRunsTitle")}
                 </Label>
                 <div className="max-h-72 space-y-1.5 overflow-y-auto">
-                  {tasks.data!.map((t) => (
-                    <FeatureRunRow key={t.id} projectId={projectId} task={t} />
+                  {tasks.data!.map((task) => (
+                    <FeatureRunRow key={task.id} projectId={projectId} task={task} />
                   ))}
                 </div>
               </div>
@@ -604,7 +606,7 @@ export function EditFeatureDialog({
               <Separator />
               <div className="space-y-2 px-4 py-4">
                 <div className="flex items-center justify-between">
-                  <Label className="text-sm font-medium">GitHub Issues</Label>
+                  <Label className="text-sm font-medium">{t("editGithubIssues")}</Label>
                   <IssuePicker projectId={projectId} featureId={feature.id} />
                 </div>
                 <LinkedIssuesList projectId={projectId} featureId={feature.id} />
@@ -618,7 +620,7 @@ export function EditFeatureDialog({
               <Separator />
               <div className="space-y-2 px-4 py-4">
                 <div className="flex items-center justify-between">
-                  <Label className="text-sm font-medium">GitLab Issues</Label>
+                  <Label className="text-sm font-medium">{t("editGitlabIssues")}</Label>
                   <GitLabIssuePicker projectId={projectId} featureId={feature.id} />
                 </div>
                 <LinkedGitLabIssuesList projectId={projectId} featureId={feature.id} />
@@ -632,7 +634,7 @@ export function EditFeatureDialog({
               <Separator />
               <div className="space-y-2 px-4 py-4">
                 <div className="flex items-center justify-between">
-                  <Label className="text-sm font-medium">ClickUp Tasks</Label>
+                  <Label className="text-sm font-medium">{t("editClickupTasks")}</Label>
                   <ClickUpTaskPicker projectId={projectId} featureId={feature.id} />
                 </div>
                 <LinkedClickUpTasksList projectId={projectId} featureId={feature.id} />
@@ -653,10 +655,10 @@ export function EditFeatureDialog({
             >
               <Trash2 className="h-3.5 w-3.5" />
               {confirmDelete
-                ? "Confirm Delete"
+                ? t("editConfirmDelete")
                 : deleteMutation.isPending
-                  ? "Deleting..."
-                  : "Delete"}
+                  ? t("editDeleting")
+                  : tc("delete")}
             </Button>
             <div className="ml-auto flex items-center gap-2">
               <Button
@@ -664,7 +666,7 @@ export function EditFeatureDialog({
                 variant="outline"
                 onClick={() => onOpenChange(false)}
               >
-                Cancel
+                {tc("cancel")}
               </Button>
               <Button
                 type="submit"
@@ -675,7 +677,7 @@ export function EditFeatureDialog({
                 {updateMutation.isPending && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 )}
-                Save Changes
+                {t("editSaveChanges")}
               </Button>
             </div>
           </div>
@@ -709,6 +711,8 @@ function FeaturePlanSection({
   projectId: string;
   featureId: string;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [readerOpen, setReaderOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -760,7 +764,7 @@ function FeaturePlanSection({
               sendFollowUp();
             }
           }}
-          placeholder="Follow up on the plan — e.g. “split step 3”, “consider migrations”…"
+          placeholder={t("planFollowUpPlaceholder")}
           className="min-h-[38px] flex-1 resize-none text-xs"
         />
         <Button
@@ -769,10 +773,10 @@ function FeaturePlanSection({
           onClick={sendFollowUp}
           disabled={!followUp.trim() || generate.isPending}
           className="h-8 shrink-0 gap-1.5 text-xs"
-          title="Revise the plan — resumes the planning session on the dev sandbox"
+          title={t("planFollowUpTitle")}
         >
           {generate.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-          Follow up
+          {t("planFollowUp")}
         </Button>
       </div>
     ) : null;
@@ -795,24 +799,31 @@ function FeaturePlanSection({
   return (
     <div className="space-y-2 px-4 py-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Label className="text-sm font-medium">Plan</Label>
+        <Label className="text-sm font-medium">{t("planTitle")}</Label>
         {plan && (
           <span
             className={`rounded-full border px-2 py-0.5 text-[10px] ${PLAN_STATUS_STYLES[plan.status] ?? PLAN_STATUS_STYLES.draft}`}
           >
-            {plan.status.replace("_", " ")}
+            {planStatusLabel(t, plan.status)}
           </span>
         )}
         {running && (
           <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" />
-            planning on{" "}
-            <code className="font-mono">{sandboxName ?? "the dev sandbox"}</code>…
+            {t.rich(
+              "planPlanningOn",
+              { sandbox: sandboxName ?? t("planTheDevSandbox") },
+              { code: (c) => <code className="font-mono">{c}</code> },
+            )}
           </span>
         )}
         {!running && plan && sandboxName && (
           <span className="text-[11px] text-muted-foreground">
-            planned on <code className="font-mono">{sandboxName}</code>
+            {t.rich(
+              "planPlannedOn",
+              { sandbox: sandboxName },
+              { code: (c) => <code className="font-mono">{c}</code> },
+            )}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1.5">
@@ -822,14 +833,14 @@ function FeaturePlanSection({
               variant="ghost"
               onClick={copyPlan}
               className="h-7 gap-1.5 text-xs text-muted-foreground"
-              title="Copy the plan as markdown"
+              title={t("planCopyTitle")}
             >
               {copied ? (
                 <Check className="h-3 w-3 text-emerald-400" />
               ) : (
                 <Copy className="h-3 w-3" />
               )}
-              {copied ? "Copied" : "Copy"}
+              {copied ? tc("copied") : tc("copy")}
             </Button>
           )}
           {plan && plan.status !== "approved" && !running && (
@@ -840,7 +851,7 @@ function FeaturePlanSection({
               disabled={review.isPending}
               className="h-7 text-xs"
             >
-              Approve
+              {t("planApprove")}
             </Button>
           )}
           {plan && plan.status !== "rejected" && !running && (
@@ -851,7 +862,7 @@ function FeaturePlanSection({
               disabled={review.isPending}
               className="h-7 text-xs text-muted-foreground hover:text-destructive"
             >
-              Reject
+              {t("planReject")}
             </Button>
           )}
           <Button
@@ -860,18 +871,16 @@ function FeaturePlanSection({
             onClick={() => generate.mutate(undefined)}
             disabled={running || generate.isPending}
             className="h-7 gap-1.5 text-xs"
-            title="Read-only Claude plan-mode run against the sandbox's real checkouts — runs alongside current work without interrupting it"
+            title={t("planGenerateTitle")}
           >
             {generate.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-            {plan ? "Regenerate" : "Generate plan"}
+            {plan ? t("planRegenerate") : t("planGenerate")}
           </Button>
         </div>
       </div>
       {!plan && !running && (
         <p className="text-[11px] text-muted-foreground">
-          Plans run in read-only plan mode on the dev sandbox — against the
-          real checkouts, without interrupting whatever is running there. The
-          saved plan is handed to the agent that implements this feature.
+          {t("planEmptyHint")}
         </p>
       )}
       {generate.isError && (
@@ -883,7 +892,7 @@ function FeaturePlanSection({
         <button
           type="button"
           onClick={() => setReaderOpen(true)}
-          title="Open the plan in a full-size reader"
+          title={t("planOpenReaderTitle")}
           className="group relative block w-full cursor-zoom-in rounded-md border border-border/40 bg-background/40 p-2.5 text-left transition-colors hover:border-border"
         >
           {/* Collapsed preview — the real reading happens in the modal. */}
@@ -893,7 +902,7 @@ function FeaturePlanSection({
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-14 items-end justify-center rounded-b-md bg-gradient-to-t from-background to-transparent pb-2">
             <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground group-hover:text-foreground">
               <Maximize2 className="h-3 w-3" />
-              Open full plan
+              {t("planOpenFull")}
             </span>
           </div>
         </button>
@@ -910,11 +919,11 @@ function FeaturePlanSection({
                 <span
                   className={`rounded-full border px-2 py-0.5 text-[10px] font-normal ${PLAN_STATUS_STYLES[plan.status] ?? PLAN_STATUS_STYLES.draft}`}
                 >
-                  {plan.status.replace("_", " ")}
+                  {planStatusLabel(t, plan.status)}
                 </span>
                 {sandboxName && (
                   <span className="font-mono text-[10px] font-normal text-muted-foreground">
-                    planned on {sandboxName}
+                    {t("planPlannedOnPlain", { sandbox: sandboxName })}
                   </span>
                 )}
                 <Button
@@ -922,14 +931,14 @@ function FeaturePlanSection({
                   variant="ghost"
                   onClick={copyPlan}
                   className="ml-auto h-7 gap-1.5 text-xs font-normal text-muted-foreground"
-                  title="Copy the plan as markdown"
+                  title={t("planCopyTitle")}
                 >
                   {copied ? (
                     <Check className="h-3 w-3 text-emerald-400" />
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
-                  {copied ? "Copied" : "Copy"}
+                  {copied ? tc("copied") : tc("copy")}
                 </Button>
               </DialogTitle>
             </DialogHeader>
@@ -946,7 +955,7 @@ function FeaturePlanSection({
                   disabled={review.isPending}
                   className="text-muted-foreground hover:text-destructive"
                 >
-                  Reject
+                  {t("planReject")}
                 </Button>
                 <Button
                   size="sm"
@@ -956,7 +965,7 @@ function FeaturePlanSection({
                   }}
                   disabled={review.isPending}
                 >
-                  Approve plan
+                  {t("planApprovePlan")}
                 </Button>
               </div>
             )}
@@ -975,6 +984,7 @@ function FeatureRunRow({
   projectId: string;
   task: TaskSummary;
 }) {
+  const t = useT("features");
   const [expanded, setExpanded] = useState(false);
   const active = task.status === "running" || task.status === "queued";
 
@@ -992,7 +1002,7 @@ function FeatureRunRow({
           type="button"
           onClick={() => setExpanded((v) => !v)}
           className="text-muted-foreground hover:text-foreground"
-          aria-label={expanded ? "Hide log" : "Show log"}
+          aria-label={expanded ? t("runHideLog") : t("runShowLog")}
         >
           {expanded ? (
             <ChevronDown className="h-3.5 w-3.5" />
@@ -1010,7 +1020,7 @@ function FeatureRunRow({
           }
         >
           {active && <Loader2 className="h-3 w-3 animate-spin" />}
-          {task.status}
+          {runStatusLabel(t, task.status)}
         </span>
         {task.kind !== "task" && (
           <span className="shrink-0 rounded-full border border-border/60 px-1.5 py-px text-[9px] uppercase tracking-wide text-muted-foreground">
@@ -1023,7 +1033,7 @@ function FeatureRunRow({
         {/* Which machine ran it — the answer to "where did this go?" */}
         <span
           className="shrink-0 font-mono text-[10px] text-muted-foreground"
-          title={`Sandbox: ${task.sandbox.name}`}
+          title={t("runSandboxTitle", { name: task.sandbox.name })}
         >
           {task.sandbox.name}
         </span>
@@ -1044,7 +1054,7 @@ function FeatureRunRow({
             rel="noreferrer"
             className="shrink-0 text-sky-300 underline-offset-2 hover:underline"
           >
-            Preview ↗
+            {t("runPreview")}
           </a>
         )}
         {task.costUsd != null && (
@@ -1053,7 +1063,10 @@ function FeatureRunRow({
           </span>
         )}
         <span className="shrink-0 text-[10px] text-muted-foreground">
-          {formatDistanceToNow(new Date(task.createdAt), { addSuffix: true })}
+          {formatDistanceToNow(new Date(task.createdAt), {
+            addSuffix: true,
+            locale: t.locale === "es" ? es : undefined,
+          })}
         </span>
       </div>
       {expanded && (
@@ -1061,7 +1074,7 @@ function FeatureRunRow({
           {detail.isLoading && (
             <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Loading log…
+              {t("runLoadingLog")}
             </p>
           )}
           {detail.data?.result && (

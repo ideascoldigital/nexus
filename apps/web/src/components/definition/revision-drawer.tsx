@@ -7,6 +7,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getRevisions, restoreRevision } from "@/services/definition";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
+import { useT } from "@/i18n/provider";
+import { definerRoleLabel } from "./multi-role-chat";
 
 export function RevisionDrawer({
   open,
@@ -21,6 +24,7 @@ export function RevisionDrawer({
   sectionId: string | null;
   sectionTitle: string;
 }) {
+  const t = useT("features");
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["definer-revisions", projectId, sectionId],
@@ -41,7 +45,7 @@ export function RevisionDrawer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Revisions — {sectionTitle}</DialogTitle>
+          <DialogTitle>{t("revisionsTitle", { section: sectionTitle })}</DialogTitle>
         </DialogHeader>
         <ScrollArea className="h-[60vh] pr-3">
           {isLoading ? (
@@ -52,7 +56,7 @@ export function RevisionDrawer({
             </div>
           ) : !data || data.length === 0 ? (
             <p className="text-xs text-muted-foreground py-6 text-center">
-              No revisions yet.
+              {t("revisionsEmpty")}
             </p>
           ) : (
             <div className="space-y-3">
@@ -60,9 +64,12 @@ export function RevisionDrawer({
                 <div key={rev.id} className="rounded-lg border border-border/50 p-3">
                   <div className="flex items-center justify-between mb-2">
                     <div className="text-[11px] text-muted-foreground">
-                      <span className="font-medium text-foreground">{rev.authorRole}</span>
+                      <span className="font-medium text-foreground">{definerRoleLabel(t, rev.authorRole)}</span>
                       {" · "}
-                      {formatDistanceToNow(new Date(rev.createdAt), { addSuffix: true })}
+                      {formatDistanceToNow(new Date(rev.createdAt), {
+                        addSuffix: true,
+                        locale: t.locale === "es" ? es : undefined,
+                      })}
                     </div>
                     <Button
                       variant="outline"
@@ -71,11 +78,11 @@ export function RevisionDrawer({
                       disabled={restore.isPending}
                       onClick={() => restore.mutate(rev.id)}
                     >
-                      Restore
+                      {t("revisionsRestore")}
                     </Button>
                   </div>
                   <pre className="text-xs whitespace-pre-wrap font-mono bg-muted/40 rounded p-2 max-h-40 overflow-auto">
-                    {rev.content || "(empty)"}
+                    {rev.content || t("revisionsEmptyContent")}
                   </pre>
                 </div>
               ))}

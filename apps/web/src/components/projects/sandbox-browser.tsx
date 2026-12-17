@@ -27,8 +27,10 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { statusLabel } from "@/components/projects/sandbox-processes";
 import { VncScreen } from "@/components/projects/vnc-screen";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   ApiError,
   getBrowserSession,
@@ -84,6 +86,7 @@ export function SandboxBrowserPanel({
   autoStart?: boolean;
 }) {
   const { toast } = useToast();
+  const t = useT("sandboxes");
   const queryClient = useQueryClient();
   const [showLog, setShowLog] = useState(false);
   // Maximize fills the app window rather than the card. The sandbox card is a
@@ -119,9 +122,9 @@ export function SandboxBrowserPanel({
     },
     onError: (err) => {
       toast({
-        title: "The browser did not start",
+        title: t("browserDidNotStart"),
         description:
-          err instanceof ApiError ? err.message : "Check the session log.",
+          err instanceof ApiError ? err.message : t("browserCheckLog"),
         variant: "destructive",
       });
     },
@@ -141,11 +144,11 @@ export function SandboxBrowserPanel({
       navigateBrowserSession(projectId, sandboxId, next),
     onError: (err) => {
       toast({
-        title: "Could not open that address",
+        title: t("browserCouldNotOpenAddress"),
         description:
           err instanceof ApiError
             ? err.message
-            : "The session may have stopped.",
+            : t("browserSessionMayHaveStopped"),
         variant: "destructive",
       });
     },
@@ -203,13 +206,13 @@ export function SandboxBrowserPanel({
             variant="ghost"
             onClick={() => go.mutate(url)}
             disabled={!running || go.isPending}
-            title="Open this address (localhost is the sandbox's own)"
-            aria-label="Go"
+            title={t("browserOpenAddressHint")}
+            aria-label={t("browserGo")}
           >
             {go.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
           </Button>
           {running ? (
-            <Button size="icon-sm" variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} title="Stop the browser" aria-label="Stop the browser">
+            <Button size="icon-sm" variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} title={t("browserStop")} aria-label={t("browserStop")}>
               {stop.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
             </Button>
           ) : null}
@@ -218,8 +221,8 @@ export function SandboxBrowserPanel({
               href={`/projects/${projectId}/sandboxes/${sandboxId}/browser`}
               target="_blank"
               rel="noopener noreferrer"
-              title="Open in a new tab"
-              aria-label="Open in a new tab"
+              title={t("browserOpenNewTab")}
+              aria-label={t("browserOpenNewTab")}
               className="inline-flex h-7 items-center rounded-md px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ExternalLink className="h-3.5 w-3.5" />
@@ -238,7 +241,7 @@ export function SandboxBrowserPanel({
                   go.mutate(next);
                 }}
                 className="rounded-full border px-2 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-                title={`${label} — localhost:${port} inside the sandbox`}
+                title={t("browserShortcutHint", { label, port })}
               >
                 {label} :{port}
               </button>
@@ -253,16 +256,16 @@ export function SandboxBrowserPanel({
               {start.isPending || session?.status === "starting" ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Starting a browser inside the sandbox…
+                  {t("browserStarting")}
                 </>
               ) : (
                 <>
                   <p className="max-w-72">
-                    A browser runs inside the sandbox, so <code>localhost</code> there is the sandbox&apos;s own — no tunnel needed.
+                    {t.rich("browserIntro", undefined, { code: (c) => <code>{c}</code> })}
                   </p>
                   {session?.error && <p className="max-w-72 text-destructive">{session.error}</p>}
                   <Button size="sm" onClick={() => start.mutate()} disabled={isLoading}>
-                    <Play className="h-3.5 w-3.5" /> Start the browser
+                    <Play className="h-3.5 w-3.5" /> {t("browserStart")}
                   </Button>
                   <button
                     type="button"
@@ -272,10 +275,10 @@ export function SandboxBrowserPanel({
                       if (!showLog) setLog(await getBrowserSessionLog(projectId, sandboxId));
                     }}
                   >
-                    {showLog ? "Hide" : "Show"} the session log
+                    {showLog ? t("browserHideLog") : t("browserShowLog")}
                   </button>
                   {showLog && (
-                    <pre className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-left text-[10px]">{log || "(empty)"}</pre>
+                    <pre className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-left text-[10px]">{log || t("browserLogEmpty")}</pre>
                   )}
                 </>
               )}
@@ -296,10 +299,10 @@ export function SandboxBrowserPanel({
     >
       <div className="flex items-center gap-2">
         <Globe className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="text-xs font-medium">Browser</span>
+        <span className="text-xs font-medium">{t("browserTitle")}</span>
         {session?.status && session.status !== "stopped" && (
           <span className="text-[10px] text-muted-foreground">
-            {session.status}
+            {statusLabel(t, session.status)}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
@@ -309,8 +312,8 @@ export function SandboxBrowserPanel({
                 size="sm"
                 variant="ghost"
                 onClick={() => setMaximized((m) => !m)}
-                title={maximized ? "Restore (Esc)" : "Maximize"}
-                aria-label={maximized ? "Restore" : "Maximize"}
+                title={maximized ? t("browserRestoreEsc") : t("browserMaximize")}
+                aria-label={maximized ? t("browserRestore") : t("browserMaximize")}
               >
                 {maximized ? (
                   <Minimize2 className="h-3 w-3" />
@@ -325,8 +328,8 @@ export function SandboxBrowserPanel({
                 href={`/projects/${projectId}/sandboxes/${sandboxId}/browser`}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Open in a new tab"
-                aria-label="Open in a new tab"
+                title={t("browserOpenNewTab")}
+                aria-label={t("browserOpenNewTab")}
                 className="tap-target inline-flex h-8 items-center rounded-lg px-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:h-7"
               >
                 <ExternalLink className="h-3 w-3" />
@@ -352,7 +355,7 @@ export function SandboxBrowserPanel({
               variant="ghost"
               onClick={() => start.mutate()}
               disabled={start.isPending || isLoading}
-              title="Run a browser inside the sandbox"
+              title={t("browserRunHint")}
             >
               {start.isPending ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -370,7 +373,7 @@ export function SandboxBrowserPanel({
                 setLog(await getBrowserSessionLog(projectId, sandboxId));
               }
             }}
-            title="Session log"
+            title={t("browserSessionLog")}
           >
             <ScrollText className="h-3 w-3" />
           </Button>
@@ -406,7 +409,7 @@ export function SandboxBrowserPanel({
               variant="ghost"
               onClick={() => go.mutate(url)}
               disabled={go.isPending}
-              title="Open this address in the session"
+              title={t("browserOpenAddressInSession")}
             >
               {go.isPending ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -427,7 +430,7 @@ export function SandboxBrowserPanel({
                     go.mutate(next);
                   }}
                   className="rounded-full border px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
-                  title={`${label} — localhost:${port} inside the sandbox`}
+                  title={t("browserShortcutHint", { label, port })}
                 >
                   :{port}
                 </button>
@@ -443,21 +446,19 @@ export function SandboxBrowserPanel({
             />
           </div>
           <p className="text-[10px] text-muted-foreground">
-            Runs inside the sandbox, so <code>localhost</code> here is the
-            sandbox&apos;s own — the app&apos;s API URL resolves without any
-            rewriting.{" "}
+            {t.rich("browserRunsInside", undefined, { code: (c) => <code>{c}</code> })}{" "}
             {provider === "local" && !remoteDocker
-              ? "Reached over a port docker publishes on this machine's loopback, not a public tunnel."
+              ? t("browserReachedLoopback")
               : remoteDocker
-                ? "Reached over an SSH forward to the machine running its Docker, not a public tunnel."
-                : "Reached over an SSH forward from this machine, not a public tunnel."}
+                ? t("browserReachedRemoteDocker")
+                : t("browserReachedSsh")}
           </p>
         </div>
       )}
 
       {showLog && (
         <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-[10px]">
-          {log || "(empty)"}
+          {log || t("browserLogEmpty")}
         </pre>
       )}
     </div>

@@ -3,6 +3,7 @@
 import { Boxes, GitBranch, Server } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { useT } from "@/i18n/provider";
 import { nodePhases } from "@/lib/stack/phases";
 import type { StackNodeDTO } from "@/lib/stack/types";
 
@@ -25,11 +26,11 @@ export function StackNodeList({
   nodes: StackNodeDTO[];
   edges: Array<{ sourceId: string; targetId: string }>;
 }) {
+  const t = useT("features");
   if (!nodes.length) {
     return (
       <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-        Your stack is empty. Open this project on a larger screen to add repos
-        and services.
+        {t("stackListEmpty")}
       </p>
     );
   }
@@ -89,13 +90,13 @@ export function StackNodeList({
                     question a canvas answers by being opened node by node. */}
                 {install ? (
                   <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                    <span className="text-muted-foreground/60">install </span>
+                    <span className="text-muted-foreground/60">{t("stackListInstall")} </span>
                     {install}
                   </div>
                 ) : null}
                 {run ? (
                   <div className="truncate font-mono text-[11px] text-emerald-500/80">
-                    <span className="text-muted-foreground/60">run </span>
+                    <span className="text-muted-foreground/60">{t("stackListRun")} </span>
                     {run}
                   </div>
                 ) : null}
@@ -103,7 +104,7 @@ export function StackNodeList({
                 {deps.length ? (
                   <div className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                     <GitBranch className="h-3 w-3 shrink-0" />
-                    <span className="truncate">needs {deps.join(", ")}</span>
+                    <span className="truncate">{t("stackListNeeds", { deps: deps.join(", ") })}</span>
                   </div>
                 ) : null}
               </div>

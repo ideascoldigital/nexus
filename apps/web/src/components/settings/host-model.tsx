@@ -21,6 +21,7 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 type HostModelResponse = {
   /** What the user explicitly chose — distinct from what got resolved. */
@@ -53,6 +54,8 @@ const AUTO = "__auto__";
  */
 export function HostModelSection() {
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const queryClient = useQueryClient();
   const [credentialDraft, setCredentialDraft] = useState<string | null>(null);
   const [modelDraft, setModelDraft] = useState<string | null>(null);
@@ -76,7 +79,7 @@ export function HostModelSection() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Could not save the host model settings");
+      if (!res.ok) throw new Error(t("hostModelSaveFailed"));
       return res.json() as Promise<{ current: HostModelResponse["current"] }>;
     },
     onSuccess: (data) => {
@@ -88,14 +91,14 @@ export function HostModelSection() {
         // turns out to be unusable falls through, and the user should see
         // which model they really got.
         title: data.current
-          ? `Host agents now use ${data.current.modelName}`
-          : "No usable credential — host agents cannot run",
+          ? t("hostModelNowUsing", { model: data.current.modelName })
+          : t("hostModelNoUsable"),
         description: data.current?.credentialName,
       });
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not save",
+        title: t("hostModelCouldNotSave"),
         description: err.message,
         variant: "destructive",
       }),
@@ -122,48 +125,38 @@ export function HostModelSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Brain className="h-5 w-5" />
-          Host agents
+          {t("hostModelTitle")}
         </CardTitle>
-        <CardDescription>
-          The model behind the stack assistant, the repair loop, the roadmap
-          generator and the project definer — the agents that run here and read
-          your repos. Separate from the brain a sandbox runs, which works inside
-          the VM.
-        </CardDescription>
+        <CardDescription>{t("hostModelDescription")}</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4">
         {info.isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Reading settings…
+            {t("hostModelReading")}
           </div>
         ) : (
           <>
             <div className="rounded-md border px-3 py-2 text-sm">
               {current ? (
-                <>
-                  <span className="text-muted-foreground">Currently using </span>
-                  <span className="font-mono">{current.modelName}</span>
-                  <span className="text-muted-foreground">
-                    {" "}
-                    via {current.credentialName}
-                  </span>
-                </>
+                <span className="text-muted-foreground">
+                  {t.rich(
+                    "hostModelCurrently",
+                    { model: current.modelName, credential: current.credentialName },
+                    { m: (c) => <span className="font-mono text-foreground">{c}</span> },
+                  )}
+                </span>
               ) : (
                 <span className="flex items-start gap-2 text-amber-500">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    No LLM credential is configured, so these agents cannot run.
-                    Add one under LLM credentials — OpenAI, Anthropic,
-                    OpenRouter, Google, xAI and Z.ai all work.
-                  </span>
+                  <span>{t("hostModelNoCredential")}</span>
                 </span>
               )}
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="host-model-credential">Credential</Label>
+              <Label htmlFor="host-model-credential">{t("hostModelCredential")}</Label>
               <Select
                 value={selected}
                 onValueChange={(v) => setCredentialDraft(v)}
@@ -175,15 +168,13 @@ export function HostModelSection() {
                       trigger would render that sentinel verbatim. */}
                   <span className="truncate">
                     {selected === AUTO
-                      ? "Automatic — whichever is saved"
+                      ? t("hostModelAutomatic")
                       : (options.find((o) => o.credentialId === selected)
-                          ?.name ?? "Automatic — whichever is saved")}
+                          ?.name ?? t("hostModelAutomatic"))}
                   </span>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={AUTO}>
-                    Automatic — whichever is saved
-                  </SelectItem>
+                  <SelectItem value={AUTO}>{t("hostModelAutomatic")}</SelectItem>
                   {options.map((o) => (
                     <SelectItem
                       key={o.credentialId}
@@ -194,36 +185,27 @@ export function HostModelSection() {
                       disabled={!o.usable}
                     >
                       {o.name} · {o.provider}
-                      {o.usable ? "" : " — no key saved"}
+                      {o.usable ? "" : ` — ${t("hostModelNoKeySaved")}`}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               {options.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No LLM credentials saved yet. Add one above to choose between
-                  providers; until then the legacy OpenAI key in Settings is
-                  used if present.
-                </p>
+                <p className="text-xs text-muted-foreground">{t("hostModelNoCredentialsYet")}</p>
               ) : usable.length === 0 ? (
-                <p className="text-xs text-amber-500">
-                  Every saved credential is missing its key.
-                </p>
+                <p className="text-xs text-amber-500">{t("hostModelAllMissingKey")}</p>
               ) : null}
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="host-model-name">Model (optional)</Label>
+              <Label htmlFor="host-model-name">{t("hostModelModelOptional")}</Label>
               <Input
                 id="host-model-name"
                 value={modelValue}
-                placeholder={current?.modelName ?? "provider default"}
+                placeholder={current?.modelName ?? t("hostModelProviderDefault")}
                 onChange={(e) => setModelDraft(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">
-                Leave empty for the provider&apos;s default. A name the provider
-                does not recognise fails at the first request, not here.
-              </p>
+              <p className="text-xs text-muted-foreground">{t("hostModelModelHint")}</p>
             </div>
 
             <div className="flex gap-2">
@@ -245,7 +227,7 @@ export function HostModelSection() {
                 {save.isPending && (
                   <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                 )}
-                Save
+                {tc("save")}
               </Button>
               {dirty && (
                 <Button
@@ -256,7 +238,7 @@ export function HostModelSection() {
                     setModelDraft(null);
                   }}
                 >
-                  Cancel
+                  {tc("cancel")}
                 </Button>
               )}
             </div>

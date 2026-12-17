@@ -45,6 +45,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 interface ClickUpAccount {
   id: string;
@@ -91,6 +92,8 @@ function ConfigureAppDialog({
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
   const configured = config?.configured ?? false;
 
   const handleOpenChange = (next: boolean) => {
@@ -108,19 +111,19 @@ function ConfigureAppDialog({
       if (!res.ok) {
         const err = await res.json();
         throw new Error(
-          typeof err.error === "string" ? err.error : "Failed to save app credentials"
+          typeof err.error === "string" ? err.error : t("cuAppSaveFailed")
         );
       }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "ClickUp app configured" });
+      toast({ title: t("cuAppConfiguredToast") });
       setOpen(false);
       setClientSecret("");
       onSuccess();
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -131,25 +134,23 @@ function ConfigureAppDialog({
         render={<Button size="sm" variant={configured ? "ghost" : "default"} />}
       >
         <Settings2 className="h-4 w-4 mr-1.5" />
-        {configured ? "App settings" : "Set up ClickUp app"}
+        {configured ? t("cuAppSettings") : t("cuAppSetUp")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckSquare className="h-5 w-5" />
-            Configure ClickUp OAuth App
+            {t("cuAppConfigureTitle")}
           </DialogTitle>
           <DialogDescription>
-            One-time setup: create an OAuth app in ClickUp (Settings →
-            Integrations → ClickUp API), set its redirect URL to the one below,
-            then paste the Client ID and Secret here.{" "}
+            {t("cuAppConfigureHelp")}{" "}
             <a
               href="https://app.clickup.com/settings/team/clickup-api"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-primary hover:underline"
             >
-              Open ClickUp API settings
+              {t("cuAppOpenApiSettings")}
               <ExternalLink className="h-3 w-3" />
             </a>
           </DialogDescription>
@@ -157,7 +158,7 @@ function ConfigureAppDialog({
 
         <div className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label>Redirect URL (paste into your ClickUp app)</Label>
+            <Label>{t("cuAppRedirectUrl")}</Label>
             <code className="block text-xs bg-muted px-2 py-1.5 rounded break-all select-all">
               {callbackUrl(config)}
             </code>
@@ -177,27 +178,26 @@ function ConfigureAppDialog({
               id="clickup-client-secret"
               type="password"
               autoComplete="new-password"
-              placeholder={configured ? "•••••••• (unchanged secrets must be re-entered)" : "Secret from your ClickUp app"}
+              placeholder={configured ? t("cuAppSecretPlaceholderSet") : t("cuAppSecretPlaceholder")}
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              Stored locally and never sent anywhere except ClickUp&apos;s token
-              endpoint.
+              {t("cuAppSecretStoredLocally")}
             </p>
           </div>
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => mutation.mutate()}
             disabled={!clientId || !clientSecret || mutation.isPending}
           >
             {mutation.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
-            Save
+            {tc("save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -207,6 +207,8 @@ function ConfigureAppDialog({
 
 function AccountRow({ account }: { account: ClickUpAccount }) {
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
   const queryClient = useQueryClient();
 
   const refreshMutation = useMutation({
@@ -216,16 +218,16 @@ function AccountRow({ account }: { account: ClickUpAccount }) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Validation failed");
+        throw new Error(err.error || t("accountValidationFailed"));
       }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Account re-validated successfully" });
+      toast({ title: t("accountRevalidatedToast") });
       queryClient.invalidateQueries({ queryKey: ["clickup-accounts"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
       queryClient.invalidateQueries({ queryKey: ["clickup-accounts"] });
     },
   });
@@ -235,14 +237,14 @@ function AccountRow({ account }: { account: ClickUpAccount }) {
       const res = await fetch(`/api/clickup/accounts/${account.id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("Failed to remove account");
+      if (!res.ok) throw new Error(t("accountRemoveFailed"));
     },
     onSuccess: () => {
-      toast({ title: "Account removed" });
+      toast({ title: t("accountRemovedToast") });
       queryClient.invalidateQueries({ queryKey: ["clickup-accounts"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -274,12 +276,16 @@ function AccountRow({ account }: { account: ClickUpAccount }) {
             ) : (
               <AlertCircle className="h-3 w-3 mr-1" />
             )}
-            {account.status}
+            {account.status === "connected"
+              ? t("accountStatusConnected")
+              : account.status === "error"
+                ? t("accountStatusError")
+                : account.status}
           </Badge>
         </div>
         {teams.length > 0 && (
           <p className="text-xs text-muted-foreground truncate">
-            {teams.map((t) => t.name).join(" · ")}
+            {teams.map((team) => team.name).join(" · ")}
           </p>
         )}
       </div>
@@ -290,7 +296,7 @@ function AccountRow({ account }: { account: ClickUpAccount }) {
           size="sm"
           onClick={() => refreshMutation.mutate()}
           disabled={refreshMutation.isPending}
-          title="Re-validate token"
+          title={t("accountRevalidate")}
         >
           {refreshMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
         </Button>
@@ -304,19 +310,20 @@ function AccountRow({ account }: { account: ClickUpAccount }) {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove ClickUp account?</AlertDialogTitle>
+              <AlertDialogTitle>{t("cuAccountRemoveTitle")}</AlertDialogTitle>
               <AlertDialogDescription>
-                This will remove <strong>{account.label}</strong> and its stored
-                access token. You can reconnect at any time.
+                {t.rich("cuAccountRemoveBody", { label: account.label }, {
+                  b: (c) => <strong>{c}</strong>,
+                })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => deleteMutation.mutate()}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Remove
+                {tc("remove")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -333,6 +340,7 @@ function AccountRow({ account }: { account: ClickUpAccount }) {
 export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("integrations");
   // Sticky, not just a toast: the round-trip through ClickUp takes long
   // enough that a 5-second toast is easy to come back to a blank card on.
   const [oauthError, setOauthError] = useState<string | null>(() =>
@@ -367,7 +375,7 @@ export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}
     const error = params.get("clickup_error");
     if (!connected && !error) return;
     if (connected === "connected") {
-      toast({ title: "ClickUp account connected successfully" });
+      toast({ title: t("cuAccountConnectedToast") });
       queryClient.invalidateQueries({ queryKey: ["clickup-accounts"] });
     }
     params.delete("clickup");
@@ -390,11 +398,10 @@ export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}
           <div className={bare ? "sr-only" : undefined}>
             <CardTitle className="flex items-center gap-2">
               <CheckSquare className="h-5 w-5" />
-              ClickUp Accounts
+              {t("cuAccountsTitle")}
             </CardTitle>
             <CardDescription className="mt-1">
-              Connect one or more ClickUp accounts via OAuth to work with your
-              tasks, lists and workspaces.
+              {t("cuAccountsDescription")}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -412,7 +419,7 @@ export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}
                 }}
               >
                 <Link2 className="h-4 w-4 mr-1.5" />
-                Connect ClickUp
+                {t("cuConnect")}
               </Button>
             )}
           </div>
@@ -424,14 +431,13 @@ export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-destructive" />
             <div className="flex-1 min-w-0">
               <p className="font-medium text-destructive">
-                The ClickUp connection failed
+                {t("cuOauthFailed")}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5 break-words">
                 {oauthError}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Check the app&apos;s Client Secret and redirect URL, then try
-                again.
+                {t("cuOauthFailedHint")}
               </p>
             </div>
             <Button
@@ -440,25 +446,25 @@ export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}
               className="shrink-0 -mr-1"
               onClick={() => setOauthError(null)}
             >
-              Dismiss
+              {t("cuDismiss")}
             </Button>
           </div>
         )}
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Loading accounts...
+            {t("accountsLoading")}
           </div>
         ) : accounts.length === 0 ? (
           <div className="py-8 text-center">
             <CheckSquare className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
             <p className="text-sm text-muted-foreground">
-              No ClickUp accounts connected yet.
+              {t("cuAccountsEmpty")}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
               {configured
-                ? "Click “Connect ClickUp” to authorize your account."
-                : "Set up the ClickUp app once, then connect accounts with a single click."}
+                ? t("cuAccountsEmptyConfigured")
+                : t("cuAccountsEmptyNotConfigured")}
             </p>
           </div>
         ) : (
@@ -469,9 +475,7 @@ export function ClickUpAccountsSection({ bare = false }: { bare?: boolean } = {}
               ))}
             </div>
             <p className="text-xs text-muted-foreground mt-3">
-              “Connect ClickUp” reuses your active ClickUp session — with the
-              same login it refreshes that account. To add a different one,
-              sign out of ClickUp (or use a private window) first.
+              {t("cuAccountsSessionHint")}
             </p>
           </>
         )}

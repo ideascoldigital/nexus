@@ -5,6 +5,7 @@ import { copyText } from "@/lib/clipboard";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   AlertCircle,
   AlertTriangle,
@@ -97,6 +98,8 @@ import { AutoScrollLog } from "@/components/ui/auto-scroll-log";
 import { MarkdownReport } from "@/components/ui/markdown-report";
 import { TaskScreenshots } from "@/components/projects/task-screenshots";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { NO_AUTOFILL, sandboxRepoSlug } from "@/lib/utils";
 import { useResizablePanel } from "@/lib/use-resizable-panel";
 import {
@@ -186,7 +189,7 @@ import {
 import { ScheduledTasksCard } from "@/components/projects/scheduled-tasks-card";
 import { DevConsoleSheet } from "@/components/projects/dev-console";
 import { SandboxPrefixField } from "@/components/settings/sandbox-prefix-field";
-import { SandboxProcessPanel } from "@/components/projects/sandbox-processes";
+import { SandboxProcessPanel, statusLabel } from "@/components/projects/sandbox-processes";
 import { SandboxBrowserPanel } from "@/components/projects/sandbox-browser";
 import {
   detectAllRepositories,
@@ -224,30 +227,42 @@ function previewSandboxName(input: string): string | null {
 
 // --model for agent runs. Aliases resolve to the newest build of each tier
 // on the sandbox's Claude CLI; null lets the CLI pick its default.
-const CLAUDE_MODELS: { value: string; label: string; hint: string }[] = [
-  { value: "default", label: "Default (CLI setting)", hint: "whatever the sandbox CLI defaults to" },
-  { value: "sonnet", label: "Sonnet", hint: "balanced speed/cost" },
-  { value: "opus", label: "Opus", hint: "strongest, most expensive" },
-  { value: "haiku", label: "Haiku", hint: "fastest, cheapest" },
+const claudeModels = (t: Translator<"sandboxes">): { value: string; label: string; hint: string }[] => [
+  { value: "default", label: t("modelDefault"), hint: t("modelDefaultHint") },
+  { value: "sonnet", label: "Sonnet", hint: t("modelSonnetHint") },
+  { value: "opus", label: "Opus", hint: t("modelOpusHint") },
+  { value: "haiku", label: "Haiku", hint: t("modelHaikuHint") },
 ];
 
 // Curated `opencode -m provider/model` options. OpenCode accepts any
 // models.dev id, so the picker also allows free text ("custom").
-const OPENCODE_MODELS: { value: string; label: string; hint: string }[] = [
-  { value: "default", label: "Default (CLI setting)", hint: "whatever the sandbox CLI defaults to" },
-  { value: "anthropic/claude-sonnet-4-5", label: "Claude Sonnet (Anthropic)", hint: "needs Anthropic API key" },
-  { value: "openai/gpt-5.2", label: "GPT-5.2 (OpenAI)", hint: "needs OpenAI key" },
-  { value: "openai/gpt-5.2-codex", label: "GPT-5.2 Codex (OpenAI)", hint: "coding-tuned" },
-  { value: "google/gemini-3-pro", label: "Gemini 3 Pro (Google)", hint: "needs Gemini key" },
-  { value: "xai/grok-4", label: "Grok 4 (xAI)", hint: "needs xAI key" },
-  { value: "zai/glm-5.2", label: "GLM-5.2 (Z.ai)", hint: "needs Z.ai key" },
-  { value: "openrouter/auto", label: "OpenRouter auto", hint: "routes via OpenRouter key" },
-  { value: "custom", label: "Custom…", hint: "any provider/model id" },
+const OPENCODE_MODEL_VALUES = [
+  "default",
+  "anthropic/claude-sonnet-4-5",
+  "openai/gpt-5.2",
+  "openai/gpt-5.2-codex",
+  "google/gemini-3-pro",
+  "xai/grok-4",
+  "zai/glm-5.2",
+  "openrouter/auto",
+  "custom",
 ];
 
-const BRAINS: { value: "claude" | "opencode"; label: string; hint: string }[] = [
-  { value: "claude", label: "Claude Code", hint: "Anthropic's CLI — OAuth token" },
-  { value: "opencode", label: "OpenCode", hint: "open-source CLI — 75+ providers via API keys" },
+const opencodeModels = (t: Translator<"sandboxes">): { value: string; label: string; hint: string }[] => [
+  { value: "default", label: t("modelDefault"), hint: t("modelDefaultHint") },
+  { value: "anthropic/claude-sonnet-4-5", label: "Claude Sonnet (Anthropic)", hint: t("modelNeedsKey", { provider: "Anthropic API" }) },
+  { value: "openai/gpt-5.2", label: "GPT-5.2 (OpenAI)", hint: t("modelNeedsKey", { provider: "OpenAI" }) },
+  { value: "openai/gpt-5.2-codex", label: "GPT-5.2 Codex (OpenAI)", hint: t("modelCodingTuned") },
+  { value: "google/gemini-3-pro", label: "Gemini 3 Pro (Google)", hint: t("modelNeedsKey", { provider: "Gemini" }) },
+  { value: "xai/grok-4", label: "Grok 4 (xAI)", hint: t("modelNeedsKey", { provider: "xAI" }) },
+  { value: "zai/glm-5.2", label: "GLM-5.2 (Z.ai)", hint: t("modelNeedsKey", { provider: "Z.ai" }) },
+  { value: "openrouter/auto", label: "OpenRouter auto", hint: t("modelOpenRouterHint") },
+  { value: "custom", label: t("modelCustom"), hint: t("modelCustomHint") },
+];
+
+const brains = (t: Translator<"sandboxes">): { value: "claude" | "opencode"; label: string; hint: string }[] => [
+  { value: "claude", label: "Claude Code", hint: t("brainClaudeHint") },
+  { value: "opencode", label: "OpenCode", hint: t("brainOpenCodeHint") },
 ];
 
 type SandboxSizeOption = {
@@ -472,6 +487,8 @@ export function ProjectSandboxes({
   onOpenTerminal,
   onOpenStack,
 }: Props) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const qc = useQueryClient();
   // Restoring the step is only useful if the drawer itself comes back, so the
   // open state rides along in ?sandboxSetup=1.
@@ -547,7 +564,7 @@ export function ProjectSandboxes({
     return (
       <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
-        Loading sandboxes...
+        {t("sandboxesLoading")}
       </div>
     );
   }
@@ -555,7 +572,7 @@ export function ProjectSandboxes({
   if (setup.isError || !setup.data) {
     return (
       <p className="mt-4 text-sm text-destructive">
-        Failed to load sandbox setup.
+        {t("setupLoadFailed")}
       </p>
     );
   }
@@ -593,7 +610,7 @@ export function ProjectSandboxes({
           <CardTitle className="text-sm font-medium flex items-center justify-between">
             <span className="flex items-center gap-2">
               <Rocket className="h-4 w-4 text-orange-400" />
-              Sandboxes
+              {t("sandboxesTitle")}
             </span>
             <span className="flex items-center gap-2">
               {/* Same drawer, but reachable without implying a launch. */}
@@ -602,9 +619,9 @@ export function ProjectSandboxes({
                 variant="outline"
                 onClick={() => setDrawerOpen(true)}
                 className="gap-1.5"
-                title="Repositories, build/run commands, env vars and agent policy"
+                title={t("sandboxesSettingsHint")}
               >
-                Settings
+                {tc("settings")}
               </Button>
               <Button
                 size="sm"
@@ -612,11 +629,11 @@ export function ProjectSandboxes({
                 disabled={!ready}
                 title={
                   ready
-                    ? "Configure and launch an ephemeral instance"
-                    : "Start Docker for a local sandbox, or install terraform and add Civo or AWS credentials for a cloud one"
+                    ? t("newSandboxHint")
+                    : t("newSandboxHintNotReady")
                 }
               >
-                New sandbox
+                {t("newSandbox")}
               </Button>
             </span>
           </CardTitle>
@@ -630,10 +647,9 @@ export function ProjectSandboxes({
 
           {list.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              No sandboxes yet. <span className="font-medium">New sandbox</span>{" "}
-              provisions a cloud instance (Civo or AWS EC2) that clones this
-              project&apos;s repositories and installs its tooling. Instances
-              bill until destroyed.
+              {t.rich("sandboxesEmpty", undefined, {
+                b: (c) => <span className="font-medium">{c}</span>,
+              })}
             </p>
           )}
 
@@ -693,6 +709,7 @@ export function SandboxSetupSheet({
       transiently and shouldn't fight it for the same query params. */
   persistStepInUrl?: boolean;
 }) {
+  const t = useT("sandboxes");
   const setup = useQuery({
     queryKey: ["project-setup", projectId],
     queryFn: () => getProjectSetup(projectId),
@@ -743,29 +760,27 @@ export function SandboxSetupSheet({
           onPointerDown: onResizeStart,
           onKeyDown: onResizeKeyDown,
           resizing,
-          label: "Resize sandbox settings panel",
+          label: t("sheetResizeLabel"),
         }}
       >
         <SheetHeader className="border-b border-border/40">
           <SheetTitle className="flex items-center gap-2">
             <Server className="h-4 w-4 text-sky-400" />
-            Sandbox settings
+            {t("sheetTitle")}
           </SheetTitle>
           <SheetDescription>
-            Step through where it runs, the code it gets, tooling and agent
-            policy — everything is saved per project. Launch at the end, or
-            just save.
+            {t("sheetDescription")}
           </SheetDescription>
         </SheetHeader>
         {setup.isLoading && (
           <div className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Loading sandbox setup...
+            {t("setupLoading")}
           </div>
         )}
         {setup.isError && (
           <p className="px-4 py-4 text-sm text-destructive">
-            Failed to load sandbox setup.
+            {t("setupLoadFailed")}
           </p>
         )}
         {setup.data && (
@@ -792,16 +807,15 @@ export function SandboxSetupSheet({
     <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+          <AlertDialogTitle>{t("discardTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            This sandbox configuration has unsaved changes. Closing now loses
-            them — use Save in the footer to keep them.
+            {t("discardDescription")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel>{t("discardKeepEditing")}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={forceClose}>
-            Discard changes
+            {t("discardConfirm")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -846,6 +860,8 @@ function SetupEditor({
   onDirtyChange?: (dirty: boolean) => void;
   persistStepInUrl?: boolean;
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const qc = useQueryClient();
 
   // What the Stack canvas supplies when this config leaves a field blank.
@@ -893,7 +909,7 @@ function SetupEditor({
       // A repo with no build script gets no suggestion — promising "pnpm build"
       // for a script that does not exist is worse than saying nothing.
       if (stack?.buildCommand) return stack.buildCommand;
-      if (det) return det.suggestedCommands.build ?? "none — no build script";
+      if (det) return det.suggestedCommands.build ?? t("placeholderNoBuildScript");
       return "pnpm build";
     }
     return (
@@ -1018,7 +1034,7 @@ function SetupEditor({
       try {
         parsed = JSON.parse(rawMcp);
       } catch {
-        throw new Error("MCP servers: invalid JSON");
+        throw new Error(t("mcpInvalidJson"));
       }
       if (
         !parsed ||
@@ -1028,9 +1044,7 @@ function SetupEditor({
           (v) => !v || typeof v !== "object" || Array.isArray(v),
         )
       ) {
-        throw new Error(
-          'MCP servers: expected { "<name>": { command | url, ... } }',
-        );
+        throw new Error(t("mcpExpectedShape"));
       }
       mcpServers = parsed as Record<string, Record<string, unknown>>;
     }
@@ -1191,16 +1205,14 @@ function SetupEditor({
     gitCredentials.length === 0 &&
     !GIT_TOKEN_KEYS.some((k) => projectEnvKeys.has(k))
   ) {
-    missingTokens.push("a git credential (Settings → Git)");
+    missingTokens.push(t("missingGitCredential"));
   }
   if (
     claudeCredentials.length === 0 &&
     !readiness.hasClaudeCodeToken &&
     !projectEnvKeys.has("CLAUDE_CODE_OAUTH_TOKEN")
   ) {
-    missingTokens.push(
-      "a Claude Code token (Settings → AI Providers, `claude setup-token`)",
-    );
+    missingTokens.push(t("missingClaudeToken"));
   }
   const providerOptions = PROVIDER_OPTIONS[config.provider];
   const providerCredentials = credentials.filter(
@@ -1268,7 +1280,15 @@ function SetupEditor({
     ? (projectSeeds.data?.seeds ?? []).filter((s) => s.enabled && s.sensitive)
     : [];
   const [seedCloudAck, setSeedCloudAck] = useState(false);
-  const steps = stepsFor(destination);
+  const stepLabels: Record<WizardStepKey, string> = {
+    type: t("stepType"),
+    machine: t("stepMachine"),
+    code: t("stepCode"),
+    tooling: t("stepTooling"),
+    agent: t("stepAgent"),
+    launch: t("stepLaunch"),
+  };
+  const steps = stepsFor(destination).map((s) => ({ ...s, label: stepLabels[s.key] }));
   const [stepKey, setStepKeyState] = useState<WizardStepKey>(restored.step);
   const setStepKey = (key: WizardStepKey) => setStepKeyState(key);
   // Switching to local hides the Machine step — resolve rather than reset, so
@@ -1308,7 +1328,7 @@ function SetupEditor({
     config.installClaudeCode && "Claude Code",
     (config.installOpenCode || config.brain === "opencode") && "OpenCode",
     config.installAgentBrowser && "agent-browser",
-    config.installBrowserSession && "Browser session",
+    config.installBrowserSession && t("toolBrowserSession"),
     config.installCloudflared && "cloudflared",
     config.installTailscale && "Tailscale",
   ].filter(Boolean) as string[];
@@ -1323,20 +1343,20 @@ function SetupEditor({
   }> = [
     {
       key: "local",
-      title: "Local — Docker container",
-      desc: "Runs on this machine with the same bootstrap. Free; needs Docker running.",
+      title: t("destLocalTitle"),
+      desc: t("destLocalDesc"),
       icon: Server,
     },
     {
       key: "civo",
-      title: "Civo cloud instance",
-      desc: "From $5.43/mo — billed until destroyed.",
+      title: t("destCivoTitle"),
+      desc: t("destCivoDesc"),
       icon: Cloud,
     },
     {
       key: "aws",
-      title: "AWS EC2 instance",
-      desc: "From $15.18/mo (us-east-1) — billed until destroyed.",
+      title: t("destAwsTitle"),
+      desc: t("destAwsDesc"),
       icon: Cloud,
     },
   ];
@@ -1348,7 +1368,7 @@ function SetupEditor({
       {/* Stepper — clickable, with the Machine step only for cloud targets. */}
       <nav
         className="flex flex-wrap items-center gap-y-1.5"
-        aria-label="Sandbox setup steps"
+        aria-label={t("stepsAria")}
       >
         {steps.map((s, i) => (
           <div key={s.key} className="flex items-center">
@@ -1385,10 +1405,9 @@ function SetupEditor({
       {step === "type" && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-sm font-medium">Where does it run?</h3>
+            <h3 className="text-sm font-medium">{t("typeTitle")}</h3>
             <p className="text-xs text-muted-foreground">
-              Same bootstrap everywhere: repos cloned, tools installed, stack
-              services up.
+              {t("typeDescription")}
             </p>
           </div>
           <div className="grid gap-2">
@@ -1449,8 +1468,7 @@ function SetupEditor({
           {!isLocal && !readiness.terraformInstalled && (
             <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Terraform is not installed on this machine — cloud sandboxes
-              can&apos;t launch until it is.
+              {t("terraformMissing")}
             </p>
           )}
         </section>
@@ -1460,14 +1478,13 @@ function SetupEditor({
       {step === "machine" && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-sm font-medium">Machine</h3>
+            <h3 className="text-sm font-medium">{t("stepMachine")}</h3>
             <p className="text-xs text-muted-foreground">
-              Size and region for the {providerLabel(config.provider)}{" "}
-              instance.
+              {t("machineDescription", { provider: providerLabel(config.provider) })}
             </p>
           </div>
           <div className="grid gap-1.5">
-            <Label>Region</Label>
+            <Label>{t("machineRegion")}</Label>
             <Select
               value={config.region}
               onValueChange={(v) => v && setConfig({ ...config, region: v })}
@@ -1485,7 +1502,7 @@ function SetupEditor({
             </Select>
           </div>
           <div className="grid gap-1.5">
-            <Label>Size</Label>
+            <Label>{t("machineSize")}</Label>
             <Select
               value={config.size}
               onValueChange={(v) => v && setConfig({ ...config, size: v })}
@@ -1507,7 +1524,7 @@ function SetupEditor({
                     <span className="flex w-full items-baseline gap-2">
                       {s.label}
                       <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                        ${s.monthly.toFixed(2)}/mo
+                        {t("pricePerMonth", { price: s.monthly.toFixed(2) })}
                       </span>
                     </span>
                   </SelectItem>
@@ -1516,13 +1533,15 @@ function SetupEditor({
             </Select>
             {sizeInfo && (
               <p className="font-mono text-[10px] text-muted-foreground">
-                ~${sizeInfo.hourly.toFixed(3)}/h · $
-                {sizeInfo.monthly.toFixed(2)}/mo — billed until destroyed
+                {t("machinePriceBilled", {
+                  hourly: sizeInfo.hourly.toFixed(3),
+                  monthly: sizeInfo.monthly.toFixed(2),
+                })}
               </p>
             )}
           </div>
           <div className="grid gap-1.5">
-            <Label>Disk image</Label>
+            <Label>{t("machineDiskImage")}</Label>
             <Select
               value={config.diskImage}
               onValueChange={(v) => v && setConfig({ ...config, diskImage: v })}
@@ -1540,7 +1559,7 @@ function SetupEditor({
             </Select>
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="ssh-key">SSH public key (optional)</Label>
+            <Label htmlFor="ssh-key">{t("machineSshKey")}</Label>
             <Textarea
               id="ssh-key"
               value={config.sshPublicKey ?? ""}
@@ -1552,7 +1571,7 @@ function SetupEditor({
               className="font-mono text-xs"
             />
             <p className="text-[10px] text-muted-foreground">
-              With a key, the in-app terminal connects without a password.
+              {t("machineSshKeyHint")}
             </p>
           </div>
         </section>
@@ -1563,9 +1582,9 @@ function SetupEditor({
         <section className="space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-medium">Code</h3>
+              <h3 className="text-sm font-medium">{t("stepCode")}</h3>
               <p className="text-xs text-muted-foreground">
-                What gets cloned, how it builds and runs, and its environment.
+                {t("codeDescription")}
               </p>
             </div>
             <Button
@@ -1574,18 +1593,17 @@ function SetupEditor({
               onClick={() => detectMutation.mutate()}
               disabled={detectMutation.isPending || repositories.length === 0}
               className="shrink-0 gap-1.5"
-              title="Scan each repo's package.json/Makefile and fill the empty install/build/run fields (same detection as the Stack tab)"
+              title={t("codeAutoDetectHint")}
             >
               {detectMutation.isPending && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
-              Auto-detect
+              {t("codeAutoDetect")}
             </Button>
           </div>
           {detectMutation.isSuccess && (
             <p className="text-[10px] text-emerald-400">
-              Commands detected — empty fields were filled; existing values
-              were left untouched.
+              {t("codeDetected")}
             </p>
           )}
           {detectMutation.isError && (
@@ -1594,7 +1612,7 @@ function SetupEditor({
             </p>
           )}
           <div className="grid gap-1.5">
-            <Label htmlFor="base-branch">Base branch (optional)</Label>
+            <Label htmlFor="base-branch">{t("codeBaseBranch")}</Label>
             <Input
               id="base-branch"
               value={config.branch ?? ""}
@@ -1603,15 +1621,12 @@ function SetupEditor({
               className="font-mono text-xs"
             />
             <p className="text-[10px] text-muted-foreground">
-              Repos are cloned at this branch, and task branches and PRs start
-              from it. Empty = each repo&apos;s default branch.
+              {t("codeBaseBranchHint")}
             </p>
           </div>
           {repositories.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              No repositories yet. Add them in the Overview tab — repos with a
-              clone URL are cloned into <code>/opt/nexus/&lt;name&gt;</code>;
-              local-only folders are mounted there on local sandboxes.
+              {t.rich("codeNoRepos", undefined, { code: (c) => <code>{c}</code> })}
             </p>
           )}
           {repositories.map((repo) => (
@@ -1623,14 +1638,14 @@ function SetupEditor({
                 <span className="text-xs font-medium">{repo.name}</span>
                 {repo.isMain && (
                   <Badge variant="outline" className="text-[10px]">
-                    main
+                    {t("repoMainBadge")}
                   </Badge>
                 )}
                 <span className="text-[10px] text-muted-foreground font-mono truncate">
                   {repo.repoUrl ??
                     (repo.localPath
-                      ? `${repo.localPath} — mounted in local sandboxes`
-                      : "no clone URL — skipped in sandbox")}
+                      ? t("repoMounted", { path: repo.localPath })
+                      : t("repoNoCloneUrl"))}
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2">
@@ -1644,8 +1659,8 @@ function SetupEditor({
                   }
                   placeholder={
                     config.branch
-                      ? `Branch: ${config.branch} (project default)`
-                      : "Branch: repo default"
+                      ? t("repoBranchProjectDefault", { branch: config.branch })
+                      : t("repoBranchRepoDefault")
                   }
                   className="font-mono text-xs"
                 />
@@ -1660,7 +1675,7 @@ function SetupEditor({
                       },
                     }))
                   }
-                  placeholder={`Install: ${placeholderFor(repo.id, "install")}`}
+                  placeholder={t("repoInstallPlaceholder", { command: placeholderFor(repo.id, "install") })}
                   className="font-mono text-xs"
                 />
                 <Input
@@ -1674,7 +1689,7 @@ function SetupEditor({
                       },
                     }))
                   }
-                  placeholder={`Build: ${placeholderFor(repo.id, "build")}`}
+                  placeholder={t("repoBuildPlaceholder", { command: placeholderFor(repo.id, "build") })}
                   className="font-mono text-xs"
                 />
                 <Input
@@ -1688,7 +1703,7 @@ function SetupEditor({
                       },
                     }))
                   }
-                  placeholder={`Run: ${placeholderFor(repo.id, "run")}`}
+                  placeholder={t("repoRunPlaceholder", { command: placeholderFor(repo.id, "run") })}
                   className="font-mono text-xs"
                 />
                 {stackCommandFor(repo.id) &&
@@ -1698,15 +1713,13 @@ function SetupEditor({
                   repoSetups[repo.id]?.buildCommand?.trim()
                 ) ? (
                   <p className="text-[10px] text-muted-foreground">
-                    Greyed commands come from the Stack canvas (
-                    <span className="font-mono">
-                      {stackCommandFor(repo.id)!.nodeName}
-                    </span>
-                    )
-                    {stackCommandFor(repo.id)!.managesServices
-                      ? " — starts background services"
-                      : ""}
-                    . Leave a field empty to use it.
+                    {t.rich(
+                      stackCommandFor(repo.id)!.managesServices
+                        ? "repoStackCommandsServices"
+                        : "repoStackCommands",
+                      { node: stackCommandFor(repo.id)!.nodeName },
+                      { mono: (c) => <span className="font-mono">{c}</span> },
+                    )}
                   </p>
                 ) : null}
               </div>
@@ -1715,7 +1728,7 @@ function SetupEditor({
           <div className="space-y-2">
             <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <Variable className="h-3.5 w-3.5" />
-              Environment variables
+              {t("envTitle")}
             </h4>
             {globalEnvVars.length > 0 && (
               <div className="space-y-1.5">
@@ -1727,8 +1740,10 @@ function SetupEditor({
                     <span className="font-mono text-xs">{g.key}</span>
                     <Badge variant="outline" className="text-[10px]">
                       {g.source === "credential"
-                        ? `credential${g.credentialName ? ` · ${g.credentialName}` : ""}`
-                        : "global"}
+                        ? g.credentialName
+                          ? t("envGlobalCredentialNamed", { name: g.credentialName })
+                          : t("envGlobalCredential")
+                        : t("envGlobal")}
                     </Badge>
                     <span className="font-mono text-[10px] text-muted-foreground">
                       {g.valueMasked}
@@ -1736,7 +1751,7 @@ function SetupEditor({
                     <span
                       className={`ml-auto text-[10px] ${g.applied ? "text-emerald-400" : "text-muted-foreground"}`}
                     >
-                      {g.applied ? "passed to every sandbox" : g.reason}
+                      {g.applied ? t("envPassedToEvery") : g.reason}
                     </span>
                     {g.note && (
                       <p className="basis-full text-[10px] text-amber-400">
@@ -1746,8 +1761,7 @@ function SetupEditor({
                   </div>
                 ))}
                 <p className="text-[10px] text-muted-foreground">
-                  From Settings and saved credentials — managed there,
-                  injected at launch. Project vars with the same key win.
+                  {t("envGlobalHint")}
                 </p>
               </div>
             )}
@@ -1766,9 +1780,9 @@ function SetupEditor({
       {step === "tooling" && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-sm font-medium">Tooling</h3>
+            <h3 className="text-sm font-medium">{t("stepTooling")}</h3>
             <p className="text-xs text-muted-foreground">
-              What gets installed and started during the bootstrap.
+              {t("toolingDescription")}
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -1790,7 +1804,7 @@ function SetupEditor({
             <ToolToggle
               label={
                 config.brain === "opencode"
-                  ? "OpenCode (required by the brain)"
+                  ? t("toolOpenCodeRequired")
                   : "OpenCode"
               }
               checked={config.installOpenCode || config.brain === "opencode"}
@@ -1815,7 +1829,7 @@ function SetupEditor({
               }
             />
             <ToolToggle
-              label="Browser session"
+              label={t("toolBrowserSession")}
               checked={config.installBrowserSession ?? false}
               disabled={!config.installAgentBrowser}
               onChange={(v) => setConfig({ ...config, installBrowserSession: v })}
@@ -1838,7 +1852,7 @@ function SetupEditor({
             <div className="space-y-2 rounded-md border border-border/50 bg-muted/20 p-3">
               <CredentialPicker
                 providers={["tailscale"]}
-                label="Tailscale auth key"
+                label={t("tailscaleAuthKey")}
                 credentials={tailscaleCredentials}
                 value={config.tailscaleCredentialId ?? null}
                 legacyAvailable={false}
@@ -1847,8 +1861,7 @@ function SetupEditor({
                 }
               />
               <p className="text-[10px] text-muted-foreground">
-                Ephemeral, pre-authorized keys are recommended. Without a key
-                the instance installs Tailscale but joins nothing.
+                {t("tailscaleHint")}
               </p>
             </div>
           )}
@@ -1859,7 +1872,7 @@ function SetupEditor({
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-medium">
                 <Database className="h-3.5 w-3.5 text-sky-400" />
-                Stack services
+                {t("stackServicesTitle")}
               </span>
               <Switch
                 size="sm"
@@ -1888,32 +1901,29 @@ function SetupEditor({
                       variant="outline"
                       className="text-[10px] text-muted-foreground"
                     >
-                      {s.name} · local only
+                      {t("stackServiceLocalOnly", { name: s.name })}
                     </Badge>
                   ))}
                 </div>
                 <p className="text-[10px] text-muted-foreground">
-                  Started with docker compose before repos install, so builds
-                  and tests find their dependencies listening.
+                  {t("stackServicesHint")}
                 </p>
                 {config.includeStackServices && !config.installDocker && (
                   <p className="text-[10px] text-amber-500">
-                    Stack services require Docker — enable the Docker toggle
-                    above.
+                    {t("stackServicesNeedDocker")}
                   </p>
                 )}
               </>
             ) : (
               <p className="text-[10px] text-muted-foreground">
-                0 services from Stack — define postgres, redis and friends in
-                the Stack tab and every sandbox gets them.{" "}
+                {t("stackServicesNone")}{" "}
                 {onOpenStack && (
                   <button
                     type="button"
                     onClick={onOpenStack}
                     className="underline underline-offset-2 hover:text-foreground"
                   >
-                    Open Stack
+                    {t("openStack")}
                   </button>
                 )}
               </p>
@@ -1921,21 +1931,21 @@ function SetupEditor({
           </div>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="setup-script">Extra setup script (optional)</Label>
+            <Label htmlFor="setup-script">{t("setupScriptLabel")}</Label>
             <Textarea
               id="setup-script"
               value={config.setupScript ?? ""}
               onChange={(e) =>
                 setConfig({ ...config, setupScript: e.target.value })
               }
-              placeholder={`# bash, runs at the end of the bootstrap\napt-get install -y postgresql-client`}
+              placeholder={t("setupScriptPlaceholder")}
               rows={3}
               className="font-mono text-xs"
             />
           </div>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="mcp-servers">MCP servers (optional)</Label>
+            <Label htmlFor="mcp-servers">{t("mcpLabel")}</Label>
             <Textarea
               id="mcp-servers"
               value={mcpJson}
@@ -1945,17 +1955,7 @@ function SetupEditor({
               className="max-h-64 font-mono text-xs"
             />
             <p className="text-[10px] text-muted-foreground">
-              Claude Code&apos;s native <code>mcpServers</code> JSON — written
-              to <code>~/.claude.json</code> (agent user and root) at
-              bootstrap, so headless runs, the dev console and the terminal
-              all load them. With OpenCode it is translated into its{" "}
-              <code>opencode.json</code> too. Applies to sandboxes launched
-              after saving.
-              Auth: save the secret as a project env var and reference it as{" "}
-              <code>{"${MY_KEY}"}</code> in <code>env</code>/<code>headers</code>{" "}
-              — both brains expand it; stdio servers also inherit the sandbox
-              env. OAuth-only MCPs don&apos;t work headless — prefer the API-key
-              variant.
+              {t.rich("mcpHint", undefined, { code: (c) => <code>{c}</code> })}
             </p>
           </div>
         </section>
@@ -1965,18 +1965,16 @@ function SetupEditor({
       {step === "agent" && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-sm font-medium">Agent</h3>
+            <h3 className="text-sm font-medium">{t("stepAgent")}</h3>
             <p className="text-xs text-muted-foreground">
-              Tokens the agent runs with, what each task must deliver, and
-              where it notifies. The project&apos;s enabled skills are injected
-              into each run.
+              {t("agentDescription")}
             </p>
           </div>
 
           {/* Which agent CLI runs delegated work. Claude Code authenticates
               with an OAuth token; OpenCode with per-provider API keys. */}
           <div className="grid gap-1.5">
-            <Label>Brain</Label>
+            <Label>{t("brainLabel")}</Label>
             <Select
               value={config.brain}
               onValueChange={(v) =>
@@ -1987,13 +1985,13 @@ function SetupEditor({
               <SelectTrigger className="w-full">
                 <SelectValue>
                   {(value) =>
-                    BRAINS.find((b) => b.value === value)?.label ??
+                    brains(t).find((b) => b.value === value)?.label ??
                     String(value)
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {BRAINS.map((b) => (
+                {brains(t).map((b) => (
                   <SelectItem key={b.value} value={b.value}>
                     <span className="flex w-full items-baseline gap-2">
                       {b.label}
@@ -2006,8 +2004,7 @@ function SetupEditor({
               </SelectContent>
             </Select>
             <p className="text-[10px] text-muted-foreground">
-              Every agent run on this project&apos;s sandboxes (tasks,
-              follow-ups and the dev console) is delegated to this CLI.
+              {t("brainHint")}
             </p>
           </div>
 
@@ -2017,7 +2014,7 @@ function SetupEditor({
           <div className="grid gap-3">
             <CredentialPicker
               providers={["github", "gitlab", "bitbucket"]}
-              label="Git token (fallback)"
+              label={t("gitTokenFallback")}
               credentials={gitCredentials}
               value={config.githubCredentialId ?? null}
               legacyAvailable={envVars.some(
@@ -2028,19 +2025,18 @@ function SetupEditor({
               }
             />
             <p className="-mt-2 text-[10px] text-muted-foreground">
-              Each repo clones with the credential on its card; this one is
-              for repos that name none.
+              {t("gitTokenFallbackHint")}
             </p>
             {/* Valid is half the answer; this is the other half (spec 28). */}
             <ContextCheck
               credentialId={config.githubCredentialId ?? null}
               projectId={projectId}
-              label="Check access to this project's repos"
+              label={t("checkRepoAccess")}
             />
             {config.brain === "claude" && (
               <CredentialPicker
                 providers={["claude"]}
-                label="Claude Code token"
+                label={t("claudeCodeToken")}
                 credentials={claudeCredentials}
                 value={config.claudeCredentialId ?? null}
                 legacyAvailable={
@@ -2056,12 +2052,10 @@ function SetupEditor({
 
           {config.brain === "opencode" && (
             <div className="grid gap-1.5">
-              <Label>LLM API keys</Label>
+              <Label>{t("llmKeysLabel")}</Label>
               {llmCredentials.length === 0 ? (
                 <p className="text-[11px] text-muted-foreground">
-                  No LLM API keys saved yet — add them in Settings → AI
-                  Providers → LLM API Keys. Global Settings keys still apply
-                  as a fallback.
+                  {t("llmKeysNone")}
                 </p>
               ) : (
                 <div className="grid gap-1">
@@ -2100,16 +2094,14 @@ function SetupEditor({
                 </div>
               )}
               <p className="text-[10px] text-muted-foreground">
-                Selected keys are injected as env vars (OPENAI_API_KEY,
-                OPENROUTER_API_KEY, …) — OpenCode picks them up natively.
-                Select several to switch models without relaunching.
+                {t("llmKeysHint")}
               </p>
             </div>
           )}
 
           <div className="grid gap-1.5">
             <Label>
-              {config.brain === "opencode" ? "OpenCode model" : "Claude model"}
+              {config.brain === "opencode" ? t("openCodeModel") : t("claudeModel")}
             </Label>
             {config.brain === "opencode" ? (
               <OpenCodeModelPicker
@@ -2131,14 +2123,14 @@ function SetupEditor({
                 <SelectTrigger className="w-full">
                   <SelectValue>
                     {(value) =>
-                      CLAUDE_MODELS.find(
+                      claudeModels(t).find(
                         (m) => m.value === (value ?? "default"),
                       )?.label ?? String(value)
                     }
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {CLAUDE_MODELS.map((m) => (
+                  {claudeModels(t).map((m) => (
                     <SelectItem key={m.value} value={m.value}>
                       <span className="flex w-full items-baseline gap-2">
                         {m.label}
@@ -2152,8 +2144,7 @@ function SetupEditor({
               </Select>
             )}
             <p className="text-[10px] text-muted-foreground">
-              Every agent run on this project&apos;s sandboxes (tasks, follow-ups
-              and the dev console) uses this model.
+              {t("modelHint")}
             </p>
           </div>
 
@@ -2161,31 +2152,31 @@ function SetupEditor({
 
           <div className="space-y-1">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Delivery policy
+              {t("deliveryPolicy")}
             </h4>
             <p className="text-[11px] text-muted-foreground">
-              What each task must produce and verify before it finishes.
+              {t("deliveryPolicyHint")}
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-2">
             <ToolToggle
-              label="Open a pull request with the result"
+              label={t("policyCreatePr")}
               checked={config.createPr}
               onChange={(v) => setConfig({ ...config, createPr: v })}
             />
             <ToolToggle
-              label="Run tests & fix failures"
+              label={t("policyRunTests")}
               checked={config.runTests}
               onChange={(v) => setConfig({ ...config, runTests: v })}
             />
             <ToolToggle
-              label="Screenshot the running app (agent-browser)"
+              label={t("policyScreenshots")}
               checked={config.captureScreenshots}
               onChange={(v) => setConfig({ ...config, captureScreenshots: v })}
             />
             <ToolToggle
-              label="Live preview URL (Cloudflare tunnel)"
+              label={t("policyLivePreview")}
               checked={config.livePreview}
               onChange={(v) => setConfig({ ...config, livePreview: v })}
             />
@@ -2196,15 +2187,15 @@ function SetupEditor({
               <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  After each task the app runs on the sandbox behind a public{" "}
-                  <code>trycloudflare.com</code> URL, added to the PR. The URL
-                  is unguessable but <strong>public</strong> — anyone with the
-                  link reaches the app. It dies with the sandbox.
+                  {t.rich("livePreviewWarning", undefined, {
+                    code: (c) => <code>{c}</code>,
+                    strong: (c) => <strong>{c}</strong>,
+                  })}
                 </span>
               </p>
               <div className="flex items-center gap-2">
                 <Label htmlFor="preview-port" className="text-xs">
-                  App port
+                  {t("appPort")}
                 </Label>
                 <Input
                   id="preview-port"
@@ -2228,8 +2219,8 @@ function SetupEditor({
                 />
                 <span className="text-[10px] text-muted-foreground">
                   {config.previewPort === null && inherited?.previewPort
-                    ? `inherited from the Stack canvas (${inherited.appName ?? "app node"})`
-                    : "the port your run command listens on — leave empty to use the Stack"}
+                    ? t("appPortInherited", { app: inherited.appName ?? t("appPortAppNode") })
+                    : t("appPortHint")}
                 </span>
               </div>
             </div>
@@ -2239,7 +2230,7 @@ function SetupEditor({
 
           <div className="grid gap-1.5">
             <Label htmlFor="agent-instructions">
-              Standing instructions (optional)
+              {t("standingInstructions")}
             </Label>
             <Textarea
               id="agent-instructions"
@@ -2247,15 +2238,13 @@ function SetupEditor({
               onChange={(e) =>
                 setConfig({ ...config, agentInstructions: e.target.value })
               }
-              placeholder={
-                "e.g. Always update the OpenAPI spec when routes change.\nNever touch the migrations folder."
-              }
+              placeholder={t("standingInstructionsPlaceholder")}
               rows={3}
               className="text-xs"
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="task-timeout">Task timeout (minutes)</Label>
+            <Label htmlFor="task-timeout">{t("taskTimeout")}</Label>
             <Input
               id="task-timeout"
               type="number"
@@ -2274,15 +2263,13 @@ function SetupEditor({
               className="w-28 font-mono text-xs"
             />
             <p className="text-[10px] text-muted-foreground">
-              How long one agent run may take before it is killed. Empty = 45.
-              Raise it for long jobs (library upgrades, e2e suites) — a killed
-              run now says this is the knob.
+              {t("taskTimeoutHint")}
             </p>
           </div>
           <Separator />
 
           <div className="grid gap-1.5">
-            <Label htmlFor="telegram-chat">Telegram chat ID (optional)</Label>
+            <Label htmlFor="telegram-chat">{t("telegramChatId")}</Label>
             <Input
               id="telegram-chat"
               value={config.telegramChatId ?? ""}
@@ -2295,8 +2282,7 @@ function SetupEditor({
               {...NO_AUTOFILL}
             />
             <p className="text-[10px] text-muted-foreground">
-              This project&apos;s notifications and remote control go to this
-              chat. Empty = the global chat from Settings.
+              {t("telegramChatIdHint")}
             </p>
             <TelegramGroupLink
               projectId={projectId}
@@ -2318,41 +2304,42 @@ function SetupEditor({
       {step === "launch" && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-sm font-medium">Review &amp; launch</h3>
+            <h3 className="text-sm font-medium">{t("reviewTitle")}</h3>
             <p className="text-xs text-muted-foreground">
-              Everything is saved with the project — launch now or just save.
+              {t("reviewDescription")}
             </p>
           </div>
           {sensitiveSeeds.length > 0 && (
             <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
               <p className="flex items-center gap-1.5 font-medium text-amber-500">
-                <AlertTriangle className="h-3.5 w-3.5" /> Seed data with real people&apos;s data leaves this machine
+                <AlertTriangle className="h-3.5 w-3.5" /> {t("sensitiveSeedsTitle")}
               </p>
               <p className="text-muted-foreground">
-                {sensitiveSeeds.map((s) => s.fileName).join(", ")} will be copied to a{" "}
-                {destination === "aws" ? "AWS" : "Civo"} VM and restored there. Launch it locally instead, or switch
-                off &ldquo;Restore into new sandboxes&rdquo; on the service in the Stack canvas.
+                {t("sensitiveSeedsBody", {
+                  files: sensitiveSeeds.map((s) => s.fileName).join(", "),
+                  cloud: destination === "aws" ? "AWS" : "Civo",
+                })}
               </p>
               <label className="flex items-center gap-2">
                 <Switch checked={seedCloudAck} onCheckedChange={setSeedCloudAck} disabled={busy} />
-                <span>Send it to the cloud anyway</span>
+                <span>{t("sensitiveSeedsAck")}</span>
               </label>
             </div>
           )}
           <div className="space-y-1.5">
-            <Label className="text-sm">Name</Label>
+            <Label className="text-sm">{tc("name")}</Label>
             <Input
               className="h-9 text-sm font-mono"
               value={sandboxName}
               maxLength={MAX_CUSTOM_SANDBOX_NAME}
-              placeholder="auto — named after the project"
+              placeholder={t("namePlaceholder")}
               onChange={(e) => setSandboxName(e.target.value)}
               disabled={busy}
             />
             <p className="text-xs text-muted-foreground">
               {namePreview
-                ? `Will be created as ${namePreview} — the full machine name, no prefix added.`
-                : "Leave empty to name it after the project."}
+                ? t("namePreview", { name: namePreview })
+                : t("nameEmptyHint")}
             </p>
           </div>
           {/* Only the auto-named form carries a prefix, so this is noise beside
@@ -2363,56 +2350,59 @@ function SetupEditor({
               disabled={busy}
               note={
                 <p className="text-xs text-muted-foreground">
-                  Saved for the whole workspace, not just this project — the same
-                  field as Settings → Cloud → Sandbox naming.
+                  {t("prefixNote")}
                 </p>
               }
             />
           )}
           <div className="divide-y divide-border/40 rounded-md border border-border/50">
             <SummaryRow
-              label="Runs on"
+              label={t("summaryRunsOn")}
               value={
                 isLocal
                   ? config.dockerEndpointId
-                    ? `Docker container on ${endpointName ?? "a Docker endpoint"} — free`
-                    : "Local Docker container — free"
-                  : `${providerLabel(config.provider)} · ${config.region} · ${config.size}${sizeInfo ? ` (~$${sizeInfo.hourly.toFixed(3)}/h)` : ""}`
+                    ? t("summaryDockerOn", { endpoint: endpointName ?? t("summaryADockerEndpoint") })
+                    : t("summaryLocalDocker")
+                  : `${providerLabel(config.provider)} · ${config.region} · ${config.size}${sizeInfo ? ` ${t("summaryHourly", { price: sizeInfo.hourly.toFixed(3) })}` : ""}`
               }
               onEdit={() => setStepKey(isLocal ? "type" : "machine")}
             />
             <SummaryRow
-              label="Code"
-              value={`${clonedRepos.length} repo${clonedRepos.length === 1 ? "" : "s"} · branch ${config.branch?.trim() || "default"} · ${envVars.length} env var${envVars.length === 1 ? "" : "s"}`}
+              label={t("stepCode")}
+              value={t("summaryCode", {
+                repos: t("summaryRepos", { count: clonedRepos.length }),
+                branch: config.branch?.trim() || t("summaryBranchDefault"),
+                envVars: t("summaryEnvVars", { count: envVars.length }),
+              })}
               onEdit={() => setStepKey("code")}
             />
             <SummaryRow
-              label="Tooling"
-              value={enabledTools.join(", ") || "nothing installed"}
+              label={t("stepTooling")}
+              value={enabledTools.join(", ") || t("summaryNothingInstalled")}
               onEdit={() => setStepKey("tooling")}
             />
             <SummaryRow
-              label="Stack services"
+              label={t("stackServicesTitle")}
               value={
                 config.includeStackServices && dockerStackServices.length > 0
                   ? dockerStackServices.map((s) => s.name).join(", ")
-                  : "none"
+                  : t("summaryNone")
               }
               onEdit={() => setStepKey("tooling")}
             />
             <SummaryRow
-              label="Brain"
+              label={t("brainLabel")}
               value={
                 config.brain === "opencode"
                   ? `OpenCode · ${
-                      OPENCODE_MODELS.find(
+                      opencodeModels(t).find(
                         (m) => m.value === (config.openCodeModel ?? "default"),
                       )?.label ??
                       config.openCodeModel ??
-                      "default model"
+                      t("summaryDefaultModel")
                     }`
                   : `Claude Code · ${
-                      CLAUDE_MODELS.find(
+                      claudeModels(t).find(
                         (m) => m.value === (config.claudeModel ?? "default"),
                       )?.label ?? config.claudeModel!
                     }`
@@ -2420,16 +2410,16 @@ function SetupEditor({
               onEdit={() => setStepKey("agent")}
             />
             <SummaryRow
-              label="Agent"
+              label={t("stepAgent")}
               value={
                 [
-                  config.createPr && "opens PRs",
-                  config.runTests && "runs tests",
-                  config.captureScreenshots && "screenshots",
-                  config.livePreview && `preview :${config.previewPort}`,
+                  config.createPr && t("summaryOpensPrs"),
+                  config.runTests && t("summaryRunsTests"),
+                  config.captureScreenshots && t("summaryScreenshots"),
+                  config.livePreview && t("summaryPreviewPort", { port: String(config.previewPort) }),
                 ]
                   .filter(Boolean)
-                  .join(" · ") || "no delivery policy"
+                  .join(" · ") || t("summaryNoPolicy")
               }
               onEdit={() => setStepKey("agent")}
             />
@@ -2437,8 +2427,8 @@ function SetupEditor({
               label="Telegram"
               value={
                 config.telegramChatId?.trim()
-                  ? `project chat ${config.telegramChatId.trim()}`
-                  : "global chat (Settings)"
+                  ? t("summaryProjectChat", { id: config.telegramChatId.trim() })
+                  : t("summaryGlobalChat")
               }
               onEdit={() => setStepKey("agent")}
             />
@@ -2446,20 +2436,19 @@ function SetupEditor({
           {missingTokens.length > 0 && (
             <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Launching needs {missingTokens.join(" and ")}.
+              {t("launchNeeds", { items: new Intl.ListFormat(t.locale, { type: "conjunction" }).format(missingTokens) })}
             </p>
           )}
           {!isLocal && !readiness.terraformInstalled && (
             <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Terraform is not installed — cloud sandboxes can&apos;t launch.
+              {t("terraformMissingShort")}
             </p>
           )}
           {!isLocal && readiness.terraformInstalled && !providerReady && (
             <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              No {providerLabel(config.provider)} credential — add one in the
-              Type step or in Settings.
+              {t("noProviderCredential", { provider: providerLabel(config.provider) })}
             </p>
           )}
           {config.includeStackServices &&
@@ -2467,7 +2456,7 @@ function SetupEditor({
             !config.installDocker && (
               <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Stack services need the Docker toggle in Tooling.
+                {t("stackServicesNeedDockerShort")}
               </p>
             )}
         </section>
@@ -2480,11 +2469,11 @@ function SetupEditor({
         <div className="flex items-center gap-2">
           {stepIndex > 0 && (
             <Button variant="ghost" onClick={goBack} disabled={busy}>
-              Back
+              {tc("back")}
             </Button>
           )}
           {step !== "launch" ? (
-            <Button onClick={goNext}>Next</Button>
+            <Button onClick={goNext}>{tc("next")}</Button>
           ) : (
             <Button
               // The destination decides where it launches, not config.provider
@@ -2495,7 +2484,7 @@ function SetupEditor({
               className="gap-1.5"
               title={
                 missingTokens.length > 0
-                  ? `Set ${missingTokens.join(" and ")} first`
+                  ? t("launchSetFirst", { items: new Intl.ListFormat(t.locale, { type: "conjunction" }).format(missingTokens) })
                   : undefined
               }
             >
@@ -2503,7 +2492,7 @@ function SetupEditor({
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
               {launchOverride?.label ??
-                (isLocal ? "Launch local sandbox" : "Launch sandbox")}
+                (isLocal ? t("launchLocal") : t("launchCloud"))}
             </Button>
           )}
           <Button
@@ -2511,15 +2500,15 @@ function SetupEditor({
             onClick={() => saveMutation.mutate()}
             disabled={busy}
             className="ml-auto gap-1.5"
-            title="Save the configuration without launching"
+            title={t("saveWithoutLaunching")}
           >
             {saveMutation.isPending && (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             )}
-            Save
+            {tc("save")}
           </Button>
           {saveMutation.isSuccess && !launchMutation.isPending && (
-            <span className="text-xs text-emerald-400">Saved.</span>
+            <span className="text-xs text-emerald-400">{t("saved")}</span>
           )}
         </div>
         {(saveMutation.isError || launchMutation.isError) && (
@@ -2553,6 +2542,7 @@ function SlackChannelPicker({
   value: string;
   onChange: (ref: string) => void;
 }) {
+  const t = useT("sandboxes");
   const qc = useQueryClient();
   const [newName, setNewName] = useState("");
   const channels = useQuery({
@@ -2576,10 +2566,9 @@ function SlackChannelPicker({
   if (!channels.isLoading && list.length === 0) {
     return (
       <div className="grid gap-1.5">
-        <Label>Slack channel (optional)</Label>
+        <Label>{t("slackChannel")}</Label>
         <p className="text-[10px] text-muted-foreground">
-          Configure the Slack bot token in Settings → Communications to pick a
-          channel here.
+          {t("slackNotConfigured")}
         </p>
       </div>
     );
@@ -2587,7 +2576,7 @@ function SlackChannelPicker({
 
   return (
     <div className="grid gap-1.5">
-      <Label>Slack channel (optional)</Label>
+      <Label>{t("slackChannel")}</Label>
       <Select value={current?.id ?? value} onValueChange={(v) => onChange((v as string) ?? "")}>
         <SelectTrigger className="w-full">
           <SelectValue>
@@ -2597,23 +2586,22 @@ function SlackChannelPicker({
                 ? `#${hit.name}`
                 : v
                   ? String(v)
-                  : "Global channel (from Settings)";
+                  : t("slackGlobalChannel");
             }}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="">Global channel (from Settings)</SelectItem>
+          <SelectItem value="">{t("slackGlobalChannel")}</SelectItem>
           {list.map((c) => (
             <SelectItem key={c.id} value={c.id}>
               #{c.name}
-              {!c.isMember ? " · invite the bot" : ""}
+              {!c.isMember ? ` · ${t("slackInviteBot")}` : ""}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
       <p className="text-[10px] text-muted-foreground">
-        This project&apos;s notifications go to this channel; replies in their
-        threads drive follow-ups. The bot must be a member.
+        {t("slackChannelHint")}
       </p>
       <div className="flex items-center gap-2">
         <Input
@@ -2625,7 +2613,7 @@ function SlackChannelPicker({
               create.mutate(newName);
             }
           }}
-          placeholder="new-channel-name"
+          placeholder={t("slackNewChannelPlaceholder")}
           className="h-7 flex-1 font-mono text-xs"
           autoComplete="off"
           {...NO_AUTOFILL}
@@ -2638,7 +2626,7 @@ function SlackChannelPicker({
           onClick={() => create.mutate(newName)}
         >
           {create.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-          Create channel
+          {t("slackCreateChannel")}
         </Button>
       </div>
       {create.isError && (
@@ -2659,6 +2647,7 @@ function TelegramGroupLink({
   currentChatId: string;
   onLinked: (chatId: string) => void;
 }) {
+  const t = useT("sandboxes");
   const [status, setStatus] = useState<
     "idle" | "no-bot" | "waiting" | "linked"
   >("idle");
@@ -2719,23 +2708,22 @@ function TelegramGroupLink({
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         )}
         {status === "waiting"
-          ? "Waiting for the group…"
-          : "Create or link a Telegram group"}
+          ? t("telegramWaiting")
+          : t("telegramLink")}
       </Button>
       {status === "no-bot" && (
         <p className="text-[10px] text-amber-300/90">
-          No bot token configured — add it in Settings first, then retry.
+          {t("telegramNoBot")}
         </p>
       )}
       {status === "waiting" && (
         <p className="text-[10px] text-muted-foreground">
-          Telegram opened — pick a group or create a new one right there. It
-          links to this project automatically.
+          {t("telegramOpened")}
         </p>
       )}
       {status === "linked" && (
         <p className="text-[10px] text-emerald-400">
-          Group linked — the chat id above was filled in and saved.
+          {t("telegramLinked")}
         </p>
       )}
     </div>
@@ -2752,6 +2740,7 @@ function SummaryRow({
   value: string;
   onEdit: () => void;
 }) {
+  const tc = useT("common");
   return (
     <div className="flex items-center gap-3 px-3 py-2">
       <span className="w-24 shrink-0 text-[11px] text-muted-foreground">
@@ -2765,7 +2754,7 @@ function SummaryRow({
         onClick={onEdit}
         className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
       >
-        Edit
+        {tc("edit")}
       </button>
     </div>
   );
@@ -2807,6 +2796,7 @@ function ReadinessBanner({
   readiness: SandboxReadiness;
   onCredentialsSaved: () => void;
 }) {
+  const t = useT("sandboxes");
   const { terraformInstalled, dockerInstalled, hasCivoToken, hasAwsCredentials } =
     readiness;
 
@@ -2823,16 +2813,19 @@ function ReadinessBanner({
         <p className="text-xs text-amber-300/90 flex items-center gap-1.5">
           <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           <span>
-            <code>terraform</code> CLI not found on PATH. Install it from{" "}
-            <a
-              href="https://developer.hashicorp.com/terraform/install"
-              target="_blank"
-              rel="noreferrer"
-              className="underline"
-            >
-              developer.hashicorp.com
-            </a>{" "}
-            and restart Nexus.
+            {t.rich("terraformNotFound", undefined, {
+              code: (c) => <code>{c}</code>,
+              link: (c) => (
+                <a
+                  href="https://developer.hashicorp.com/terraform/install"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  {c}
+                </a>
+              ),
+            })}
           </span>
         </p>
       )}
@@ -2846,13 +2839,14 @@ function ReadinessBanner({
 // Zero-credential state: pick a provider and save the first credential
 // without leaving the sandboxes view.
 function BannerCredentialCreator({ onSaved }: { onSaved: () => void }) {
+  const t = useT("sandboxes");
   const [provider, setProvider] = useState<SandboxProvider>("civo");
 
   return (
     <div className="space-y-2">
       <p className="text-xs text-amber-300/90 flex items-center gap-1.5">
         <KeyRound className="h-3.5 w-3.5 shrink-0" />
-        No cloud credentials saved. Add one to launch sandboxes.
+        {t("noCloudCredentials")}
       </p>
       <div className="flex flex-wrap items-start gap-2">
         <Select
@@ -2892,8 +2886,9 @@ function OpenCodeModelPicker({
   value: string | null;
   onChange: (model: string | null) => void;
 }) {
+  const t = useT("sandboxes");
   const isCurated =
-    value === null || OPENCODE_MODELS.some((m) => m.value === value);
+    value === null || OPENCODE_MODEL_VALUES.includes(value);
   const [custom, setCustom] = useState(!isCurated);
   const selectValue = custom ? "custom" : (value ?? "default");
 
@@ -2914,12 +2909,12 @@ function OpenCodeModelPicker({
         <SelectTrigger className="w-full">
           <SelectValue>
             {(v) =>
-              OPENCODE_MODELS.find((m) => m.value === v)?.label ?? String(v)
+              opencodeModels(t).find((m) => m.value === v)?.label ?? String(v)
             }
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {OPENCODE_MODELS.map((m) => (
+          {opencodeModels(t).map((m) => (
             <SelectItem key={m.value} value={m.value}>
               <span className="flex w-full items-baseline gap-2">
                 {m.label}
@@ -2935,7 +2930,7 @@ function OpenCodeModelPicker({
         <Input
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value.trim() || null)}
-          placeholder="provider/model (e.g. openrouter/anthropic/claude-sonnet-4-5)"
+          placeholder={t("openCodeCustomPlaceholder")}
           className="font-mono text-xs"
         />
       )}
@@ -2945,7 +2940,7 @@ function OpenCodeModelPicker({
 
 function CredentialPicker({
   providers,
-  label = "Credential",
+  label,
   credentials,
   value,
   legacyAvailable,
@@ -2959,6 +2954,7 @@ function CredentialPicker({
   legacyAvailable: boolean;
   onChange: (credentialId: string | null) => void;
 }) {
+  const t = useT("sandboxes");
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [newProvider, setNewProvider] = useState<CredentialProvider>(
@@ -2986,7 +2982,7 @@ function CredentialPicker({
 
   return (
     <div className="grid gap-1.5 min-w-0 content-start">
-      <Label>{label}</Label>
+      <Label>{label ?? t("credentialLabel")}</Label>
       {credentials.length > 0 ? (
         <div className="flex items-center gap-1">
           <Select value={value ?? ""} onValueChange={(v) => v && onChange(v)}>
@@ -2994,7 +2990,7 @@ function CredentialPicker({
               <SelectValue>
                 {(v) => (
                   <span className="truncate">
-                    {credentials.find((c) => c.id === v)?.name ?? "Select…"}
+                    {credentials.find((c) => c.id === v)?.name ?? t("selectPlaceholder")}
                   </span>
                 )}
               </SelectValue>
@@ -3013,7 +3009,7 @@ function CredentialPicker({
           <Button
             size="icon-sm"
             variant="ghost"
-            title={`New ${groupLabel} credential`}
+            title={t("credentialNew", { group: groupLabel })}
             onClick={() => setAdding((v) => !v)}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -3022,7 +3018,7 @@ function CredentialPicker({
             <Button
               size="icon-sm"
               variant="ghost"
-              title="Delete selected credential"
+              title={t("credentialDeleteSelected")}
               onClick={() => deleteMutation.mutate(value)}
               disabled={deleteMutation.isPending}
             >
@@ -3033,8 +3029,8 @@ function CredentialPicker({
       ) : (
         <p className="text-[10px] text-amber-500">
           {legacyAvailable
-            ? `No saved ${groupLabel} credentials — an existing token (env var / Settings) will be used.`
-            : `No saved ${groupLabel} credentials — add one to launch.`}
+            ? t("credentialNoneLegacy", { group: groupLabel })
+            : t("credentialNone", { group: groupLabel })}
         </p>
       )}
       {deleteMutation.isError && (
@@ -3084,10 +3080,10 @@ function CredentialPicker({
 
 /** Display order for config presets — the keys people reach for first. */
 const PRESET_GROUPS = [
-  { group: "claude" as const, label: "Claude Code" },
-  { group: "llm" as const, label: "LLM providers" },
-  { group: "settings" as const, label: "Global settings" },
-  { group: "git" as const, label: "Git hosting" },
+  { group: "claude" as const, labelKey: "presetGroupClaude" as const },
+  { group: "llm" as const, labelKey: "presetGroupLlm" as const },
+  { group: "settings" as const, labelKey: "presetGroupSettings" as const },
+  { group: "git" as const, labelKey: "presetGroupGit" as const },
 ];
 
 /**
@@ -3110,6 +3106,8 @@ function EnvImportPanel({
   existingKeys: Array<{ key: string; repositoryId: string | null }>;
   onImported: () => void;
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [scope, setScope] = useState<string>("project");
@@ -3167,7 +3165,7 @@ function EnvImportPanel({
         onClick={() => setOpen(true)}
         className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
       >
-        Import from .env or stack…
+        {t("envImportOpen")}
       </button>
     );
   }
@@ -3175,7 +3173,7 @@ function EnvImportPanel({
   return (
     <div className="space-y-3 rounded-md border border-border/60 bg-muted/10 p-3">
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium">Import env vars</p>
+        <p className="text-xs font-medium">{t("envImportTitle")}</p>
         <button
           type="button"
           onClick={() => {
@@ -3184,25 +3182,25 @@ function EnvImportPanel({
           }}
           className="text-[10px] text-muted-foreground hover:text-foreground"
         >
-          close
+          {tc("close").toLowerCase()}
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[10px] text-muted-foreground">Import into</span>
+        <span className="text-[10px] text-muted-foreground">{t("envImportInto")}</span>
         <Select value={scope} onValueChange={(v) => setScope(v ?? "project")}>
           <SelectTrigger className="h-7 w-32">
             <SelectValue>
               {(value) =>
                 value === "project"
-                  ? "project-wide"
+                  ? t("envProjectWide")
                   : (repositories.find((r) => r.id === value)?.name ??
-                    "project-wide")
+                    t("envProjectWide"))
               }
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="project">project-wide</SelectItem>
+            <SelectItem value="project">{t("envProjectWide")}</SelectItem>
             {repositories.map((r) => (
               <SelectItem key={r.id} value={r.id}>
                 {r.name}
@@ -3217,7 +3215,7 @@ function EnvImportPanel({
             onChange={(e) => setOverwrite(e.target.checked)}
             className="h-3 w-3 accent-primary"
           />
-          Overwrite keys that already exist
+          {t("envOverwriteExisting")}
         </label>
       </div>
 
@@ -3229,18 +3227,17 @@ function EnvImportPanel({
         }}
         rows={5}
         spellCheck={false}
-        placeholder={"DATABASE_URL=postgres://…\n# comments are ignored\nexport API_KEY=\"abc\""}
+        placeholder={t("envImportPlaceholder")}
         className="w-full resize-y rounded-md border border-border/60 bg-background px-2 py-1.5 font-mono text-[11px] outline-none focus:border-primary/60"
       />
 
       {preview && (
         <div className="space-y-1.5">
           <p className="text-[10px] text-muted-foreground">
-            {preview.entries.length} key
-            {preview.entries.length === 1 ? "" : "s"}
-            {newCount > 0 && ` · ${newCount} new`}
+            {t("envPreviewKeys", { count: preview.entries.length })}
+            {newCount > 0 && ` · ${t("envPreviewNew", { count: newCount })}`}
             {overwriteCount > 0 &&
-              ` · ${overwriteCount} ${overwrite ? "overwritten" : "skipped"}`}
+              ` · ${t(overwrite ? "envPreviewOverwritten" : "envPreviewSkipped", { count: overwriteCount })}`}
           </p>
           {preview.entries.length > 0 && (
             <div className="max-h-32 space-y-0.5 overflow-y-auto">
@@ -3266,7 +3263,7 @@ function EnvImportPanel({
                           : "text-emerald-400"
                       }
                     >
-                      {exists ? (overwrite ? "overwrite" : "skip") : "new"}
+                      {exists ? (overwrite ? t("envRowOverwrite") : t("envRowSkip")) : t("envRowNew")}
                     </span>
                   </div>
                 );
@@ -3275,13 +3272,14 @@ function EnvImportPanel({
           )}
           {preview.invalidLines.length > 0 && (
             <p className="text-[10px] text-amber-300">
-              Ignoring {preview.invalidLines.length} unparseable line
-              {preview.invalidLines.length === 1 ? "" : "s"} (
-              {preview.invalidLines
-                .slice(0, 3)
-                .map((l) => `line ${l.line}`)
-                .join(", ")}
-              {preview.invalidLines.length > 3 ? "…" : ""})
+              {t("envInvalidLines", {
+                count: preview.invalidLines.length,
+                lines:
+                  preview.invalidLines
+                    .slice(0, 3)
+                    .map((l) => t("envLineNumber", { line: l.line }))
+                    .join(", ") + (preview.invalidLines.length > 3 ? "…" : ""),
+              })}
             </p>
           )}
         </div>
@@ -3296,17 +3294,14 @@ function EnvImportPanel({
         }
       >
         {importMutation.isPending
-          ? "Importing…"
-          : `Import ${preview?.entries.length ?? 0} var${
-              preview?.entries.length === 1 ? "" : "s"
-            }`}
+          ? t("envImporting")
+          : t("envImportVars", { count: preview?.entries.length ?? 0 })}
       </Button>
 
       {stackSources.length > 0 && (
         <div className="space-y-1.5 border-t border-border/50 pt-3">
           <p className="text-[10px] text-muted-foreground">
-            Or copy from the Stack canvas — values are copied, so editing them
-            here won&apos;t change the stack:
+            {t("envImportFromStack")}
           </p>
           {stackSources.map((src) => (
             <div
@@ -3327,7 +3322,7 @@ function EnvImportPanel({
                 onClick={() => stackMutation.mutate(src.nodeId)}
                 disabled={stackMutation.isPending}
               >
-                Import {src.vars.length}
+                {t("envImportCount", { count: src.vars.length })}
               </Button>
             </div>
           ))}
@@ -3336,8 +3331,16 @@ function EnvImportPanel({
 
       {result && (
         <p className="text-[10px] text-emerald-400">
-          {result.created.length} added, {result.updated.length} updated
-          {result.skipped.length > 0 && `, ${result.skipped.length} skipped`}.
+          {result.skipped.length > 0
+            ? t("envImportResultSkipped", {
+                added: result.created.length,
+                updated: result.updated.length,
+                skipped: result.skipped.length,
+              })
+            : t("envImportResult", {
+                added: result.created.length,
+                updated: result.updated.length,
+              })}
         </p>
       )}
       {(importMutation.isError || stackMutation.isError) && (
@@ -3384,6 +3387,8 @@ function EnvVarRow({
   onDelete: () => void;
   deletePending: boolean;
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   // The plaintext never rides along with the panel load — it is fetched here,
   // per var, only when the user asks to see or copy it.
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -3434,7 +3439,7 @@ function EnvVarRow({
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      setError("Clipboard blocked — reveal the value and copy it manually.");
+      setError(t("envClipboardBlocked"));
     }
   };
 
@@ -3466,7 +3471,7 @@ function EnvVarRow({
             <Input
               value={editKey}
               onChange={(e) => setEditKey(e.target.value)}
-              placeholder="KEY"
+              placeholder={t("envKeyPlaceholder")}
               className="h-7 w-36 font-mono text-xs"
               autoComplete="off"
               {...NO_AUTOFILL}
@@ -3477,7 +3482,7 @@ function EnvVarRow({
               onChange={(e) => setEditValue(e.target.value)}
               // Empty means "keep the stored secret" — the point of a rename
               // that does not force revealing the value first.
-              placeholder="New value (leave blank to keep)"
+              placeholder={t("envNewValuePlaceholder")}
               type="password"
               className="h-7 flex-1 font-mono text-xs"
               autoComplete="new-password"
@@ -3490,7 +3495,7 @@ function EnvVarRow({
               className="h-7"
               disabled={savePending || !canSaveEdit}
             >
-              Save
+              {tc("save")}
             </Button>
             <Button
               type="button"
@@ -3499,7 +3504,7 @@ function EnvVarRow({
               className="h-7"
               onClick={onCancelEdit}
             >
-              Cancel
+              {tc("cancel")}
             </Button>
           </form>
         ) : (
@@ -3512,8 +3517,8 @@ function EnvVarRow({
               variant="ghost"
               onClick={toggleReveal}
               disabled={busy !== null}
-              title={revealed !== null ? "Hide value" : "Show value"}
-              aria-label={revealed !== null ? "Hide value" : "Show value"}
+              title={revealed !== null ? t("envHideValue") : t("envShowValue")}
+              aria-label={revealed !== null ? t("envHideValue") : t("envShowValue")}
             >
               {revealed !== null ? (
                 <EyeOff className="h-3.5 w-3.5" />
@@ -3526,8 +3531,8 @@ function EnvVarRow({
               variant="ghost"
               onClick={copy}
               disabled={busy !== null}
-              title="Copy value"
-              aria-label="Copy value"
+              title={t("envCopyValue")}
+              aria-label={t("envCopyValue")}
             >
               {copied ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -3540,7 +3545,7 @@ function EnvVarRow({
               className="text-[10px] text-muted-foreground hover:text-foreground"
               onClick={onEdit}
             >
-              edit
+              {tc("edit").toLowerCase()}
             </button>
             <Button
               size="icon-sm"
@@ -3578,6 +3583,8 @@ function EnvVarsEditor({
   /** Stack canvas nodes carrying env vars, offered as an import source. */
   stackSources?: StackEnvSource[];
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const qc = useQueryClient();
   // Every write bumps this so any row showing a revealed value drops it —
   // the plaintext on screen would otherwise outlive the value it came from.
@@ -3667,11 +3674,7 @@ function EnvVarsEditor({
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Project-wide vars are exported for every shell on the sandbox.
-        Repo-scoped vars are written to that repo&apos;s <code>.env</code> after
-        clone. Add a project-wide <code>GITHUB_TOKEN</code> /{" "}
-        <code>GITLAB_TOKEN</code> / <code>BITBUCKET_TOKEN</code> to clone
-        private repos from that host.
+        {t.rich("envEditorHint", undefined, { code: (c) => <code>{c}</code> })}
       </p>
 
       {envVars.length > 0 && (
@@ -3682,7 +3685,7 @@ function EnvVarsEditor({
               projectId={projectId}
               envVar={v}
               version={writeVersion}
-              scopeLabel={repoName(v.repositoryId) ?? "project"}
+              scopeLabel={repoName(v.repositoryId) ?? t("envScopeProject")}
               editing={editingId === v.id}
               onEdit={() => {
                 setEditingId(v.id);
@@ -3718,8 +3721,7 @@ function EnvVarsEditor({
         return (
           <div className="space-y-1">
             <p className="text-[10px] text-muted-foreground">
-              Detected in <code>.env.example</code> and not defined yet — click
-              to prefill:
+              {t.rich("envSuggestionsHint", undefined, { code: (c) => <code>{c}</code> })}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {missing.map((sug) => (
@@ -3731,7 +3733,7 @@ function EnvVarsEditor({
                     setScope(sug.repositoryId);
                   }}
                   className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] text-amber-300 transition-colors hover:bg-amber-400/20"
-                  title={`Expected by ${sug.repoName} — click to fill the form below`}
+                  title={t("envSuggestionTitle", { repo: sug.repoName })}
                 >
                   {sug.key}
                 </button>
@@ -3751,7 +3753,7 @@ function EnvVarsEditor({
         <Input
           value={key}
           onChange={(e) => setKey(e.target.value)}
-          placeholder="KEY"
+          placeholder={t("envKeyPlaceholder")}
           className="w-36 font-mono text-xs"
           autoComplete="off"
           disabled={selectedPreset !== null}
@@ -3767,7 +3769,7 @@ function EnvVarsEditor({
           <Input
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="value"
+            placeholder={t("envValuePlaceholder")}
             type="password"
             className="flex-1 min-w-36 font-mono text-xs"
             autoComplete="new-password"
@@ -3792,18 +3794,18 @@ function EnvVarsEditor({
               <SelectValue>
                 {(value) =>
                   presets.data?.find((p) => p.id === value)?.label ??
-                  "custom value"
+                  t("envCustomValue")
                 }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">custom value</SelectItem>
-              {PRESET_GROUPS.map(({ group, label }) => {
+              <SelectItem value="">{t("envCustomValue")}</SelectItem>
+              {PRESET_GROUPS.map(({ group, labelKey }) => {
                 const rows = presets.data?.filter((p) => p.group === group) ?? [];
                 if (rows.length === 0) return null;
                 return (
                   <SelectGroup key={group}>
-                    <SelectLabel>{label}</SelectLabel>
+                    <SelectLabel>{t(labelKey)}</SelectLabel>
                     {rows.map((preset) => (
                       <SelectItem key={preset.id} value={preset.id}>
                         {preset.label} — {preset.key}
@@ -3821,14 +3823,14 @@ function EnvVarsEditor({
             <SelectValue>
               {(value) =>
                 value === "project"
-                  ? "project-wide"
+                  ? t("envProjectWide")
                   : (repositories.find((r) => r.id === value)?.name ??
-                    "project-wide")
+                    t("envProjectWide"))
               }
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="project">project-wide</SelectItem>
+            <SelectItem value="project">{t("envProjectWide")}</SelectItem>
             {repositories.map((r) => (
               <SelectItem key={r.id} value={r.id}>
                 {r.name}
@@ -3842,17 +3844,19 @@ function EnvVarsEditor({
           variant="outline"
           disabled={addMutation.isPending || !canAdd}
         >
-          {selectedPreset && alreadyDefined ? "Replace" : "Add"}
+          {selectedPreset && alreadyDefined ? t("envReplace") : tc("add")}
         </Button>
       </form>
       {selectedPreset && (
         <p className="text-[10px] text-muted-foreground">
           {alreadyDefined
-            ? `Replaces the current ${selectedPreset.key} for this scope. `
+            ? `${t("envReplacesCurrent", { key: selectedPreset.key })} `
             : ""}
-          Copied by value: rotating <code>{selectedPreset.label}</code> later
-          won&apos;t update the project, and this copy takes precedence over the
-          global var at launch.
+          {t.rich(
+            "envCopiedByValue",
+            { label: selectedPreset.label },
+            { code: (c) => <code>{c}</code> },
+          )}
         </p>
       )}
       {(addMutation.isError || editMutation.isError) && (
@@ -3895,6 +3899,8 @@ function SandboxRow({
   /** The entry was a dev prompt — open the console, not just the row. */
   autoOpenDev?: boolean;
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const [showLog, setShowLog] = useState(false);
   const [nameCopied, setNameCopied] = useState(false);
   const [sshCopied, setSshCopied] = useState(false);
@@ -3953,7 +3959,7 @@ function SandboxRow({
       qc.invalidateQueries({ queryKey: ["sandboxes", projectId] }),
     onError: (err) =>
       toast({
-        title: "Power action failed",
+        title: t("rowPowerFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -3968,13 +3974,13 @@ function SandboxRow({
       const data = await getVsCodeLink(projectId, sandbox.id);
       if (!data.launched) window.location.href = data.uri;
       toast({
-        title: "Opening VS Code",
+        title: t("rowOpeningVsCode"),
         description: (
           <span className="flex flex-col gap-1">
             <span>
               {sandbox.provider === "local"
-                ? "Attaching via the Dev Containers extension."
-                : "Connecting over Remote-SSH."}
+                ? t("rowVsCodeDevContainers")
+                : t("rowVsCodeRemoteSsh")}
             </span>
             {/* The launch is fire-and-forget: nothing reports back whether a
                 window actually appeared, so show the uri to fall back on. */}
@@ -3982,8 +3988,7 @@ function SandboxRow({
               {data.uri}
             </span>
             <span className="text-[10px] opacity-70">
-              No window? Open this link manually, or run{" "}
-              <code>code --folder-uri</code> with it.
+              {t.rich("rowVsCodeNoWindow", undefined, { code: (c) => <code>{c}</code> })}
             </span>
           </span>
         ),
@@ -3991,10 +3996,10 @@ function SandboxRow({
     } catch (err) {
       const log = err instanceof ApiError ? err.log : undefined;
       toast({
-        title: "VS Code failed",
+        title: t("rowVsCodeFailed"),
         description: (
           <span className="flex flex-col gap-1">
-            <span>{err instanceof Error ? err.message : "Unknown error"}</span>
+            <span>{err instanceof Error ? err.message : t("unknownError")}</span>
             {log && (
               <span className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-2 font-mono text-[10px] leading-tight">
                 {log}
@@ -4015,7 +4020,7 @@ function SandboxRow({
       setTimeout(() => setNameCopied(false), 1500);
     } catch (err) {
       toast({
-        title: "Could not copy the name",
+        title: t("rowCopyNameFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       });
@@ -4033,7 +4038,7 @@ function SandboxRow({
       setTimeout(() => setSshCopied(false), 1500);
     } catch (err) {
       toast({
-        title: "Could not copy the command",
+        title: t("rowCopyCommandFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       });
@@ -4047,12 +4052,12 @@ function SandboxRow({
     mutationFn: () => revealSandboxFiles(projectId, sandbox.id),
     onSuccess: (opened) =>
       toast({
-        title: `Opened ${opened.length} folder${opened.length !== 1 ? "s" : ""} in Finder`,
+        title: t("rowOpenedFolders", { count: opened.length }),
         description: opened.join(" · "),
       }),
     onError: (err: Error) =>
       toast({
-        title: "Nothing to open",
+        title: t("rowNothingToOpen"),
         description: err.message,
         variant: "destructive",
       }),
@@ -4069,9 +4074,8 @@ function SandboxRow({
         // "Approve now" button below is the guaranteed path either way.
         window.open(res.authUrl, "_blank", "noopener,noreferrer");
         toast({
-          title: "Approval page opened",
-          description:
-            "Log in with your identity provider — the node rejoins the tailnet in seconds.",
+          title: t("rowApprovalOpened"),
+          description: t("rowApprovalOpenedDescription"),
         });
       } else {
         // No URL means nothing is pending — say which, since "nothing
@@ -4081,7 +4085,7 @@ function SandboxRow({
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not refresh the Tailscale session",
+        title: t("rowTailscaleRefreshFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -4096,17 +4100,17 @@ function SandboxRow({
       qc.invalidateQueries({ queryKey: ["sandbox-health", sandbox.id] });
       toast(
         res.ok
-          ? { title: "Setup completed" }
+          ? { title: t("rowSetupCompleted") }
           : {
-              title: `Setup still failing for ${res.failed.join(", ")}`,
-              description: "Open the bootstrap log for the reason.",
+              title: t("rowSetupStillFailing", { repos: res.failed.join(", ") }),
+              description: t("rowOpenBootstrapLog"),
               variant: "destructive",
             },
       );
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not retry the setup",
+        title: t("rowRetrySetupFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -4122,10 +4126,10 @@ function SandboxRow({
     try {
       const password = await getSandboxPassword(projectId, sandbox.id);
       await copyText(password);
-      toast({ title: "Root password copied to clipboard" });
+      toast({ title: t("rowRootPasswordCopied") });
     } catch (err) {
       toast({
-        title: "Could not fetch the password",
+        title: t("rowFetchPasswordFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       });
@@ -4158,7 +4162,7 @@ function SandboxRow({
           type="button"
           onClick={() => setShowLog((v) => !v)}
           className="flex cursor-pointer items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
-          title="Toggle log"
+          title={t("processToggleLog")}
           aria-expanded={showLog}
         >
           {showLog ? (
@@ -4174,8 +4178,8 @@ function SandboxRow({
           type="button"
           onClick={copyName}
           className="tap-target cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label="Copy sandbox name"
-          title="Copy sandbox name"
+          aria-label={t("rowCopyName")}
+          title={t("rowCopyName")}
         >
           {nameCopied ? (
             <Check className="h-3 w-3 text-emerald-400" />
@@ -4187,16 +4191,16 @@ function SandboxRow({
           <Badge
             variant="outline"
             className="border-primary/50 text-[10px] text-primary"
-            title="Dedicated dev sandbox — chat prompts, no PR pipeline, never auto-destroyed"
+            title={t("rowDevBadgeHint")}
           >
-            dev
+            {t("rowDevBadge")}
           </Badge>
         )}
         <span
           className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${STATUS_STYLES[sandbox.status] ?? STATUS_STYLES.pending}`}
         >
           {active && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-          {sandbox.status}
+          {statusLabel(t, sandbox.status)}
         </span>
         <span className="text-[10px] text-muted-foreground">
           {sandbox.provider} · {sandbox.size} @ {sandbox.region}
@@ -4204,7 +4208,7 @@ function SandboxRow({
         {parseStackServices(sandbox.stackServices).length > 0 && (
           <span
             className="flex items-center gap-1 text-[10px] text-sky-300"
-            title="Stack services provisioned on this sandbox"
+            title={t("rowStackServicesHint")}
           >
             <Database className="h-2.5 w-2.5" />
             {parseStackServices(sandbox.stackServices)
@@ -4220,8 +4224,8 @@ function SandboxRow({
             type="button"
             onClick={copySshCommand}
             className="flex cursor-pointer items-center gap-1 rounded px-1 text-[10px] text-emerald-300 transition-colors hover:bg-muted"
-            title={`Copy for an external terminal:\n${sandbox.sshCommand}`}
-            aria-label="Copy the shell command for an external terminal"
+            title={t("rowCopySshTitle", { command: sandbox.sshCommand })}
+            aria-label={t("rowCopySshAria")}
           >
             {sshCopied ? (
               <Check className="h-2.5 w-2.5 text-emerald-400" />
@@ -4240,7 +4244,7 @@ function SandboxRow({
           sandbox.publicIp && (
             <code
               className="text-[10px] text-emerald-300"
-              title="Public IP (cloud provider)"
+              title={t("rowPublicIp")}
             >
               {sandbox.publicIp}
             </code>
@@ -4249,7 +4253,7 @@ function SandboxRow({
         {sandbox.tailscaleIp && (
           <code
             className="text-[10px] text-sky-300"
-            title="Tailscale address — reachable from your tailnet"
+            title={t("rowTailscaleAddress")}
           >
             ts {sandbox.tailscaleIp}
           </code>
@@ -4257,6 +4261,7 @@ function SandboxRow({
         <span className="ml-auto text-[10px] text-muted-foreground">
           {formatDistanceToNow(new Date(sandbox.createdAt), {
             addSuffix: true,
+            locale: t.locale === "es" ? es : undefined,
           })}
         </span>
         {sandbox.provider === "local" && sandbox.status === "paused" && (
@@ -4266,14 +4271,14 @@ function SandboxRow({
             className="gap-1.5"
             onClick={() => power.mutate("resume")}
             disabled={power.isPending}
-            title="Resume: start the container and revive dockerd + stack services"
+            title={t("rowResumeHint")}
           >
             {power.isPending ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Play className="h-3.5 w-3.5" />
             )}
-            Resume
+            {t("rowResume")}
           </Button>
         )}
         {sandbox.status === "running" && sandbox.dedicated && (
@@ -4282,9 +4287,9 @@ function SandboxRow({
             variant="outline"
             className="gap-1.5 border-primary/40 text-primary hover:text-primary"
             onClick={() => setDevOpen(true)}
-            title="Open the dev console — chat prompts on this sandbox"
+            title={t("rowDevConsoleHint")}
           >
-            Dev console
+            {t("rowDevConsole")}
           </Button>
         )}
         {sandbox.status === "running" && (
@@ -4295,7 +4300,7 @@ function SandboxRow({
           <DropdownMenu>
             <DropdownMenuTrigger
               className="tap-target rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              aria-label="Sandbox actions"
+              aria-label={t("rowActions")}
             >
               <MoreHorizontal className="h-4 w-4" />
             </DropdownMenuTrigger>
@@ -4305,25 +4310,25 @@ function SandboxRow({
                   onClick={() => dedicate.mutate(true)}
                   disabled={dedicate.isPending}
                 >
-                  Make dev sandbox
+                  {t("rowMakeDev")}
                 </DropdownMenuItem>
               )}
               {sandbox.status === "running" &&
                 (sandbox.publicIp || sandbox.provider === "local") && (
                   <DropdownMenuItem onClick={() => void openVsCode()}>
-                    Open in VS Code
+                    {t("rowOpenVsCode")}
                   </DropdownMenuItem>
                 )}
               {sandbox.status === "running" && terminalTarget && onOpenTerminal && (
                 <DropdownMenuItem
                   onClick={() => onOpenTerminal(terminalTarget, sandbox.name)}
                 >
-                  Open terminal
+                  {t("rowOpenTerminal")}
                 </DropdownMenuItem>
               )}
               {sandbox.status === "running" && sandbox.provider === "civo" && (
                 <DropdownMenuItem onClick={() => void copyPassword()}>
-                  Copy root password
+                  {t("rowCopyRootPassword")}
                 </DropdownMenuItem>
               )}
               {sandbox.status === "running" && (
@@ -4332,18 +4337,18 @@ function SandboxRow({
                   disabled={retrySetup.isPending}
                 >
                   {retrySetup.isPending
-                    ? "Cloning and installing…"
-                    : "Retry setup"}
+                    ? t("rowCloningInstalling")
+                    : t("rowRetrySetup")}
                 </DropdownMenuItem>
               )}
               {sandbox.status === "running" && hasStackServices && (
                 <DropdownMenuItem onClick={() => setSeedResetOpen(true)}>
-                  Reset data…
+                  {t("rowResetData")}
                 </DropdownMenuItem>
               )}
               {sandbox.status === "running" && hasStackServices && (
                 <DropdownMenuItem onClick={() => setSeedSaveOpen(true)}>
-                  Save data as seed…
+                  {t("rowSaveSeed")}
                 </DropdownMenuItem>
               )}
               {/* An endpoint's sandbox (every one, on a host) has no folder
@@ -4353,7 +4358,7 @@ function SandboxRow({
                   onClick={() => reveal.mutate()}
                   disabled={reveal.isPending}
                 >
-                  Open files in Finder
+                  {t("rowOpenFinder")}
                 </DropdownMenuItem>
               )}
               {/* Offered whenever this project joins a tailnet at all, not
@@ -4365,8 +4370,8 @@ function SandboxRow({
                   disabled={tailscaleLogin.isPending}
                 >
                   {tailscaleLogin.isPending
-                    ? "Contacting the tailnet…"
-                    : "Refresh Tailscale session"}
+                    ? t("rowContactingTailnet")
+                    : t("rowRefreshTailscale")}
                 </DropdownMenuItem>
               )}
               {sandbox.provider === "local" && sandbox.status === "running" && (
@@ -4374,7 +4379,7 @@ function SandboxRow({
                   onClick={() => power.mutate("pause")}
                   disabled={power.isPending}
                 >
-                  Pause container
+                  {t("rowPauseContainer")}
                 </DropdownMenuItem>
               )}
               {sandbox.provider === "local" && sandbox.status === "paused" && (
@@ -4382,7 +4387,7 @@ function SandboxRow({
                   onClick={() => power.mutate("resume")}
                   disabled={power.isPending}
                 >
-                  Resume container
+                  {t("rowResumeContainer")}
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
@@ -4391,7 +4396,7 @@ function SandboxRow({
                 disabled={destroying || sandbox.status === "destroying"}
                 className="text-destructive focus:text-destructive"
               >
-                Destroy sandbox…
+                {t("rowDestroySandbox")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -4402,8 +4407,8 @@ function SandboxRow({
             variant="ghost"
             onClick={onDestroy}
             disabled={destroying}
-            aria-label="Remove from list"
-            title="Remove from list"
+            aria-label={t("rowRemoveFromList")}
+            title={t("rowRemoveFromList")}
           >
             <X className="h-3.5 w-3.5" />
           </Button>
@@ -4411,15 +4416,13 @@ function SandboxRow({
           <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Destroy {sandbox.name}?</AlertDialogTitle>
+                <AlertDialogTitle>{t("rowDestroyTitle", { name: sandbox.name })}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This runs <code>terraform destroy</code>: the cloud instance,
-                  its disk and everything on it are permanently deleted, and
-                  billing for it stops. This cannot be undone.
+                  {t.rich("rowDestroyDescription", undefined, { code: (c) => <code>{c}</code> })}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   onClick={() => {
                     setConfirmOpen(false);
@@ -4427,7 +4430,7 @@ function SandboxRow({
                   }}
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                 >
-                  Destroy
+                  {t("rowDestroy")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -4443,7 +4446,7 @@ function SandboxRow({
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px]">
           <Network className="h-3 w-3 shrink-0 text-amber-500" />
           <span className="shrink-0 text-muted-foreground">
-            Approve this sandbox on your tailnet:
+            {t("rowApproveTailnet")}
           </span>
           <Button
             size="sm"
@@ -4453,7 +4456,7 @@ function SandboxRow({
               window.open(tsAuthUrl, "_blank", "noopener,noreferrer")
             }
           >
-            Approve now
+            {t("rowApproveNow")}
             <ExternalLink className="h-3 w-3" />
           </Button>
           <a
@@ -4469,7 +4472,7 @@ function SandboxRow({
             type="button"
             onClick={() => setTsAuthUrl(null)}
             className="ml-auto shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
+            aria-label={t("dismiss")}
           >
             <X className="h-3 w-3" />
           </button>
@@ -4532,6 +4535,7 @@ function SandboxPreviewButton({
   projectId: string;
   sandbox: SandboxSummary;
 }) {
+  const t = useT("sandboxes");
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -4540,7 +4544,7 @@ function SandboxPreviewButton({
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ["sandboxes", projectId] });
       toast({
-        title: "Live preview ready",
+        title: t("previewReady"),
         description: data.previewUrl,
       });
       window.open(data.previewUrl, "_blank", "noopener");
@@ -4550,7 +4554,7 @@ function SandboxPreviewButton({
       // only the message leaves the user with "it failed" and nothing to act on.
       const log = err instanceof ApiError ? err.log : undefined;
       toast({
-        title: "Preview failed",
+        title: t("previewFailed"),
         description: log ? (
           <span className="flex flex-col gap-1">
             <span>{(err as Error).message}</span>
@@ -4580,18 +4584,18 @@ function SandboxPreviewButton({
           target="_blank"
           rel="noreferrer"
           className="flex items-center gap-1 rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20"
-          title={`Live app: ${sandbox.previewUrl}`}
+          title={t("previewLiveApp", { url: sandbox.previewUrl })}
         >
           <ExternalLink className="h-2.5 w-2.5" />
-          Live preview
+          {t("previewLive")}
         </a>
         <Button
           size="icon-sm"
           variant="ghost"
           onClick={() => stop.mutate()}
           disabled={stop.isPending}
-          aria-label="Stop preview"
-          title="Stop the app and the tunnel"
+          aria-label={t("previewStop")}
+          title={t("previewStopHint")}
         >
           <X className="h-3 w-3" />
         </Button>
@@ -4606,10 +4610,10 @@ function SandboxPreviewButton({
       className="gap-1.5"
       onClick={() => start.mutate()}
       disabled={start.isPending}
-      title="Run the app here and expose it on a public tunnel"
+      title={t("previewRunHint")}
     >
       {start.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-      {start.isPending ? "Starting…" : "Preview"}
+      {start.isPending ? t("previewStarting") : t("previewButton")}
     </Button>
   );
 }
@@ -4624,13 +4628,14 @@ const TASK_STATUS_STYLES: Record<string, string> = {
 };
 
 function ProjectTasksCard({ projectId }: { projectId: string }) {
+  const t = useT("sandboxes");
   const qc = useQueryClient();
 
   const tasks = useQuery({
     queryKey: ["tasks", projectId],
     queryFn: () => getTasks(projectId),
     refetchInterval: (query) =>
-      query.state.data?.some((t) => TASK_ACTIVE.includes(t.status))
+      query.state.data?.some((task) => TASK_ACTIVE.includes(task.status))
         ? 3000
         : false,
   });
@@ -4641,18 +4646,18 @@ function ProjectTasksCard({ projectId }: { projectId: string }) {
   });
 
   const list = tasks.data ?? [];
-  const active = list.filter((t) => TASK_ACTIVE.includes(t.status)).length;
+  const active = list.filter((task) => TASK_ACTIVE.includes(task.status)).length;
 
   return (
     <Card className="border-border/50">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm font-medium flex items-center gap-2">
           <Bot className="h-4 w-4 text-violet-400" />
-          Agent tasks
+          {t("tasksTitle")}
           {active > 0 && (
             <Badge variant="outline" className="gap-1 text-[10px]">
               <Loader2 className="h-2.5 w-2.5 animate-spin" />
-              {active} running
+              {t("tasksRunning", { count: active })}
             </Badge>
           )}
           <SoundToggle />
@@ -4661,16 +4666,17 @@ function ProjectTasksCard({ projectId }: { projectId: string }) {
       <CardContent className="space-y-2">
         {list.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            No tasks yet. Send a feature to a sandbox from the Features tab
-            (hover a feature → <span className="font-medium">Run</span>).
+            {t.rich("tasksEmpty", undefined, {
+              b: (c) => <span className="font-medium">{c}</span>,
+            })}
           </p>
         )}
-        {list.map((t) => (
+        {list.map((task) => (
           <TaskRow
-            key={t.id}
+            key={task.id}
             projectId={projectId}
-            task={t}
-            onRemove={() => removeMutation.mutate(t.id)}
+            task={task}
+            onRemove={() => removeMutation.mutate(task.id)}
             removing={removeMutation.isPending}
           />
         ))}
@@ -4682,6 +4688,7 @@ function ProjectTasksCard({ projectId }: { projectId: string }) {
 // Mutes the completion chime. Persisted in localStorage; read lazily on first
 // render (client-only component, so there's no SSR mismatch to worry about).
 function SoundToggle() {
+  const t = useT("sandboxes");
   const [enabled, setEnabled] = useState(() =>
     typeof window === "undefined" ? true : isSoundEnabled(),
   );
@@ -4692,9 +4699,9 @@ function SoundToggle() {
       variant="ghost"
       className="ml-auto"
       aria-label={
-        enabled ? "Mute task notifications" : "Unmute task notifications"
+        enabled ? t("soundMute") : t("soundUnmute")
       }
-      title={enabled ? "Sound on" : "Sound off"}
+      title={enabled ? t("soundOn") : t("soundOff")}
       onClick={() => {
         const next = !enabled;
         setEnabled(next);
@@ -4722,6 +4729,8 @@ function TaskRow({
   onRemove: () => void;
   removing: boolean;
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -4758,7 +4767,7 @@ function TaskRow({
           type="button"
           onClick={() => setExpanded((v) => !v)}
           className="text-muted-foreground hover:text-foreground"
-          aria-label={expanded ? "Hide output" : "Show output"}
+          aria-label={expanded ? t("taskHideOutput") : t("taskShowOutput")}
         >
           {expanded ? (
             <ChevronDown className="h-3.5 w-3.5" />
@@ -4776,7 +4785,9 @@ function TaskRow({
         >
           {active && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
           {task.status === "completed" && <Check className="h-2.5 w-2.5" />}
-          {active && task.phase ? `${task.status}: ${task.phase}` : task.status}
+          {active && task.phase
+            ? `${statusLabel(t, task.status)}: ${task.phase}`
+            : statusLabel(t, task.status)}
         </span>
         {task.prUrl && (
           <a
@@ -4786,7 +4797,7 @@ function TaskRow({
             className="flex items-center gap-1 rounded-full border border-violet-500/20 bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-300 hover:bg-violet-500/20"
           >
             <GitPullRequest className="h-2.5 w-2.5" />
-            View PR
+            {t("taskViewPr")}
           </a>
         )}
         {task.previewUrl && (
@@ -4795,10 +4806,10 @@ function TaskRow({
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-1 rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20"
-            title="Live app on the sandbox (public URL)"
+            title={t("taskLiveAppHint")}
           >
             <ExternalLink className="h-2.5 w-2.5" />
-            Live preview
+            {t("previewLive")}
           </a>
         )}
         {task.branch && (
@@ -4812,16 +4823,19 @@ function TaskRow({
           </Badge>
         )}
         <span className="ml-auto text-[10px] text-muted-foreground">
-          {formatDistanceToNow(new Date(task.createdAt), { addSuffix: true })}
+          {formatDistanceToNow(new Date(task.createdAt), {
+            addSuffix: true,
+            locale: t.locale === "es" ? es : undefined,
+          })}
         </span>
         <Button
           size="sm"
           variant="ghost"
           className="gap-1.5"
           onClick={() => setDetailsOpen(true)}
-          title="Prompt, metadata and the full execution log"
+          title={t("taskDetailsHint")}
         >
-          Details
+          {t("taskDetails")}
         </Button>
         {!active && task.branch && (
           <Button
@@ -4829,9 +4843,9 @@ function TaskRow({
             variant="outline"
             className="gap-1.5"
             onClick={() => setFollowUpOpen((v) => !v)}
-            title="Ask for changes — same branch, same PR, agent keeps its context"
+            title={t("taskFollowUpHint")}
           >
-            Follow up
+            {t("taskFollowUp")}
           </Button>
         )}
         {!active && (
@@ -4840,8 +4854,8 @@ function TaskRow({
             variant="ghost"
             onClick={onRemove}
             disabled={removing}
-            aria-label="Remove task from history"
-            title="Remove from history"
+            aria-label={t("taskRemoveAria")}
+            title={t("taskRemove")}
           >
             <X className="h-3.5 w-3.5" />
           </Button>
@@ -4865,7 +4879,7 @@ function TaskRow({
           <Textarea
             value={followUp}
             onChange={(e) => setFollowUp(e.target.value)}
-            placeholder="What should change? e.g. “Use #111 instead of pure black, and add a hover state.”"
+            placeholder={t("taskFollowUpPlaceholder")}
             rows={2}
             className="text-xs"
             autoFocus
@@ -4878,7 +4892,7 @@ function TaskRow({
               className="gap-1.5"
             >
               {followUpMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Send follow-up
+              {t("taskSendFollowUp")}
             </Button>
             <Button
               type="button"
@@ -4886,11 +4900,12 @@ function TaskRow({
               variant="ghost"
               onClick={() => setFollowUpOpen(false)}
             >
-              Cancel
+              {tc("cancel")}
             </Button>
             <span className="text-[10px] text-muted-foreground">
-              Continues on {task.branch}
-              {task.prUrl ? " — updates the same PR" : ""}
+              {task.prUrl
+                ? t("taskContinuesOnPr", { branch: task.branch ?? "" })
+                : t("taskContinuesOn", { branch: task.branch ?? "" })}
             </span>
           </div>
           {followUpMutation.isError && (
@@ -4904,7 +4919,7 @@ function TaskRow({
       {expanded && (
         <div className="min-w-0 border-t border-border/40 px-3 py-3">
           {detail.isLoading && (
-            <p className="text-xs text-muted-foreground">Loading report…</p>
+            <p className="text-xs text-muted-foreground">{t("taskLoadingReport")}</p>
           )}
           {detail.data?.result ? (
             // The agent answers in markdown — render it, don't dump it.
@@ -4913,8 +4928,8 @@ function TaskRow({
             !detail.isLoading && (
               <p className="text-xs text-muted-foreground">
                 {active
-                  ? "The agent is still working — open Details to follow the log."
-                  : "No report."}
+                  ? t("taskStillWorking")
+                  : t("taskNoReport")}
               </p>
             )
           )}
@@ -4953,6 +4968,7 @@ function TaskDetailsDialog({
   task: TaskSummary;
   active: boolean;
 }) {
+  const t = useT("sandboxes");
   const detail = useQuery({
     queryKey: ["task", projectId, task.id],
     queryFn: () => getTask(projectId, task.id),
@@ -4961,19 +4977,21 @@ function TaskDetailsDialog({
   });
 
   const meta: Array<[string, string]> = [
-    ["Sandbox", task.sandbox.name],
-    ["Branch", task.branch ?? "—"],
+    [t("taskMetaSandbox"), task.sandbox.name],
+    [t("taskMetaBranch"), task.branch ?? "—"],
     [
-      "Status",
-      active && task.phase ? `${task.status}: ${task.phase}` : task.status,
+      t("taskMetaStatus"),
+      active && task.phase
+        ? `${statusLabel(t, task.status)}: ${task.phase}`
+        : statusLabel(t, task.status),
     ],
-    ["Cost", task.costUsd != null ? `$${task.costUsd.toFixed(4)}` : "—"],
+    [t("taskMetaCost"), task.costUsd != null ? `$${task.costUsd.toFixed(4)}` : "—"],
     [
-      "Duration",
+      t("taskMetaDuration"),
       task.durationMs != null ? `${(task.durationMs / 1000).toFixed(1)}s` : "—",
     ],
-    ["Live preview", task.previewUrl ? "running" : "—"],
-    ["Working dir", task.workDir],
+    [t("previewLive"), task.previewUrl ? t("statusRunning") : "—"],
+    [t("taskMetaWorkDir"), task.workDir],
   ];
 
   return (
@@ -4982,7 +5000,7 @@ function TaskDetailsDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm">
             <Bot className="h-4 w-4 text-violet-400" />
-            {task.feature?.title ?? "Sandbox task"}
+            {task.feature?.title ?? t("taskDefaultTitle")}
           </DialogTitle>
         </DialogHeader>
 
@@ -5019,7 +5037,7 @@ function TaskDetailsDialog({
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center gap-1.5 text-xs break-all text-sky-300 hover:underline"
-                  title="The app this task produced, running on the sandbox (public URL)"
+                  title={t("taskPreviewHint")}
                 >
                   <Globe className="h-3.5 w-3.5 shrink-0" />
                   {task.previewUrl}
@@ -5030,7 +5048,7 @@ function TaskDetailsDialog({
 
           <div>
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Prompt
+              {t("taskPrompt")}
             </p>
             <pre className="max-h-32 overflow-y-auto rounded-md border border-border/50 bg-muted/30 p-2 text-[11px] leading-snug whitespace-pre-wrap text-muted-foreground">
               {task.prompt}
@@ -5039,13 +5057,13 @@ function TaskDetailsDialog({
 
           <div>
             <p className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Execution log
+              {t("taskExecutionLog")}
               {active && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
             </p>
             <AutoScrollLog
               text={
                 detail.data?.log ||
-                (detail.isLoading ? "Loading log…" : "No output yet.")
+                (detail.isLoading ? t("taskLoadingLog") : t("taskNoOutput"))
               }
               className="max-h-80 rounded-md border border-border/50 bg-muted/30"
             />
@@ -5066,6 +5084,7 @@ function SandboxHealthStrip({
   sandboxId: string;
   onShowLog: () => void;
 }) {
+  const t = useT("sandboxes");
   const health = useQuery({
     queryKey: ["sandbox-health", sandboxId],
     queryFn: () => getSandboxHealth(projectId, sandboxId),
@@ -5079,7 +5098,7 @@ function SandboxHealthStrip({
     return (
       <p className="flex items-center gap-1.5 px-3 pb-2 text-[10px] text-muted-foreground">
         <Loader2 className="h-2.5 w-2.5 animate-spin" />
-        Checking instance…
+        {t("healthChecking")}
       </p>
     );
   }
@@ -5126,10 +5145,10 @@ function SandboxHealthStrip({
           className={`flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] ${STYLES[s]}`}
           title={
             s === "pending"
-              ? `${label}: still installing on the instance`
+              ? t("healthPending", { label })
               : s === "fail"
-                ? `${label}: not available — check the bootstrap log`
-                : `${label}: ready`
+                ? t("healthFail", { label })
+                : t("healthReady", { label })
           }
         >
           {s === "ok" && <Check className="h-2.5 w-2.5" />}
@@ -5144,12 +5163,12 @@ function SandboxHealthStrip({
           onClick={onShowLog}
           className="text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
         >
-          installing… view log
+          {t("healthInstallingViewLog")}
         </button>
       )}
       {dirty > 0 && (
         <span className="text-[10px] text-muted-foreground" title={d.gitStatus}>
-          {dirty} uncommitted file{dirty !== 1 ? "s" : ""}
+          {t("healthUncommitted", { count: dirty })}
         </span>
       )}
     </div>
@@ -5181,6 +5200,8 @@ function SandboxLogs({
    */
   bootstrapTailable?: boolean;
 }) {
+  const t = useT("sandboxes");
+  const tc = useT("common");
   // "bootstrap" keeps its own query (it reports completion, which drives the
   // follow-along polling); the rest share the generic log route and need a
   // running instance. Mid-provision the host-side log is the one that always
@@ -5223,23 +5244,23 @@ function SandboxLogs({
   if (source === "terraform") {
     text =
       terraform.data?.log ||
-      (terraform.isLoading ? "Loading log…" : "No log yet.");
+      (terraform.isLoading ? t("taskLoadingLog") : t("logsNoLogYet"));
   } else if (source === "bootstrap") {
     // Checked before the !running guard: the bootstrap log is the whole story
     // of a provisioning instance, and it is readable then.
     text = !bootstrapTailable
-      ? "Waiting for the instance…"
+      ? t("logsWaitingInstance")
       : bootstrap.isError
-        ? `Could not read the instance log: ${(bootstrap.error as Error).message}`
+        ? t("logsCouldNotReadInstance", { error: (bootstrap.error as Error).message })
         : bootstrap.data?.log ||
-          (bootstrap.isLoading ? "Reading /var/log/nexus-bootstrap.log…" : "");
+          (bootstrap.isLoading ? t("logsReadingBootstrap") : "");
   } else if (!running) {
-    text = "The instance is not running.";
+    text = t("logsNotRunning");
   } else {
     text = instanceLog.isError
-      ? `Could not read the log: ${(instanceLog.error as Error).message}`
+      ? t("logsCouldNotRead", { error: (instanceLog.error as Error).message })
       : instanceLog.data?.log ||
-        (instanceLog.isLoading ? "Reading the log…" : "");
+        (instanceLog.isLoading ? t("logsReading") : "");
   }
 
   const refreshing = isInstanceLog
@@ -5256,7 +5277,7 @@ function SandboxLogs({
             key={s.id}
             active={source === s.id}
             onClick={() => setSource(s.id)}
-            label={s.label}
+            label={logSourceLabel(t, s.id, s.label)}
           />
         ))}
         {/* Same Sandbox.log field either way — terraform apply output for
@@ -5264,7 +5285,7 @@ function SandboxLogs({
         <LogTab
           active={source === "terraform"}
           onClick={() => setSource("terraform")}
-          label={isLocal ? "Provisioning" : "Terraform"}
+          label={isLocal ? t("logsProvisioning") : "Terraform"}
         />
         <div className="ml-auto flex items-center gap-2">
           {source === "bootstrap" && bootstrapTailable && (
@@ -5272,12 +5293,12 @@ function SandboxLogs({
               {bootstrap.data?.complete ? (
                 <>
                   <Check className="h-2.5 w-2.5 text-emerald-400" />
-                  finished
+                  {t("logsFinished")}
                 </>
               ) : (
                 <>
                   <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                  installing…
+                  {t("logsInstalling")}
                 </>
               )}
             </span>
@@ -5291,7 +5312,7 @@ function SandboxLogs({
                   onChange={(e) => setFollow(e.target.checked)}
                   className="h-3 w-3 accent-primary"
                 />
-                follow
+                {t("logsFollow")}
               </label>
               <button
                 type="button"
@@ -5299,7 +5320,7 @@ function SandboxLogs({
                 disabled={refreshing}
                 className="text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
-                {refreshing ? "refreshing…" : "refresh"}
+                {refreshing ? t("logsRefreshing") : tc("refresh").toLowerCase()}
               </button>
             </>
           )}
@@ -5316,8 +5337,7 @@ function SandboxLogs({
           <div className="mx-3 mt-2 space-y-0.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px]">
             <div className="flex items-center gap-1.5 text-amber-500">
               <AlertTriangle className="h-3 w-3 shrink-0" />
-              {bootstrap.data.warnings.length} warning
-              {bootstrap.data.warnings.length === 1 ? "" : "s"} during setup
+              {t("logsWarnings", { count: bootstrap.data.warnings.length })}
             </div>
             {bootstrap.data.warnings.map((w, i) => (
               <div
@@ -5336,7 +5356,7 @@ function SandboxLogs({
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px]">
           <Network className="h-3 w-3 shrink-0 text-amber-500" />
           <span className="text-muted-foreground">
-            Waiting for approval on your tailnet.
+            {t("logsWaitingApproval")}
           </span>
           <a
             href={bootstrap.data.tailscaleAuthUrl}
@@ -5351,6 +5371,14 @@ function SandboxLogs({
       <AutoScrollLog text={text} />
     </div>
   );
+}
+
+function logSourceLabel(t: Translator<"sandboxes">, id: SandboxLogSource, fallback: string): string {
+  if (id === "app") return t("logsSourceApp");
+  if (id === "tunnel") return t("logsSourceTunnel");
+  if (id === "bootstrap") return t("logsSourceBootstrap");
+  if (id === "stack") return t("stackServicesTitle");
+  return fallback;
 }
 
 function LogTab({

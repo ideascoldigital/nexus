@@ -18,6 +18,8 @@ import { GitHubAccountsSection } from "@/components/github/github-accounts-secti
 import { GitLabServersSection } from "@/components/gitlab/gitlab-servers-section";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { connectorById } from "@/lib/connectors";
 import { listConnectors } from "@/services/connectors";
 import { getSlackStatus, getTelegramBot } from "@/services/sandbox";
@@ -38,58 +40,51 @@ export type App = {
   connector?: boolean;
 };
 
-const COMMUNICATIONS: App[] = [
+const communications = (t: Translator<"settings">): App[] => [
   {
     id: "telegram",
     name: "Telegram",
-    tagline: "Notifications, and remote control from your phone",
-    steps: [
-      "In Telegram, talk to @BotFather and send /newbot. Copy the token it gives you.",
-      "Message your new bot /start, so it can write to you.",
-      "Paste the token here. The chat id is where notifications go by default — each project can pick its own.",
-    ],
+    tagline: t("channelsAccountsTelegramTagline"),
+    steps: [t("channelsAccountsTelegramStep1"), t("channelsAccountsTelegramStep2"), t("channelsAccountsTelegramStep3")],
     fields: [
-      { key: "telegram_bot_token", label: "Bot token", help: "From @BotFather", placeholder: "123456789:AAF…", secret: true },
-      { key: "telegram_chat_id", label: "Default chat id", help: "Message your bot /start to get it", placeholder: "123456789", secret: false },
+      { key: "telegram_bot_token", label: t("channelsAccountsBotToken"), help: t("channelsAccountsTelegramTokenHelp"), placeholder: "123456789:AAF…", secret: true },
+      { key: "telegram_chat_id", label: t("channelsAccountsTelegramChatId"), help: t("channelsAccountsTelegramChatIdHelp"), placeholder: "123456789", secret: false },
     ],
   },
   {
     id: "slack",
     name: "Slack",
-    tagline: "Channel notifications; reply in a thread to follow up",
-    steps: [
-      "Create an app at api.slack.com/apps with the bot scopes chat:write, files:write, channels:read, channels:manage, channels:history (and groups:read/history for private channels). Install it and copy the Bot token (xoxb-…).",
-      "For replies in threads: enable Socket Mode, create an app-level token with connections:write (xapp-…) and subscribe to message.channels / message.groups.",
-      "Invite the bot to the channel. Each project can pick its own channel.",
-    ],
+    tagline: t("channelsAccountsSlackTagline"),
+    steps: [t("channelsAccountsSlackStep1"), t("channelsAccountsSlackStep2"), t("channelsAccountsSlackStep3")],
     fields: [
-      { key: "slack_bot_token", label: "Bot token", help: "xoxb-…", placeholder: "xoxb-…", secret: true },
-      { key: "slack_app_token", label: "App token", help: "xapp-… — needed for replies in threads", placeholder: "xapp-…", secret: true },
-      { key: "slack_channel_id", label: "Default channel", help: "A name (#deploys) or an id", placeholder: "#nexux-notifications", secret: false },
+      { key: "slack_bot_token", label: t("channelsAccountsBotToken"), help: "xoxb-…", placeholder: "xoxb-…", secret: true },
+      { key: "slack_app_token", label: t("channelsAccountsSlackAppToken"), help: t("channelsAccountsSlackAppTokenHelp"), placeholder: "xapp-…", secret: true },
+      { key: "slack_channel_id", label: t("channelsAccountsSlackChannel"), help: t("channelsAccountsSlackChannelHelp"), placeholder: "#nexux-notifications", secret: false },
     ],
   },
   {
     id: "whatsapp",
     name: "WhatsApp (Simplifybot)",
-    tagline: "Bots send and read WhatsApp, and Nexus messages you — through simplifybot.co",
+    tagline: t("channelsAccountsWhatsappTagline"),
     connector: true,
   },
   {
     id: "elevenlabs-calls",
-    name: "Calls (ElevenLabs)",
-    tagline: "A voice agent calls your phone when a bot finishes, needs you or fails",
+    name: t("channelsAccountsCallsName"),
+    tagline: t("channelsAccountsCallsTagline"),
     connector: true,
   },
 ];
 
-const ACCOUNTS: App[] = [
-  { id: "github", name: "GitHub", tagline: "Import issues and pick repositories, with personal access tokens" },
-  { id: "gitlab", name: "GitLab", tagline: "gitlab.com and self-hosted servers, each with its URL and token" },
-  { id: "clickup", name: "ClickUp", tagline: "Work with tasks, lists and workspaces, through OAuth" },
+const accounts = (t: Translator<"settings">): App[] => [
+  { id: "github", name: "GitHub", tagline: t("channelsAccountsGithubTagline") },
+  { id: "gitlab", name: "GitLab", tagline: t("channelsAccountsGitlabTagline") },
+  { id: "clickup", name: "ClickUp", tagline: t("channelsAccountsClickupTagline") },
 ];
 
 export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accounts" }) {
-  const apps = kind === "communications" ? COMMUNICATIONS : ACCOUNTS;
+  const t = useT("settings");
+  const apps = kind === "communications" ? communications(t) : accounts(t);
   const [openId, setOpenId] = useState<string | null>(null);
   const status = useAppStatus();
   const connectors = useQuery({ queryKey: ["connectors"], queryFn: listConnectors });
@@ -100,7 +95,7 @@ export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accoun
       <div className="space-y-5">
         <button type="button" onClick={() => setOpenId(null)} className="flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground">
           <ChevronLeft className="h-3.5 w-3.5" />
-          All {kind === "communications" ? "channels" : "accounts"}
+          {kind === "communications" ? t("channelsAccountsAllChannels") : t("channelsAccountsAllAccounts")}
         </button>
         <div className="flex items-center gap-3">
           <AppIcon id={open.id} size={48} />
@@ -109,7 +104,7 @@ export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accoun
             <p className="text-[12.5px] text-muted-foreground">{open.tagline}</p>
           </div>
           {status[open.id]?.connected && (
-            <span className="text-[12.5px] font-medium text-emerald-500">{status[open.id]?.as ?? "Connected"}</span>
+            <span className="text-[12.5px] font-medium text-emerald-500">{status[open.id]?.as ?? t("channelsAccountsConnected")}</span>
           )}
         </div>
         {open.connector ? (
@@ -149,9 +144,9 @@ export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accoun
               <span className="block truncate text-[12px] text-muted-foreground">{s?.connected && s.as ? s.as : a.tagline}</span>
             </span>
             {s?.connected ? (
-              <span className="shrink-0 px-3 text-[12.5px] font-medium text-emerald-500">Connected</span>
+              <span className="shrink-0 px-3 text-[12.5px] font-medium text-emerald-500">{t("channelsAccountsConnected")}</span>
             ) : (
-              <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">Connect</span>
+              <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">{t("channelsAccountsConnect")}</span>
             )}
           </button>
         );
@@ -162,6 +157,7 @@ export function ChannelsAndAccounts({ kind }: { kind: "communications" | "accoun
 
 /** Who each app is connected as, for the list's Connected / Connect. */
 function useAppStatus(): Record<string, { connected: boolean; as: string | null } | undefined> {
+  const t = useT("settings");
   const telegram = useQuery({ queryKey: ["telegram-bot"], queryFn: getTelegramBot, staleTime: 60_000 });
   const slack = useQuery({ queryKey: ["slack-status"], queryFn: getSlackStatus, staleTime: 60_000 });
   const count = (url: string) => async () => {
@@ -176,16 +172,16 @@ function useAppStatus(): Record<string, { connected: boolean; as: string | null 
     const c = connectors.data?.find((x) => x.id === id);
     return c ? { connected: c.connected, as: null } : undefined;
   };
-  const n = (v: number | undefined, one: string) =>
-    v ? { connected: true, as: v === 1 ? `1 ${one}` : `${v} ${one}s` } : { connected: false, as: null };
+  const n = (v: number | undefined, key: "channelsAccountsAccounts" | "channelsAccountsServers") =>
+    v ? { connected: true, as: t(key, { count: v }) } : { connected: false, as: null };
   return {
     telegram: telegram.data
       ? { connected: telegram.data.configured, as: telegram.data.username ? `@${telegram.data.username}` : null }
       : undefined,
     slack: slack.data ? { connected: slack.data.configured, as: slack.data.team } : undefined,
-    github: n(github.data, "account"),
-    gitlab: n(gitlab.data, "server"),
-    clickup: n(clickup.data, "account"),
+    github: n(github.data, "channelsAccountsAccounts"),
+    gitlab: n(gitlab.data, "channelsAccountsServers"),
+    clickup: n(clickup.data, "channelsAccountsAccounts"),
     whatsapp: connector("whatsapp"),
     "elevenlabs-calls": connector("elevenlabs-calls"),
   };
@@ -198,6 +194,8 @@ const field =
 export function KeysForm({ app }: { app: App }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const settings = useQuery({
     queryKey: ["settings"],
     queryFn: async () => {
@@ -219,7 +217,7 @@ export function KeysForm({ app }: { app: App }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, value, provider: app.providerName ?? app.id, isActive: true }),
       });
-      if (!res.ok) throw new Error("Could not save it");
+      if (!res.ok) throw new Error(t("channelsAccountsSaveFailed"));
     },
     onSuccess: (_d, { key }) => {
       setDraft((d) => {
@@ -228,9 +226,9 @@ export function KeysForm({ app }: { app: App }) {
         return next;
       });
       refresh();
-      toast({ title: "Saved" });
+      toast({ title: t("channelsAccountsSaved") });
     },
-    onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("channelsAccountsNotSaved"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const remove = useMutation({
     mutationFn: async (key: string) => {
@@ -279,7 +277,7 @@ export function KeysForm({ app }: { app: App }) {
                   />
                   <Button type="submit" size="sm" className="h-9 shrink-0 rounded-lg" disabled={!(draft[f.key] ?? "").trim() || save.isPending}>
                     {save.isPending && save.variables?.key === f.key && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Save
+                    {tc("save")}
                   </Button>
                   {current && (
                     <Button
@@ -295,7 +293,7 @@ export function KeysForm({ app }: { app: App }) {
                         })
                       }
                     >
-                      Cancel
+                      {tc("cancel")}
                     </Button>
                   )}
                 </form>
@@ -309,14 +307,14 @@ export function KeysForm({ app }: { app: App }) {
                     onClick={() => setDraft((d) => ({ ...d, [f.key]: "" }))}
                     className="text-[12px] text-muted-foreground hover:text-foreground"
                   >
-                    Replace
+                    {t("channelsAccountsReplace")}
                   </button>
                   <button
                     type="button"
                     onClick={() => remove.mutate(f.key)}
                     className="text-[12px] text-muted-foreground hover:text-destructive"
                   >
-                    Remove
+                    {tc("remove")}
                   </button>
                 </div>
               )}

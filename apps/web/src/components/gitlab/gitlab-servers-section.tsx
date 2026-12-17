@@ -52,6 +52,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { type GitLabAccount, instanceHost } from "./gitlab-shared";
 
 interface SavedCredential {
@@ -72,6 +73,8 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
   const [credentialId, setCredentialId] = useState("");
   const [pat, setPat] = useState("");
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: credentials = [] } = useQuery<SavedCredential[]>({
     queryKey: ["cloud-credentials"],
@@ -100,7 +103,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
       if (!res.ok) {
         const err = await res.json();
         throw new Error(
-          typeof err.error === "string" ? err.error : "Failed to add server",
+          typeof err.error === "string" ? err.error : t("glServerAddFailed"),
         );
       }
       // 201 created a server, 200 re-registered one that was already there.
@@ -109,11 +112,11 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
     onSuccess: ({ account, created }) => {
       toast({
         title: created
-          ? "GitLab server connected"
-          : `Updated the existing server for ${account.label}`,
+          ? t("glServerConnectedToast")
+          : t("glServerUpdatedToast", { label: account.label }),
         description: created
           ? undefined
-          : "That instance and token were already registered, so the entry was refreshed instead of duplicated.",
+          : t("glServerUpdatedBody"),
       });
       setOpen(false);
       setBaseUrl(DEFAULT_BASE_URL);
@@ -124,7 +127,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
     },
     onError: (err: Error) => {
       toast({
-        title: "Could not connect",
+        title: t("glServerConnectFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -149,27 +152,24 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger nativeButton render={<Button size="sm" />}>
         <Plus className="h-4 w-4 mr-1.5" />
-        Add Server
+        {t("glServerAdd")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BrandIcon brand="gitlab" className="h-5 w-5" />
-            Connect a GitLab server
+            {t("glServerConnectTitle")}
           </DialogTitle>
           <DialogDescription>
-            Point Nexus at gitlab.com or any self-hosted instance. A GitLab
-            credential you already saved for cloning works as-is — it needs the{" "}
-            <code className="text-xs bg-muted px-1 py-0.5 rounded">
-              read_api
-            </code>{" "}
-            scope to read issues.
+            {t.rich("glServerConnectHelp", undefined, {
+              code: (c) => <code className="text-xs bg-muted px-1 py-0.5 rounded">{c}</code>,
+            })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label htmlFor="gitlab-url">Instance URL</Label>
+            <Label htmlFor="gitlab-url">{t("glServerInstanceUrl")}</Label>
             <Input
               id="gitlab-url"
               placeholder="https://gitlab.example.com"
@@ -179,37 +179,38 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
               autoComplete="off"
             />
             <p className="text-xs text-muted-foreground">
-              The address you open in a browser. Paths and a trailing{" "}
-              <code className="text-[10px]">/api/v4</code> are trimmed for you.
+              {t.rich("glServerInstanceUrlHint", undefined, {
+                code: (c) => <code className="text-[10px]">{c}</code>,
+              })}
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="gitlab-label">Label</Label>
+            <Label htmlFor="gitlab-label">{t("accountLabel")}</Label>
             <Input
               id="gitlab-label"
-              placeholder="e.g. Work GitLab, gitlab.com"
+              placeholder={t("glServerLabelPlaceholder")}
               value={label}
               onChange={(e) => setLabel(e.target.value)}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="gitlab-credential">Token</Label>
+            <Label htmlFor="gitlab-credential">{t("glServerToken")}</Label>
             <Select
               value={credentialId}
               onValueChange={(v) => setCredentialId(v ?? "")}
             >
               <SelectTrigger id="gitlab-credential">
-                <SelectValue placeholder="Paste a token instead">
+                <SelectValue placeholder={t("glServerPasteToken")}>
                   {(v: unknown) =>
                     credentials.find((c) => c.id === v)?.name ??
-                    "Paste a token instead"
+                    t("glServerPasteToken")
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">Paste a token instead</SelectItem>
+                <SelectItem value="">{t("glServerPasteToken")}</SelectItem>
                 {credentials.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.name}
@@ -220,8 +221,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
             </Select>
             {credentials.length === 0 && (
               <p className="text-xs text-muted-foreground">
-                No saved GitLab credentials yet — add one under Cloud &amp; Git
-                credentials to reuse it here.
+                {t("glServerNoCredentials")}
               </p>
             )}
           </div>
@@ -238,7 +238,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
                 autoComplete="off"
               />
               <p className="text-xs text-muted-foreground">
-                Stored locally and never sent anywhere but this instance.
+                {t("glServerTokenStoredLocally")}
                 {tokenUrl && (
                   <>
                     {" "}
@@ -248,7 +248,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-primary hover:underline"
                     >
-                      Create one
+                      {t("glServerCreateToken")}
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </>
@@ -260,7 +260,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => mutation.mutate()}
@@ -269,7 +269,7 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
             {mutation.isPending && (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             )}
-            Connect
+            {t("accountConnect")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -279,6 +279,8 @@ function AddServerDialog({ onSuccess }: { onSuccess: () => void }) {
 
 function ServerRow({ account }: { account: GitLabAccount }) {
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
   const queryClient = useQueryClient();
 
   const refreshMutation = useMutation({
@@ -288,17 +290,17 @@ function ServerRow({ account }: { account: GitLabAccount }) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Validation failed");
+        throw new Error(err.error || t("accountValidationFailed"));
       }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Server re-validated" });
+      toast({ title: t("glServerRevalidatedToast") });
       queryClient.invalidateQueries({ queryKey: ["gitlab-accounts"] });
     },
     onError: (err: Error) => {
       toast({
-        title: "Error",
+        title: tc("error"),
         description: err.message,
         variant: "destructive",
       });
@@ -311,15 +313,15 @@ function ServerRow({ account }: { account: GitLabAccount }) {
       const res = await fetch(`/api/gitlab/accounts/${account.id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("Failed to remove server");
+      if (!res.ok) throw new Error(t("glServerRemoveFailed"));
     },
     onSuccess: () => {
-      toast({ title: "Server removed" });
+      toast({ title: t("glServerRemovedToast") });
       queryClient.invalidateQueries({ queryKey: ["gitlab-accounts"] });
     },
     onError: (err: Error) => {
       toast({
-        title: "Error",
+        title: tc("error"),
         description: err.message,
         variant: "destructive",
       });
@@ -361,12 +363,17 @@ function ServerRow({ account }: { account: GitLabAccount }) {
             ) : (
               <AlertCircle className="h-3 w-3 mr-1" />
             )}
-            {account.status}
+            {account.status === "connected"
+              ? t("accountStatusConnected")
+              : account.status === "error"
+                ? t("accountStatusError")
+                : account.status}
           </Badge>
         </div>
         <p className="text-xs text-muted-foreground truncate">
           {instanceHost(account)}
-          {meta?.credentialId ? " · saved credential" : " · pasted token"}
+          {" · "}
+          {meta?.credentialId ? t("glServerSavedCredential") : t("glServerPastedToken")}
         </p>
       </div>
 
@@ -376,7 +383,7 @@ function ServerRow({ account }: { account: GitLabAccount }) {
           size="sm"
           onClick={() => refreshMutation.mutate()}
           disabled={refreshMutation.isPending}
-          title="Re-validate token"
+          title={t("accountRevalidate")}
         >
           {refreshMutation.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -400,21 +407,20 @@ function ServerRow({ account }: { account: GitLabAccount }) {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove GitLab server?</AlertDialogTitle>
+              <AlertDialogTitle>{t("glServerRemoveTitle")}</AlertDialogTitle>
               <AlertDialogDescription>
-                This removes <strong>{account.label}</strong> and its cached
-                issues. Features already imported from it stay, but lose the
-                link back to the issue they came from. A saved credential this
-                server borrows its token from is not touched.
+                {t.rich("glServerRemoveBody", { label: account.label }, {
+                  b: (c) => <strong>{c}</strong>,
+                })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => deleteMutation.mutate()}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Remove
+                {tc("remove")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -430,6 +436,7 @@ function ServerRow({ account }: { account: GitLabAccount }) {
  */
 export function GitLabServersSection({ bare = false }: { bare?: boolean } = {}) {
   const queryClient = useQueryClient();
+  const t = useT("integrations");
 
   const { data: accounts = [], isLoading } = useQuery<GitLabAccount[]>({
     queryKey: ["gitlab-accounts"],
@@ -450,11 +457,10 @@ export function GitLabServersSection({ bare = false }: { bare?: boolean } = {}) 
           <div className={bare ? "sr-only" : undefined}>
             <CardTitle className="flex items-center gap-2">
               <BrandIcon brand="gitlab" className="h-5 w-5" />
-              GitLab Servers
+              {t("glServersTitle")}
             </CardTitle>
             <CardDescription className="mt-1">
-              gitlab.com and self-hosted instances, each with its own URL and
-              token, to import issues into your projects.
+              {t("glServersDescription")}
             </CardDescription>
           </div>
           <AddServerDialog onSuccess={refresh} />
@@ -464,7 +470,7 @@ export function GitLabServersSection({ bare = false }: { bare?: boolean } = {}) 
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Loading servers...
+            {t("glServersLoading")}
           </div>
         ) : accounts.length === 0 ? (
           <div className="py-8 text-center">
@@ -473,10 +479,10 @@ export function GitLabServersSection({ bare = false }: { bare?: boolean } = {}) 
               className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3"
             />
             <p className="text-sm text-muted-foreground">
-              No GitLab servers connected yet.
+              {t("glServersEmpty")}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Add one to start importing issues.
+              {t("glServersEmptyHint")}
             </p>
           </div>
         ) : (

@@ -10,6 +10,7 @@ import { PrismAsyncLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
 
 function copyToClipboard(text: string) {
   void navigator.clipboard?.writeText(text).catch(() => undefined);
@@ -36,6 +37,8 @@ const ALIASES: Record<string, string> = {
 };
 
 export function CodeBlock({ code, language }: { code: string; language?: string | null }) {
+  const t = useT("layout");
+  const tc = useT("common");
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState(false);
   const lang = (language ?? "").toLowerCase();
@@ -58,12 +61,12 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
           type="button"
           onClick={() => setWrap((w) => !w)}
           className={cn(button, wrap && "bg-accent text-foreground")}
-          aria-label={wrap ? "Don't wrap lines" : "Wrap lines"}
-          title={wrap ? "Don't wrap lines" : "Wrap lines"}
+          aria-label={wrap ? t("codeNoWrap") : t("codeWrap")}
+          title={wrap ? t("codeNoWrap") : t("codeWrap")}
         >
           <WrapText className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onClick={copy} className={button} aria-label={copied ? "Copied" : "Copy code"} title={copied ? "Copied" : "Copy"}>
+        <button type="button" onClick={copy} className={button} aria-label={copied ? tc("copied") : t("codeCopy")} title={copied ? tc("copied") : tc("copy")}>
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
       </div>

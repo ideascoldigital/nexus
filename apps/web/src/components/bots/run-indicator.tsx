@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
 import { MarkdownReport } from "@/components/ui/markdown-report";
+import { useT } from "@/i18n/provider";
 import { draftBody } from "@/lib/run-draft-view";
 
 export function WorkingDots({ color }: { color: string }) {
@@ -54,6 +55,7 @@ export function LiveReply({
   /** The chat's own reply bubble around the text. */
   bubble: (content: ReactNode) => ReactNode;
 }) {
+  const t = useT("bots");
   const { data } = useQuery({
     queryKey: ["run-draft", runId],
     queryFn: async () => {
@@ -91,7 +93,7 @@ export function LiveReply({
       )}
       <div className="flex items-center gap-2 px-1 text-[11.5px] text-muted-foreground">
         <BotAvatar shape={bot.shape} color={bot.color} size={16} />
-        <span className="nexux-shimmer">Typing…</span>
+        <span className="nexux-shimmer">{t("runIndicatorTyping")}</span>
       </div>
     </div>
   );

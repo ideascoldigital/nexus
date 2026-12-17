@@ -26,6 +26,7 @@ import {
 
 
 import { NAV_ITEMS as NAV } from "@/components/layout/nav-items";
+import { useT } from "@/i18n/provider";
 
 const STORAGE_KEY = "nexux:sidebar-collapsed";
 
@@ -50,6 +51,7 @@ const collapsedStore = {
 
 export function WorkspaceSidebar() {
   const pathname = usePathname();
+  const t = useT("layout");
   const collapsed = useSyncExternalStore(
     collapsedStore.subscribe,
     collapsedStore.get,
@@ -88,16 +90,17 @@ export function WorkspaceSidebar() {
 
       {!collapsed && (
         <div className="px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70">
-          Workspace
+          {t("sidebarWorkspace")}
         </div>
       )}
 
       {NAV.map((n) => {
         const active = isActive(n.href);
+        const label = t(n.labelKey);
         const link = (
           <Link
             href={n.href}
-            aria-label={collapsed ? n.label : undefined}
+            aria-label={collapsed ? label : undefined}
             className={`flex items-center gap-2.5 rounded-lg py-2 text-[13.5px] transition-colors ${
               collapsed ? "justify-center px-0" : "px-3"
             } ${
@@ -112,14 +115,14 @@ export function WorkspaceSidebar() {
               }`}
               strokeWidth={1.75}
             />
-            {!collapsed && n.label}
+            {!collapsed && label}
           </Link>
         );
         // Collapsed, the icon is all there is — name it on hover.
         return collapsed ? (
           <Tooltip key={n.href}>
             <TooltipTrigger render={link} />
-            <TooltipContent side="right">{n.label}</TooltipContent>
+            <TooltipContent side="right">{label}</TooltipContent>
           </Tooltip>
         ) : (
           <Fragment key={n.href}>{link}</Fragment>
@@ -145,7 +148,7 @@ export function WorkspaceSidebar() {
               <button
                 type="button"
                 onClick={toggle}
-                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-label={collapsed ? t("sidebarExpand") : t("sidebarCollapse")}
                 aria-expanded={!collapsed}
                 className={`flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground ${
                   collapsed ? "" : "ml-auto"
@@ -160,7 +163,7 @@ export function WorkspaceSidebar() {
             }
           />
           <TooltipContent side="right">
-            {collapsed ? "Expand" : "Collapse"} sidebar · ⌘B
+            {collapsed ? t("sidebarExpand") : t("sidebarCollapse")} · ⌘B
           </TooltipContent>
         </Tooltip>
       </div>

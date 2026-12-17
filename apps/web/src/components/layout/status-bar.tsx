@@ -19,6 +19,7 @@ import { ArrowUpCircle, Check, Loader2, Sparkles } from "lucide-react";
 import { OPEN_ASSISTANT_EVENT } from "@/components/assistant/assistant-panel";
 import { SystemMeters } from "@/components/layout/system-meters";
 import { ZoomControl } from "@/components/layout/zoom-control";
+import { useT } from "@/i18n/provider";
 import { getVersion, type AppVersion } from "@/services/hosts";
 import {
   checkUpdates,
@@ -37,6 +38,7 @@ function UpdateBadge({ native }: { native: boolean }) {
   const [phase, setPhase] = useState<InstallPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
+  const t = useT("layout");
 
   useEffect(() => {
     let cancelled = false;
@@ -65,10 +67,10 @@ function UpdateBadge({ native }: { native: boolean }) {
     return (
       <span
         className="flex items-center gap-1"
-        title={`Nexus ${status.current} is up to date.`}
+        title={t("statusUpToDateTitle", { current: status.current })}
       >
         <Check className="size-3" aria-hidden />
-        up to date
+        {t("statusUpToDate")}
       </span>
     );
   }
@@ -81,10 +83,10 @@ function UpdateBadge({ native }: { native: boolean }) {
         target="_blank"
         rel="noreferrer"
         className="tap-target flex items-center gap-1 rounded-sm px-1 font-medium text-amber-600 hover:bg-accent dark:text-amber-500"
-        title={`Update from ${status.current} to ${status.latest} — open the release to download.`}
+        title={t("statusUpdateLinkTitle", { current: status.current, latest: status.latest })}
       >
         <ArrowUpCircle className="size-3" aria-hidden />
-        {status.tag} available
+        {t("statusAvailable", { tag: status.tag })}
       </a>
     );
   }
@@ -115,18 +117,18 @@ function UpdateBadge({ native }: { native: boolean }) {
 
   const label =
     phase === "installing"
-      ? "installing…"
+      ? t("statusInstalling")
       : phase === "done"
-        ? "restart to finish"
+        ? t("statusRestartToFinish")
         : phase === "error"
-          ? "update failed — retry"
-          : `${status.tag} available — install`;
+          ? t("statusUpdateFailedRetry")
+          : t("statusAvailableInstall", { tag: status.tag });
   const title =
     phase === "error"
-      ? `Update failed: ${error}`
+      ? t("statusUpdateFailed", { error: error ?? "" })
       : phase === "done"
-        ? `${doneMessage ?? "Installed."} Click to restart now.`
-        : `Download and install ${status.tag} (currently ${status.current}).`;
+        ? t("statusDoneTitle", { message: doneMessage ?? t("statusInstalled") })
+        : t("statusInstallTitle", { tag: status.tag, current: status.current });
 
   return (
     <button
@@ -180,6 +182,7 @@ function useExternalLinkBridge(native: boolean) {
 export function StatusBar() {
   const [version, setVersion] = useState<AppVersion | null>(null);
   const native = version?.native === true;
+  const t = useT("layout");
 
   useEffect(() => {
     let cancelled = false;
@@ -214,23 +217,29 @@ export function StatusBar() {
         type="button"
         onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_EVENT))}
         className="flex items-center gap-1 hover:text-foreground"
-        title="Open the assistant (⌘I)"
+        title={`${t("statusOpenAssistant")} (⌘I)`}
       >
-        <Sparkles className="h-3 w-3" /> Assistant
+        <Sparkles className="h-3 w-3" /> {t("statusAssistant")}
       </button>
       <ZoomControl />
       <UpdateBadge native={native} />
       {version && (
         <span
           className="flex items-center gap-1"
-          title={`Version ${version.version}${version.gitSha ? ` · commit ${version.gitSha}` : ""}${version.builtAt ? ` · built ${version.builtAt}` : ""}`}
+          title={[
+            t("statusVersion", { version: version.version }),
+            version.gitSha ? t("statusCommit", { sha: version.gitSha }) : null,
+            version.builtAt ? t("statusBuilt", { at: version.builtAt }) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         >
           <a
             href={version.releaseUrl}
             target="_blank"
             rel="noreferrer"
             className="tap-target rounded-sm px-1 font-medium hover:bg-accent hover:text-foreground"
-            title={`Open release v${version.version} on GitHub`}
+            title={t("statusOpenRelease", { version: version.version })}
           >
             v{version.version}
           </a>
@@ -240,7 +249,7 @@ export function StatusBar() {
               target="_blank"
               rel="noreferrer"
               className="tap-target rounded-sm px-1 font-mono hover:bg-accent hover:text-foreground"
-              title={`Open commit ${version.gitSha} on GitHub`}
+              title={t("statusOpenCommit", { sha: version.gitSha })}
             >
               @{version.gitSha.slice(0, 7)}
             </a>

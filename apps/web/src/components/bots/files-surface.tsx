@@ -37,6 +37,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/ui/resize-handle";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 
 // CodeMirror touches the DOM at import: client only.
@@ -216,6 +217,8 @@ export function FilesSurface({
   /** Open a file as a panel tab of its own. */
   onOpenApart?: (file: FileRef) => void;
 }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const srcKey = sourceKey(source);
   const api = useMemo(() => fileApi(source), [srcKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const qc = useQueryClient();
@@ -232,8 +235,8 @@ export function FilesSurface({
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(query.trim()), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebounced(query.trim()), 250);
+    return () => clearTimeout(timer);
   }, [query]);
   useEffect(() => {
     writeMemory(srcKey, { open, active, expanded: [...expanded], width, explorer });
@@ -272,7 +275,7 @@ export function FilesSurface({
   };
   const closeFile = (f: FileRef) => {
     const key = refKey(f);
-    if (dirty[key] && !window.confirm(`Discard your unsaved changes to ${baseName(f.path)}?`)) return;
+    if (dirty[key] && !window.confirm(t("filesDiscardConfirm", { name: baseName(f.path) }))) return;
     drafts.delete(`${srcKey}|${key}`);
     dropTab(key);
   };
@@ -291,7 +294,7 @@ export function FilesSurface({
 
   if (roots.isLoading) return <Centered><Loader2 className="h-4 w-4 animate-spin" /></Centered>;
   if (roots.isError) return <Centered>{(roots.error as Error).message}</Centered>;
-  if (!roots.data?.length) return <Centered>None of this project&apos;s repositories is on this Mac yet.</Centered>;
+  if (!roots.data?.length) return <Centered>{t("filesNoRepos")}</Centered>;
 
   const showExplorer = explorer;
   const showEditor = !narrow || !explorer;
@@ -310,14 +313,14 @@ export function FilesSurface({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-                placeholder="Search names and content"
+                placeholder={t("filesSearchPlaceholder")}
                 className="h-7 w-full rounded-md border border-input bg-transparent pr-6 pl-7 text-[12px] outline-none focus:border-ring"
               />
               {query && (
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  aria-label="Clear the search"
+                  aria-label={t("filesClearSearch")}
                   className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-3 w-3" />
@@ -328,8 +331,8 @@ export function FilesSurface({
               size="icon-sm"
               variant="ghost"
               className="rounded-md"
-              title="Refresh"
-              aria-label="Refresh"
+              title={tc("refresh")}
+              aria-label={tc("refresh")}
               onClick={() => {
                 void qc.invalidateQueries({ queryKey: ["files-dir", srcKey] });
                 void qc.invalidateQueries({ queryKey: ["files-search", srcKey] });
@@ -338,7 +341,7 @@ export function FilesSurface({
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
             {(!narrow || open.length > 0) && (
-              <Button size="icon-sm" variant="ghost" className="rounded-md" title="Hide the files" aria-label="Hide the files" onClick={() => setExplorer(false)}>
+              <Button size="icon-sm" variant="ghost" className="rounded-md" title={t("filesHide")} aria-label={t("filesHide")} onClick={() => setExplorer(false)}>
                 <PanelLeftClose className="h-3.5 w-3.5" />
               </Button>
             )}
@@ -396,7 +399,7 @@ export function FilesSurface({
           {!narrow && (
             <ResizeHandle
               side="right"
-              label="Resize the files"
+              label={t("filesResize")}
               className="-right-1.5"
               onResize={(x) => {
                 const left = rootRef.current?.getBoundingClientRect().left ?? 0;
@@ -415,8 +418,8 @@ export function FilesSurface({
               <button
                 type="button"
                 onClick={() => setExplorer(true)}
-                title="Show the files"
-                aria-label="Show the files"
+                title={t("filesShow")}
+                aria-label={t("filesShow")}
                 className="flex shrink-0 items-center px-2 text-muted-foreground hover:text-foreground"
               >
                 <PanelLeftOpen className="h-3.5 w-3.5" />
@@ -448,7 +451,7 @@ export function FilesSurface({
                     <button
                       type="button"
                       onClick={() => closeFile(f)}
-                      aria-label={`Close ${baseName(f.path)}`}
+                      aria-label={t("panelCloseTab", { label: baseName(f.path) })}
                       className="flex h-4 w-4 items-center justify-center rounded hover:bg-accent"
                     >
                       {dirty[key] ? (
@@ -483,9 +486,9 @@ export function FilesSurface({
             })}
             {!open.length && (
               <Centered>
-                Pick a file to open it here.
+                {t("filesPickHint")}
                 <br />
-                ⌘-click opens it apart, in a tab of its own.
+                {t("filesPickApartHint")}
               </Centered>
             )}
           </div>
@@ -522,6 +525,7 @@ type TreeProps = {
 };
 
 function TreeDir(p: TreeProps) {
+  const t = useT("botPanel");
   const listing = useQuery({
     queryKey: ["files-dir", p.srcKey, p.root, p.dir],
     queryFn: () => p.api.list(p.root, p.dir),
@@ -578,7 +582,7 @@ function TreeDir(p: TreeProps) {
             <button
               type="button"
               disabled={e.secret}
-              title={e.secret ? "May hold secrets — not shown here" : rel}
+              title={e.secret ? t("filesSecret") : rel}
               onClick={(ev) => (ev.metaKey || ev.ctrlKey ? p.onOpenApart(f) : p.onOpen(f))}
               style={{ paddingLeft: 8 + p.depth * 12 + 16 }}
               className={cn(
@@ -594,8 +598,8 @@ function TreeDir(p: TreeProps) {
               <button
                 type="button"
                 onClick={() => p.onOpenApart(f)}
-                title="Open apart"
-                aria-label={`Open ${e.name} apart`}
+                title={t("filesOpenApart")}
+                aria-label={t("filesOpenApartOf", { name: e.name })}
                 className="absolute top-1/2 right-1.5 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover:block hover:bg-background hover:text-foreground"
               >
                 <SquareArrowOutUpRight className="h-3 w-3" />
@@ -606,7 +610,7 @@ function TreeDir(p: TreeProps) {
       })}
       {listing.data?.length === 0 && (
         <div style={pad(p.depth + 1)} className="py-1 text-[11.5px] text-muted-foreground italic">
-          empty
+          {t("filesEmptyDir")}
         </div>
       )}
     </>
@@ -643,6 +647,7 @@ function SearchResults({
   onOpen: (f: FileRef, line?: number) => void;
   onOpenApart: (f: FileRef) => void;
 }) {
+  const t = useT("botPanel");
   const results = useQuery({
     queryKey: ["files-search", srcKey, query],
     queryFn: () => Promise.all(roots.map(async (root): Promise<SearchResult> => ({ root, ...(await api.search(root.id, query)) }))),
@@ -650,7 +655,7 @@ function SearchResults({
   if (results.isLoading) {
     return (
       <div className="flex items-center gap-2 px-3 py-2 text-[12px] text-muted-foreground">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching…
+        <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("filesSearching")}
       </div>
     );
   }
@@ -663,7 +668,7 @@ function SearchResults({
     for (const h of r.matches) byFile.set(h.path, [...(byFile.get(h.path) ?? []), h]);
     return [...byFile.entries()].map(([path, hits]) => ({ root: r.root, path, hits }));
   });
-  if (!names.length && !grouped.length) return <p className="px-3 py-2 text-[12px] text-muted-foreground">Nothing matches “{query}”.</p>;
+  if (!names.length && !grouped.length) return <p className="px-3 py-2 text-[12px] text-muted-foreground">{t("filesNoMatch", { query })}</p>;
   const where = (root: Root, path: string) => {
     const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
     return [many ? root.label : "", dir].filter(Boolean).join(" · ");
@@ -673,7 +678,7 @@ function SearchResults({
     <div className="space-y-2 pb-2">
       {names.length > 0 && (
         <section>
-          <h4 className="px-3 py-1 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase">Files · {names.length}</h4>
+          <h4 className="px-3 py-1 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase">{t("filesNameHits", { count: names.length })}</h4>
           {names.map(({ root, path }) => (
             <button
               key={`${root.id}\u0000${path}`}
@@ -694,7 +699,7 @@ function SearchResults({
       {grouped.length > 0 && (
         <section>
           <h4 className="px-3 py-1 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase">
-            In content · {hitCount} in {grouped.length} {grouped.length === 1 ? "file" : "files"}
+            {t("filesContentHits", { count: grouped.length, hits: hitCount })}
           </h4>
           {grouped.map(({ root, path, hits }) => (
             <div key={`${root.id}\u0000${path}`} className="mb-1">
@@ -748,6 +753,8 @@ function FileDocument({
   onDirty: (dirty: boolean) => void;
   onOpenApart?: () => void;
 }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const qc = useQueryClient();
   const draftKey = `${srcKey}|${refKey(file)}`;
   const readKey = ["files-read", srcKey, file.root, file.path];
@@ -811,19 +818,19 @@ function FileDocument({
         </span>
         {save.isPending ? (
           <span className="flex items-center gap-1">
-            <Loader2 className="h-3 w-3 animate-spin" /> Saving…
+            <Loader2 className="h-3 w-3 animate-spin" /> {tc("saving")}
           </span>
         ) : save.isError && !conflict ? (
           <span className="truncate text-destructive" title={(save.error as Error).message}>
             {(save.error as Error).message}
           </span>
         ) : readOnly ? (
-          <span>Read-only · too big to edit here</span>
+          <span>{t("filesReadOnly")}</span>
         ) : isDirty ? (
-          <span>Unsaved</span>
+          <span>{t("filesUnsaved")}</span>
         ) : null}
         {onOpenApart && (
-          <Button size="icon-sm" variant="ghost" className="h-6 w-6 rounded-md" title="Open apart" aria-label="Open apart" onClick={onOpenApart}>
+          <Button size="icon-sm" variant="ghost" className="h-6 w-6 rounded-md" title={t("filesOpenApart")} aria-label={t("filesOpenApart")} onClick={onOpenApart}>
             <SquareArrowOutUpRight className="h-3 w-3" />
           </Button>
         )}
@@ -833,16 +840,16 @@ function FileDocument({
           className="h-6 gap-1 rounded-md px-2 text-[11.5px]"
           disabled={!isDirty || save.isPending || readOnly}
           onClick={trySave}
-          title="Save (⌘S)"
+          title={t("filesSaveShortcut")}
         >
-          <Save className="h-3 w-3" /> Save
+          <Save className="h-3 w-3" /> {tc("save")}
         </Button>
       </div>
       {(conflict || changedOnDisk) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[12px]">
-          <span className="min-w-0 flex-1">{name} changed on disk since you opened it.</span>
+          <span className="min-w-0 flex-1">{t("filesChangedOnDisk", { name })}</span>
           <Button size="sm" variant="outline" className="h-6 px-2 text-[11.5px]" onClick={reload}>
-            Reload theirs
+            {t("filesReloadTheirs")}
           </Button>
           <Button
             size="sm"
@@ -853,7 +860,7 @@ function FileDocument({
               if (doc) save.mutate({ content: doc.value });
             }}
           >
-            Overwrite with mine
+            {t("filesOverwriteMine")}
           </Button>
         </div>
       )}
@@ -861,7 +868,7 @@ function FileDocument({
         {read.isError && !doc ? (
           <Centered>{(read.error as Error).message}</Centered>
         ) : data?.binary ? (
-          <Centered>This is a binary file — it is not shown here.</Centered>
+          <Centered>{t("filesBinary")}</Centered>
         ) : !doc ? (
           <Centered>
             <Loader2 className="h-4 w-4 animate-spin" />

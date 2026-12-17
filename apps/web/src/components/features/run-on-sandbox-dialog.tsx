@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   AlertCircle,
   CheckCircle2,
@@ -40,6 +41,8 @@ import { AutoScrollLog } from "@/components/ui/auto-scroll-log";
 import { SandboxSetupSheet } from "@/components/projects/project-sandboxes";
 import { getSandboxes, parseStackServices } from "@/services/sandbox";
 import { getTask, getTasks, runTask, type TaskSummary } from "@/services/tasks";
+import { useT } from "@/i18n/provider";
+import { runStatusLabel } from "./feature-card";
 
 type Props = {
   projectId: string;
@@ -56,6 +59,7 @@ export function RunOnSandboxDialog({
   open,
   onOpenChange,
 }: Props) {
+  const t = useT("features");
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -74,7 +78,7 @@ export function RunOnSandboxDialog({
     queryFn: () => getTasks(projectId, feature.id),
     enabled: open,
     refetchInterval: (query) =>
-      query.state.data?.some((t) => ACTIVE.includes(t.status)) ? 3000 : false,
+      query.state.data?.some((task) => ACTIVE.includes(task.status)) ? 3000 : false,
   });
 
   const running = (sandboxes.data ?? []).filter((s) => s.status === "running");
@@ -91,8 +95,8 @@ export function RunOnSandboxDialog({
       setExtraInstructions("");
       qc.invalidateQueries({ queryKey: ["tasks", projectId, feature.id] });
       toast({
-        title: "Task sent",
-        description: "Claude Code is working on it in the sandbox.",
+        title: t("runTaskSent"),
+        description: t("runTaskSentDescription"),
       });
     },
   });
@@ -112,14 +116,13 @@ export function RunOnSandboxDialog({
     qc.invalidateQueries({ queryKey: ["sandboxes", projectId] });
     qc.invalidateQueries({ queryKey: ["tasks", projectId, feature.id] });
     toast({
-      title: "Sandbox launching",
-      description:
-        "Provisioning the instance — the task dispatches automatically once it's bootstrapped.",
+      title: t("runSandboxLaunching"),
+      description: t("runSandboxLaunchingDescription"),
     });
   };
 
   const busy = (tasks.data ?? []).some(
-    (t) => ACTIVE.includes(t.status) && t.sandboxId === selected,
+    (task) => ACTIVE.includes(task.status) && task.sandboxId === selected,
   );
 
   return (
@@ -131,12 +134,10 @@ export function RunOnSandboxDialog({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Rocket className="h-4 w-4 text-orange-400" />
-              Run on sandbox
+              {t("runTitle")}
             </DialogTitle>
             <DialogDescription>
-              Claude Code runs headlessly in the sandbox&apos;s repo checkout
-              with this feature as the task. It edits files and runs tests there
-              — your local working copy is untouched.
+              {t("runDescription")}
             </DialogDescription>
           </DialogHeader>
 
@@ -154,32 +155,28 @@ export function RunOnSandboxDialog({
               <div className="space-y-3 rounded-md border border-border/50 bg-muted/20 p-3">
                 <p className="flex items-center gap-2 text-xs text-amber-300/90">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                  No sandbox running.
+                  {t("runNoSandbox")}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Launch &amp; Run opens the sandbox configuration (provider,
-                  region, size, stack services…) to review or adjust it before
-                  launching — the task dispatches itself as soon as the
-                  bootstrap finishes.
+                  {t("runNoSandboxHint")}
                 </p>
                 {(sandboxes.data ?? []).some(
                   (s) => s.status === "provisioning",
                 ) && (
                   <p className="flex items-center gap-2 text-xs text-primary">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    A sandbox is already provisioning — the task can wait
-                    for it, or launch another.
+                    {t("runAlreadyProvisioning")}
                   </p>
                 )}
                 <div className="grid gap-1.5">
                   <Label htmlFor="launch-extra">
-                    Custom prompt (optional — replaces the feature-derived one)
+                    {t("runCustomPrompt")}
                   </Label>
                   <Textarea
                     id="launch-extra"
                     value={extraInstructions}
                     onChange={(e) => setExtraInstructions(e.target.value)}
-                    placeholder="Leave empty to use the feature's title + description as the task."
+                    placeholder={t("runCustomPromptPlaceholder")}
                     rows={3}
                     className="text-xs"
                   />
@@ -190,14 +187,14 @@ export function RunOnSandboxDialog({
                     onClick={() => setConfigOpen(true)}
                     className="gap-1.5"
                   >
-                    Launch &amp; Run
+                    {t("runLaunchAndRun")}
                   </Button>
                 </div>
               </div>
             ) : (
               <>
                 <div className="grid gap-1.5">
-                  <Label>Sandbox</Label>
+                  <Label>{t("runSandboxLabel")}</Label>
                   <Select
                     value={selected}
                     onValueChange={(v) => v && setSandboxId(v)}
@@ -207,7 +204,7 @@ export function RunOnSandboxDialog({
                       <SelectValue>
                         {(value) => {
                           const s = running.find((r) => r.id === value);
-                          return s ? `${s.name} (${s.publicIp})` : "Select…";
+                          return s ? `${s.name} (${s.publicIp})` : t("runSelect");
                         }}
                       </SelectValue>
                     </SelectTrigger>
@@ -229,11 +226,11 @@ export function RunOnSandboxDialog({
                     return services.length > 0 ? (
                       <p className="flex items-center gap-1.5 text-[10px] text-sky-300">
                         <Database className="h-3 w-3" />
-                        Services: {services.map((s) => s.name).join(", ")}
+                        {t("runServices", { services: services.map((s) => s.name).join(", ") })}
                       </p>
                     ) : (
                       <p className="text-[10px] text-muted-foreground">
-                        No stack services on this sandbox.
+                        {t("runNoServices")}
                       </p>
                     );
                   })()}
@@ -241,13 +238,13 @@ export function RunOnSandboxDialog({
 
                 <div className="grid gap-1.5">
                   <Label htmlFor="extra">
-                    Custom prompt (optional — replaces the feature-derived one)
+                    {t("runCustomPrompt")}
                   </Label>
                   <Textarea
                     id="extra"
                     value={extraInstructions}
                     onChange={(e) => setExtraInstructions(e.target.value)}
-                    placeholder="Leave empty to use the feature's title + description as the task."
+                    placeholder={t("runCustomPromptPlaceholder")}
                     rows={3}
                     className="text-xs"
                   />
@@ -257,10 +254,7 @@ export function RunOnSandboxDialog({
                   from here — same flow as the empty state. */}
                 <div className="flex items-center justify-between rounded-md border border-border/40 bg-muted/10 px-3 py-2">
                   <p className="text-[11px] text-muted-foreground">
-                    Or launch a fresh instance — review the configuration
-                    (region, size, stack) before launching; the task
-                    dispatches itself once the bootstrap finishes. It bills
-                    until destroyed.
+                    {t("runLaunchFreshHint")}
                   </p>
                   <Button
                     size="sm"
@@ -269,7 +263,7 @@ export function RunOnSandboxDialog({
                     disabled={mutation.isPending}
                     className="ml-3 shrink-0 gap-1.5"
                   >
-                    New sandbox &amp; run
+                    {t("runNewSandboxAndRun")}
                   </Button>
                 </div>
               </>
@@ -286,13 +280,13 @@ export function RunOnSandboxDialog({
                 <Separator />
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Runs for this feature
+                    {t("runHistoryTitle")}
                   </p>
                   {/* No own scroll — the dialog body scrolls; only the log
                       keeps an inner one (it auto-follows). */}
                   <div className="min-w-0 space-y-2">
-                    {tasks.data!.map((t) => (
-                      <TaskRow key={t.id} projectId={projectId} task={t} />
+                    {tasks.data!.map((task) => (
+                      <TaskRow key={task.id} projectId={projectId} task={task} />
                     ))}
                   </div>
                 </div>
@@ -308,11 +302,11 @@ export function RunOnSandboxDialog({
               }
               className="gap-1.5"
               title={
-                busy ? "This sandbox is already running a task" : undefined
+                busy ? t("runBusyTitle") : undefined
               }
             >
               {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {busy ? "Sandbox busy…" : "Send to sandbox"}
+              {busy ? t("runBusy") : t("runSend")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -324,7 +318,7 @@ export function RunOnSandboxDialog({
         projectId={projectId}
         open={configOpen}
         onOpenChange={setConfigOpen}
-        launchOverride={{ label: "Launch & Run", action: launchAndRun }}
+        launchOverride={{ label: t("runLaunchAndRun"), action: launchAndRun }}
       />
     </>
   );
@@ -344,6 +338,7 @@ function TaskRow({
   projectId: string;
   task: TaskSummary;
 }) {
+  const t = useT("features");
   const [expanded, setExpanded] = useState(false);
   const active = ACTIVE.includes(task.status);
 
@@ -361,7 +356,7 @@ function TaskRow({
           type="button"
           onClick={() => setExpanded((v) => !v)}
           className="text-muted-foreground hover:text-foreground"
-          aria-label={expanded ? "Hide output" : "Show output"}
+          aria-label={expanded ? t("runHideOutput") : t("runShowOutput")}
         >
           {expanded ? (
             <ChevronDown className="h-3.5 w-3.5" />
@@ -378,7 +373,9 @@ function TaskRow({
           {task.status === "completed" && (
             <CheckCircle2 className="h-2.5 w-2.5" />
           )}
-          {active && task.phase ? `${task.status}: ${task.phase}` : task.status}
+          {active && task.phase
+            ? t("runStatusWithPhase", { status: runStatusLabel(t, task.status), phase: task.phase })
+            : runStatusLabel(t, task.status)}
         </span>
         {task.prUrl && (
           <a
@@ -388,13 +385,13 @@ function TaskRow({
             className="flex items-center gap-1 rounded-full border border-violet-500/20 bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-300 hover:bg-violet-500/20"
           >
             <GitPullRequest className="h-2.5 w-2.5" />
-            View PR
+            {t("runViewPr")}
           </a>
         )}
         <a
           href={`/projects/${projectId}?tab=sandboxes`}
           className="flex items-center gap-1 text-[10px] font-mono text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          title="Open this sandbox in the Sandboxes tab"
+          title={t("runOpenSandboxTitle")}
         >
           <Server className="h-2.5 w-2.5" />
           {task.sandbox.name}
@@ -406,11 +403,14 @@ function TaskRow({
         )}
         {task.durationMs != null && (
           <span className="text-[10px] text-muted-foreground">
-            {(task.durationMs / 1000).toFixed(1)}s
+            {(task.durationMs / 1000).toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}s
           </span>
         )}
         <span className="ml-auto text-[10px] text-muted-foreground">
-          {formatDistanceToNow(new Date(task.createdAt), { addSuffix: true })}
+          {formatDistanceToNow(new Date(task.createdAt), {
+            addSuffix: true,
+            locale: t.locale === "es" ? es : undefined,
+          })}
         </span>
       </div>
 
@@ -423,12 +423,12 @@ function TaskRow({
       {expanded && (
         <div className="min-w-0 border-t border-border/40 px-3 py-2">
           {detail.isLoading && (
-            <p className="text-[11px] text-muted-foreground">Loading output…</p>
+            <p className="text-[11px] text-muted-foreground">{t("runLoadingOutput")}</p>
           )}
           {detail.data?.result && (
             <div className="mb-2">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Result
+                {t("runResult")}
               </p>
               <p className="text-xs break-words whitespace-pre-wrap">
                 {detail.data.result}
@@ -438,7 +438,7 @@ function TaskRow({
           {detail.data?.log && (
             <>
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Log
+                {t("runLog")}
               </p>
               <AutoScrollLog text={detail.data.log} className="max-h-48 p-0" />
             </>

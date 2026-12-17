@@ -11,6 +11,7 @@ import { Check, ChevronRight, GitPullRequest, Link2, Loader2, Plus, Search, Tras
 import { PR_STATE, useProjectPullRequests } from "@/components/bots/pull-requests-surface";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import type { PullRequest } from "@/lib/project-prs";
 import { parsePrLink } from "@/lib/pr-link";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,8 @@ async function json<T>(res: Response): Promise<T> {
 const card = "rounded-xl border border-border bg-card/60";
 
 export function ProjectTodos({ projectId }: { projectId: string }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const qc = useQueryClient();
   const { toast } = useToast();
   const key = ["project-todos", projectId];
@@ -55,7 +58,7 @@ export function ProjectTodos({ projectId }: { projectId: string }) {
       qc.setQueryData<ProjectTodo[]>(key, (list = []) => [...list, todo]);
       setDraft("");
     },
-    onError: fail("Could not add the task"),
+    onError: fail(t("todoAddFailed")),
   });
   const patch = useMutation({
     mutationFn: async ({ id, ...body }: { id: string; title?: string; done?: boolean; prUrl?: string | null }) =>
@@ -70,44 +73,44 @@ export function ProjectTodos({ projectId }: { projectId: string }) {
     onMutate: ({ id, ...change }) => {
       const before = qc.getQueryData<ProjectTodo[]>(key);
       qc.setQueryData<ProjectTodo[]>(key, (list = []) =>
-        list.map((t) => (t.id === id ? { ...t, ...change, ...(change.done !== undefined ? { doneAt: change.done ? new Date().toISOString() : null } : {}) } : t)),
+        list.map((x) => (x.id === id ? { ...x, ...change, ...(change.done !== undefined ? { doneAt: change.done ? new Date().toISOString() : null } : {}) } : x)),
       );
       return { before };
     },
     onError: (err, _v, ctx) => {
       qc.setQueryData(key, ctx?.before);
-      fail("Could not save the task")(err);
+      fail(t("todoSaveFailed"))(err);
     },
   });
   const remove = useMutation({
     mutationFn: async (id: string) => json(await fetch(`/api/projects/${projectId}/todos/${id}`, { method: "DELETE" })),
     onMutate: (id) => {
       const before = qc.getQueryData<ProjectTodo[]>(key);
-      qc.setQueryData<ProjectTodo[]>(key, (list = []) => list.filter((t) => t.id !== id));
+      qc.setQueryData<ProjectTodo[]>(key, (list = []) => list.filter((x) => x.id !== id));
       return { before };
     },
     onError: (err, _v, ctx) => {
       qc.setQueryData(key, ctx?.before);
-      fail("Could not delete the task")(err);
+      fail(t("todoDeleteFailed"))(err);
     },
   });
 
   const list = todos.data ?? [];
-  const open = list.filter((t) => !t.done);
-  const done = list.filter((t) => t.done).sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+  const open = list.filter((x) => !x.done);
+  const done = list.filter((x) => x.done).sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
   const rowProps = {
     projectId,
-    onToggle: (t: ProjectTodo) => patch.mutate({ id: t.id, done: !t.done }),
-    onRename: (t: ProjectTodo, title: string) => patch.mutate({ id: t.id, title }),
-    onLink: (t: ProjectTodo, prUrl: string | null) => patch.mutate({ id: t.id, prUrl }),
-    onDelete: (t: ProjectTodo) => remove.mutate(t.id),
+    onToggle: (x: ProjectTodo) => patch.mutate({ id: x.id, done: !x.done }),
+    onRename: (x: ProjectTodo, title: string) => patch.mutate({ id: x.id, title }),
+    onLink: (x: ProjectTodo, prUrl: string | null) => patch.mutate({ id: x.id, prUrl }),
+    onDelete: (x: ProjectTodo) => remove.mutate(x.id),
   };
 
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between px-1">
         <h3 className="text-[12px] text-muted-foreground">
-          Tasks{list.length > 0 && ` · ${done.length} of ${list.length} done`}
+          {list.length > 0 ? t("todosTitleProgress", { done: done.length, total: list.length }) : t("todosTitle")}
         </h3>
       </div>
 
@@ -132,7 +135,7 @@ export function ProjectTodos({ projectId }: { projectId: string }) {
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Add a task…"
+            placeholder={t("todoAddPlaceholder")}
             className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
           />
           {draft.trim() && <kbd className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">↵</kbd>}
@@ -140,21 +143,21 @@ export function ProjectTodos({ projectId }: { projectId: string }) {
 
         {open.length > 0 && (
           <ul className="border-t border-border/60">
-            {open.map((t) => (
-              <TodoRow key={t.id} todo={t} {...rowProps} />
+            {open.map((x) => (
+              <TodoRow key={x.id} todo={x} {...rowProps} />
             ))}
           </ul>
         )}
 
-        {todos.isLoading && <p className="border-t border-border/60 px-3 py-2.5 text-[12px] text-muted-foreground">Loading…</p>}
+        {todos.isLoading && <p className="border-t border-border/60 px-3 py-2.5 text-[12px] text-muted-foreground">{tc("loading")}</p>}
         {!todos.isLoading && list.length === 0 && (
           <p className="border-t border-border/60 px-3 py-2.5 text-[12px] text-muted-foreground">
-            Nothing yet — small things to do here, each with the PR that closes it.
+            {t("todosEmpty")}
           </p>
         )}
         {!todos.isLoading && list.length > 0 && open.length === 0 && (
           <p className="flex items-center gap-2 border-t border-border/60 px-3 py-2.5 text-[12px] text-muted-foreground">
-            <Check className="h-3.5 w-3.5 text-emerald-400" /> All done.
+            <Check className="h-3.5 w-3.5 text-emerald-400" /> {t("todosAllDone")}
           </p>
         )}
 
@@ -166,12 +169,12 @@ export function ProjectTodos({ projectId }: { projectId: string }) {
               className="flex w-full items-center gap-1.5 px-3 py-2 text-[11.5px] text-muted-foreground hover:text-foreground"
             >
               <ChevronRight className={cn("h-3 w-3 transition-transform", showDone && "rotate-90")} />
-              Completed · {done.length}
+              {t("todosCompleted", { count: done.length })}
             </button>
             {showDone && (
               <ul>
-                {done.map((t) => (
-                  <TodoRow key={t.id} todo={t} {...rowProps} />
+                {done.map((x) => (
+                  <TodoRow key={x.id} todo={x} {...rowProps} />
                 ))}
               </ul>
             )}
@@ -197,6 +200,8 @@ function TodoRow({
   onLink: (t: ProjectTodo, prUrl: string | null) => void;
   onDelete: (t: ProjectTodo) => void;
 }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const [editing, setEditing] = useState<string | null>(null);
   const finish = () => {
     const title = editing?.trim();
@@ -209,7 +214,7 @@ function TodoRow({
         type="button"
         role="checkbox"
         aria-checked={todo.done}
-        aria-label={todo.done ? `Mark "${todo.title}" as not done` : `Mark "${todo.title}" as done`}
+        aria-label={todo.done ? t("todoMarkNotDone", { title: todo.title }) : t("todoMarkDone", { title: todo.title })}
         onClick={() => onToggle(todo)}
         className={cn(
           "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
@@ -235,7 +240,7 @@ function TodoRow({
           <button
             type="button"
             onDoubleClick={() => setEditing(todo.title)}
-            title="Double-click to rename"
+            title={t("todoDoubleClickRename")}
             className={cn(
               "block w-full text-left text-[13px] leading-5 break-words",
               todo.done && "text-muted-foreground line-through decoration-muted-foreground/50",
@@ -251,8 +256,8 @@ function TodoRow({
         <button
           type="button"
           onClick={() => onDelete(todo)}
-          aria-label={`Delete "${todo.title}"`}
-          title="Delete"
+          aria-label={t("todoDelete", { title: todo.title })}
+          title={tc("delete")}
           className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-destructive"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -264,6 +269,7 @@ function TodoRow({
 
 /** The linked PR: its state when it is one of the project's, else just the link. */
 function PrChip({ projectId, url, onUnlink }: { projectId: string; url: string; onUnlink: () => void }) {
+  const t = useT("botPanel");
   const prs = useProjectPullRequests(projectId);
   const known = prs.data?.items.find((p) => p.url === url);
   const link = parsePrLink(url);
@@ -274,7 +280,7 @@ function PrChip({ projectId, url, onUnlink }: { projectId: string; url: string; 
       <button
         type="button"
         onClick={() => void openExternal(url)}
-        title={known ? `${known.title} — ${state!.label}` : url}
+        title={known ? `${known.title} — ${t(state!.label)}` : url}
         className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
       >
         <Icon className={cn("h-3 w-3 shrink-0", state?.tint ?? "text-muted-foreground")} />
@@ -284,7 +290,7 @@ function PrChip({ projectId, url, onUnlink }: { projectId: string; url: string; 
       <button
         type="button"
         onClick={onUnlink}
-        aria-label="Unlink the pull request"
+        aria-label={t("todoUnlinkPr")}
         className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <X className="h-2.5 w-2.5" />
@@ -295,6 +301,7 @@ function PrChip({ projectId, url, onUnlink }: { projectId: string; url: string; 
 
 /** Pick one of the project's PRs, or paste any link. */
 function PrPicker({ projectId, current, onPick }: { projectId: string; current: string | null; onPick: (url: string) => void }) {
+  const t = useT("botPanel");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const prs = useProjectPullRequests(projectId);
@@ -314,8 +321,8 @@ function PrPicker({ projectId, current, onPick }: { projectId: string; current: 
         render={
           <button
             type="button"
-            aria-label="Link a pull request"
-            title={current ? "Change the pull request" : "Link a pull request"}
+            aria-label={t("todoLinkPr")}
+            title={current ? t("todoChangePr") : t("todoLinkPr")}
             className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           />
         }
@@ -335,7 +342,7 @@ function PrPicker({ projectId, current, onPick }: { projectId: string; current: 
               if (items[0]) pick(items[0].url);
               else if (pasted) pick(pasted.url);
             }}
-            placeholder="Search PRs or paste a link…"
+            placeholder={t("todoPrSearchPlaceholder")}
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
           />
         </label>
@@ -348,7 +355,7 @@ function PrPicker({ projectId, current, onPick }: { projectId: string; current: 
             >
               <Link2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">
-                Link <span className="font-mono">{pasted.label}</span>
+                {t.rich("todoLinkPasted", { label: pasted.label }, { code: (c) => <span className="font-mono">{c}</span> })}
               </span>
             </button>
           )}
@@ -365,7 +372,7 @@ function PrPicker({ projectId, current, onPick }: { projectId: string; current: 
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px]">{p.title}</span>
                   <span className="block truncate font-mono text-[10.5px] text-muted-foreground">
-                    {p.repo} #{p.number} · {s.label}
+                    {p.repo} #{p.number} · {t(s.label)}
                   </span>
                 </span>
                 {current === p.url && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
@@ -374,12 +381,12 @@ function PrPicker({ projectId, current, onPick }: { projectId: string; current: 
           })}
           {prs.isLoading && (
             <p className="flex items-center gap-2 px-2 py-2 text-[12px] text-muted-foreground">
-              <Loader2 className="h-3 w-3 animate-spin" /> Loading the project&apos;s PRs…
+              <Loader2 className="h-3 w-3 animate-spin" /> {t("todoPrsLoading")}
             </p>
           )}
           {!prs.isLoading && items.length === 0 && !pasted && (
             <p className="px-2 py-2 text-[12px] text-muted-foreground">
-              {q ? "No PR matches — paste its link instead." : "No PRs found for this project's repositories — paste a link."}
+              {q ? t("todoPrNoMatch") : t("todoPrNoneFound")}
             </p>
           )}
         </div>

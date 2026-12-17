@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
-import { SETTINGS_SECTIONS } from "@/components/settings/settings-panel";
+import { settingsSections } from "@/components/settings/settings-panel";
 import { defaultFilter } from "cmdk";
 import {
   Command,
@@ -34,6 +34,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
+import { useT } from "@/i18n/provider";
 import type { ChatHit } from "@/lib/chat-search";
 import { getBots, type BotListItem } from "@/services/bots";
 import {
@@ -65,12 +66,19 @@ export function usePaletteShortcut(setOpen: (fn: (open: boolean) => boolean) => 
   }, [setOpen]);
 }
 
-const when = (iso: string) => {
+const when = (iso: string, locale: string) => {
   const d = new Date(iso);
   return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString([], { day: "numeric", month: "short" });
+    ? d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 };
+
+const KIND_LABEL = {
+  code: "paletteKindCode",
+  feature: "paletteKindFeature",
+  document: "paletteKindDocument",
+  chat: "paletteKindChat",
+} as const;
 
 export function CommandPalette({
   open,
@@ -92,6 +100,10 @@ export function CommandPalette({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const t = useT("layout");
+  const tc = useT("common");
+  const ts = useT("settings");
+  const sections = useMemo(() => settingsSections(ts), [ts]);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebounced(query.trim(), 250);
 
@@ -189,11 +201,11 @@ export function CommandPalette({
 
   const semanticItems = useMemo(() => {
     if (!semantic.data || !projectId) return [];
-    const flat = (t: string, n: number) => t.replace(/\s+/g, " ").trim().slice(0, n);
+    const flat = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
     const items = [
       ...semantic.data.repos.slice(0, 5).map((h) => ({
         id: `repo-${h.sourceId}-${h.chunkIndex}`,
-        kind: "code",
+        kind: "code" as const,
         title: h.filePath,
         meta: flat(h.snippet, 80),
         score: h.score,
@@ -202,7 +214,7 @@ export function CommandPalette({
       })),
       ...semantic.data.projectData.slice(0, 4).map((h) => ({
         id: `data-${h.sourceId}-${h.chunkIndex}`,
-        kind: h.sourceType === "feature" ? "feature" : "document",
+        kind: h.sourceType === "feature" ? ("feature" as const) : ("document" as const),
         title: h.heading ?? h.filePath,
         meta: flat(h.snippet, 80),
         score: h.score,
@@ -211,16 +223,16 @@ export function CommandPalette({
       })),
       ...semantic.data.conversations.slice(0, 3).map((h) => ({
         id: `conv-${h.sourceId}-${h.chunkIndex}`,
-        kind: "chat",
+        kind: "chat" as const,
         title: flat(h.snippet, 70),
-        meta: "indexed conversation",
+        meta: t("paletteIndexedConversation"),
         score: h.score,
         href: `/projects/${projectId}?tab=search`,
         icon: MessageSquareCode,
       })),
     ];
     return items.sort((a, b) => b.score - a.score).slice(0, 8);
-  }, [semantic.data, projectId]);
+  }, [semantic.data, projectId, t]);
 
   const chatHits = debouncedQuery.length >= 2 ? (chats.data ?? []) : [];
   const searching = chats.isFetching || semantic.isFetching;
@@ -229,34 +241,34 @@ export function CommandPalette({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Search everything"
-      description="Jump to a bot, project, workspace or setting, or search every chat"
+      title={t("headerSearchTitle")}
+      description={t("paletteDescription")}
       className="sm:max-w-2xl"
     >
       {/* Values carry ids (unique, but noise to a fuzzy match): score what
           the row shows and is known by — its keywords. */}
       <Command filter={(value, search, keywords) => defaultFilter(keywords?.length ? keywords.join(" ") : value, search)}>
         <CommandInput
-          placeholder="Search bots, projects, settings, messages…"
+          placeholder={t("palettePlaceholder")}
           value={query}
           onValueChange={setQuery}
         />
         <CommandList className="max-h-[28rem]">
           {chatHits.length === 0 && semanticItems.length === 0 && (
-            <CommandEmpty>{searching ? "Searching…" : "No results."}</CommandEmpty>
+            <CommandEmpty>{searching ? t("paletteSearching") : t("paletteNoResults")}</CommandEmpty>
           )}
 
           {onNewBot && (
-            <CommandGroup heading="Actions">
+            <CommandGroup heading={t("paletteActions")}>
               <CommandItem value="new bot" keywords={["new bot", "create", "hire", "nuevo"]} onSelect={() => { close(); onNewBot(); }}>
                 <Plus className="h-3.5 w-3.5" />
-                New bot
+                {t("paletteNewBot")}
               </CommandItem>
             </CommandGroup>
           )}
 
           {teammates.length > 0 && (
-            <CommandGroup heading="Bots">
+            <CommandGroup heading={t("navBots")}>
               {teammates.map((b) => (
                 <CommandItem
                   key={b.id}
@@ -275,7 +287,7 @@ export function CommandPalette({
           )}
 
           {projectRows.length > 0 && (
-            <CommandGroup heading="Projects">
+            <CommandGroup heading={t("paletteProjects")}>
               {projectRows.map(({ project: p, chat }) => (
                 <CommandItem
                   key={p.id}
@@ -290,7 +302,7 @@ export function CommandPalette({
                   )}
                   <span className="truncate">{p.name}</span>
                   <span data-slot="command-shortcut" className="ml-auto font-mono text-[10px] text-muted-foreground">
-                    {chat ? "chat" : "dashboard"}
+                    {chat ? t("paletteChat") : t("paletteDashboard")}
                   </span>
                 </CommandItem>
               ))}
@@ -298,7 +310,7 @@ export function CommandPalette({
           )}
 
           {(workspaces.data?.workspaces.length ?? 0) > 1 && (
-            <CommandGroup heading="Workspaces">
+            <CommandGroup heading={t("paletteWorkspaces")}>
               {workspaces.data!.workspaces.map((w) => {
                 const active = w.id === workspaces.data!.activeId;
                 return (
@@ -321,7 +333,7 @@ export function CommandPalette({
                     )}
                     {w.name}
                     <span data-slot="command-shortcut" className="ml-auto font-mono text-[10px] text-muted-foreground">
-                      {active ? "current" : `${w.projectCount} project${w.projectCount === 1 ? "" : "s"}`}
+                      {active ? t("paletteCurrent") : t("paletteProjectCount", { count: w.projectCount })}
                     </span>
                   </CommandItem>
                 );
@@ -329,12 +341,12 @@ export function CommandPalette({
             </CommandGroup>
           )}
 
-          <CommandGroup heading="Settings">
+          <CommandGroup heading={tc("settings")}>
             <CommandItem value="settings" keywords={["all settings", "preferences", "configuración", "ajustes"]} onSelect={() => openSettings("")}>
               <Settings className="h-3.5 w-3.5" />
-              All settings
+              {t("paletteAllSettings")}
             </CommandItem>
-            {SETTINGS_SECTIONS.map((s) => (
+            {sections.map((s) => (
               <CommandItem
                 key={s.id}
                 value={`settings ${s.id}`}
@@ -352,17 +364,17 @@ export function CommandPalette({
           {chatHits.length > 0 && (
             <>
               <CommandSeparator />
-              <CommandGroup heading="In conversations" forceMount>
+              <CommandGroup heading={t("paletteInConversations")} forceMount>
                 {chatHits.map((h) => (
                   <CommandItem key={h.runId} value={`chat ${h.runId}`} forceMount onSelect={() => openBot(h.botId)}>
                     <MessageSquare className="h-3.5 w-3.5 shrink-0 text-primary" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs">{h.snippet}</div>
                       <div className="truncate text-[10px] text-muted-foreground">
-                        {h.from === "you" ? `You → ${h.botName}` : h.botName}
+                        {h.from === "you" ? t("paletteYouTo", { bot: h.botName }) : h.botName}
                       </div>
                     </div>
-                    <span data-slot="command-shortcut" className="shrink-0 font-mono text-[10px] text-muted-foreground">{when(h.at)}</span>
+                    <span data-slot="command-shortcut" className="shrink-0 font-mono text-[10px] text-muted-foreground">{when(h.at, t.locale)}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -372,7 +384,7 @@ export function CommandPalette({
           {semanticItems.length > 0 && (
             <>
               <CommandSeparator />
-              <CommandGroup heading="In the project's index" forceMount>
+              <CommandGroup heading={t("paletteInIndex")} forceMount>
                 {semanticItems.map((item) => (
                   <CommandItem key={item.id} value={item.id} forceMount onSelect={() => go(item.href)}>
                     <item.icon className="h-3.5 w-3.5 text-primary" />
@@ -380,7 +392,7 @@ export function CommandPalette({
                       <div className="truncate text-xs">{item.title}</div>
                       <div className="truncate text-[10px] text-muted-foreground">{item.meta}</div>
                     </div>
-                    <span data-slot="command-shortcut" className="font-mono text-[10px] text-muted-foreground">{item.kind}</span>
+                    <span data-slot="command-shortcut" className="font-mono text-[10px] text-muted-foreground">{t(KIND_LABEL[item.kind])}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>

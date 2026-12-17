@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, CircleX, Volume2, VolumeX, X } from "lucide-react";
 
+import { useT } from "@/i18n/provider";
 import { isMuted, playChime, setMuted } from "@/lib/notify-sound";
 import {
   activityHref,
@@ -117,6 +118,8 @@ function Popup({
   // ref keeps the timer's schedule tied to the popup, not to render churn.
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
+  const t = useT("layout");
+  const tc = useT("common");
   useEffect(() => {
     // A run blocked on a question stays until acknowledged — it is a request,
     // not an announcement, and timing it out would lose the only one that
@@ -137,10 +140,10 @@ function Popup({
       ? "text-destructive"
       : "text-emerald-400";
   const heading = entry.needsInput
-    ? "Waiting on you"
+    ? t("toastWaitingOnYou")
     : entry.status === "error"
-      ? "Failed"
-      : "Finished";
+      ? t("toastFailed")
+      : t("toastFinished");
 
   return (
     <div className="pointer-events-auto animate-in slide-in-from-right-4 fade-in rounded-lg border border-border/70 bg-popover p-3 shadow-lg ring-1 ring-foreground/10">
@@ -150,7 +153,7 @@ function Popup({
           type="button"
           onClick={onOpen}
           className="min-w-0 flex-1 text-left"
-          title="Open"
+          title={tc("open")}
         >
           <span className="block text-xs font-semibold">{heading}</span>
           <span className="mt-0.5 block truncate text-[11px]">
@@ -165,7 +168,7 @@ function Popup({
             type="button"
             onClick={onDismiss}
             className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
+            aria-label={t("dismiss")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -173,8 +176,8 @@ function Popup({
             type="button"
             onClick={onToggleMute}
             className="text-muted-foreground hover:text-foreground"
-            aria-label={muted ? "Unmute" : "Mute"}
-            title={muted ? "Unmute" : "Mute notifications"}
+            aria-label={muted ? t("toastUnmute") : t("toastMute")}
+            title={muted ? t("toastUnmute") : t("toastMuteNotifications")}
           >
             {muted ? (
               <VolumeX className="h-3.5 w-3.5" />

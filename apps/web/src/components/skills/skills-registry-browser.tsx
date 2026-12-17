@@ -19,6 +19,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 type RegistrySkill = {
   id: string;
@@ -62,6 +63,8 @@ export function SkillsRegistryBrowser({
   onOpenChange: (open: boolean) => void;
   installedNames: Set<string>;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const { toast } = useToast();
   const qc = useQueryClient();
   const [query, setQuery] = useState("");
@@ -77,7 +80,7 @@ export function SkillsRegistryBrowser({
         `/api/skills/registry?q=${encodeURIComponent(effective)}`,
       );
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Search failed");
+      if (!res.ok) throw new Error(body.error ?? t("registrySearchFailed"));
       return body.skills as RegistrySkill[];
     },
     enabled: open,
@@ -91,7 +94,7 @@ export function SkillsRegistryBrowser({
         `/api/skills/registry/resolve?id=${encodeURIComponent(selected!.id)}`,
       );
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not load the skill");
+      if (!res.ok) throw new Error(body.error ?? t("skillsRegistryLoadFailed"));
       return body as ResolvedSkill;
     },
     enabled: open && selected !== null,
@@ -107,19 +110,19 @@ export function SkillsRegistryBrowser({
         body: JSON.stringify({ id }),
       });
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Install failed");
+      if (!res.ok) throw new Error(body.error ?? t("registryInstallFailed"));
       return body;
     },
     onSuccess: (skill) => {
       qc.invalidateQueries({ queryKey: ["skills"] });
       toast({
-        title: "Skill installed",
-        description: `“${skill.name}” is now in this workspace — attach it to projects from Orchestrate.`,
+        title: t("skillsRegistryInstalled"),
+        description: t("skillsRegistryInstalledDescription", { name: skill.name }),
       });
     },
     onError: (err) =>
       toast({
-        title: "Install failed",
+        title: t("registryInstallFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -144,12 +147,12 @@ export function SkillsRegistryBrowser({
       >
         <SheetHeader className="border-b border-border/60 px-4 py-3">
           <SheetTitle className="text-sm">
-            {selected ? selected.name : "Browse skills.sh"}
+            {selected ? selected.name : t("skillsRegistryTitle")}
           </SheetTitle>
           <SheetDescription className="text-xs">
             {selected
               ? selected.source
-              : "The open agent-skills registry — search, preview and install into this workspace."}
+              : t("skillsRegistryDescription")}
           </SheetDescription>
         </SheetHeader>
 
@@ -162,7 +165,7 @@ export function SkillsRegistryBrowser({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search skills… (react, testing, seo)"
+                  placeholder={t("skillsRegistrySearch")}
                   className="pl-8 text-sm"
                 />
               </div>
@@ -171,7 +174,7 @@ export function SkillsRegistryBrowser({
               {results.isLoading && (
                 <p className="flex items-center gap-2 py-8 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Searching skills.sh…
+                  {t("skillsRegistryLoading")}
                 </p>
               )}
               {results.isError && (
@@ -181,7 +184,7 @@ export function SkillsRegistryBrowser({
               )}
               {results.data?.length === 0 && (
                 <p className="py-8 text-center text-xs text-muted-foreground">
-                  No skills match “{effective}”.
+                  {t("skillsRegistryNoMatch", { query: effective })}
                 </p>
               )}
               <div className="space-y-1.5">
@@ -202,11 +205,11 @@ export function SkillsRegistryBrowser({
                     </div>
                     {isInstalled(skill.name) && (
                       <Badge variant="outline" className="text-[10px] text-emerald-400">
-                        installed
+                        {t("registryInstalledBadge")}
                       </Badge>
                     )}
                     <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
-                      {fmtInstalls(skill.installs)} installs
+                      {t("registryInstalls", { n: fmtInstalls(skill.installs) })}
                     </span>
                   </button>
                 ))}
@@ -223,10 +226,10 @@ export function SkillsRegistryBrowser({
                 className="gap-1.5"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back
+                {tc("back")}
               </Button>
               <span className="ml-auto font-mono text-[10.5px] text-muted-foreground">
-                {fmtInstalls(selected.installs)} installs
+                {t("registryInstalls", { n: fmtInstalls(selected.installs) })}
               </span>
               {detail.data && (
                 <a
@@ -234,7 +237,7 @@ export function SkillsRegistryBrowser({
                   target="_blank"
                   rel="noreferrer"
                   className="text-muted-foreground hover:text-foreground"
-                  title="View on GitHub"
+                  title={t("registryViewOnGithub")}
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -244,7 +247,7 @@ export function SkillsRegistryBrowser({
               {detail.isLoading && (
                 <p className="flex items-center gap-2 py-8 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Fetching SKILL.md from GitHub…
+                  {t("skillsRegistryFetching")}
                 </p>
               )}
               {detail.isError && (
@@ -268,7 +271,7 @@ export function SkillsRegistryBrowser({
             <div className="border-t border-border/60 px-4 py-3">
               <div className="flex items-center justify-end gap-2">
                 <Button variant="outline" onClick={() => setSelected(null)}>
-                  Back
+                  {tc("back")}
                 </Button>
                 <Button
                   onClick={() => install.mutate(selected.id)}
@@ -285,8 +288,8 @@ export function SkillsRegistryBrowser({
                     <Download className="h-3.5 w-3.5" />
                   )}
                   {detail.data && isInstalled(detail.data.name)
-                    ? "Installed"
-                    : "Install"}
+                    ? t("registryInstalled")
+                    : t("registryInstall")}
                 </Button>
               </div>
             </div>

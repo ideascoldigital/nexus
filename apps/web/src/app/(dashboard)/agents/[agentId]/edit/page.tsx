@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect } from "react";
+import { use, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useForm, Controller } from "react-hook-form";
@@ -23,6 +23,8 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { getAgent, updateAgent, deleteAgent } from "@/services/agents";
 
 const AGENT_COLORS = [
@@ -36,15 +38,16 @@ const AGENT_COLORS = [
   "#6366f1",
 ];
 
-const editAgentSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  description: z.string().optional(),
-  systemPrompt: z.string().min(1, "System prompt is required"),
-  model: z.string(),
-  color: z.string(),
-});
+const editAgentSchema = (t: Translator<"layout">) =>
+  z.object({
+    name: z.string().min(1, t("formNameRequired")),
+    description: z.string().optional(),
+    systemPrompt: z.string().min(1, t("agentPromptRequired")),
+    model: z.string(),
+    color: z.string(),
+  });
 
-type EditAgentForm = z.infer<typeof editAgentSchema>;
+type EditAgentForm = z.infer<ReturnType<typeof editAgentSchema>>;
 
 export default function EditAgentPage({
   params,
@@ -55,6 +58,9 @@ export default function EditAgentPage({
   const router = useRouter();
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("layout");
+  const tc = useT("common");
+  const schema = useMemo(() => editAgentSchema(t), [t]);
 
   const agentQuery = useQuery({
     queryKey: ["agent", agentId],
@@ -68,7 +74,7 @@ export default function EditAgentPage({
     reset,
     formState: { errors, isDirty },
   } = useForm<EditAgentForm>({
-    resolver: zodResolver(editAgentSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       name: "",
       description: "",
@@ -95,11 +101,11 @@ export default function EditAgentPage({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
       qc.invalidateQueries({ queryKey: ["agent", agentId] });
-      toast({ title: "Saved", description: "Agent updated" });
+      toast({ title: t("toastSaved"), description: t("agentUpdated") });
       router.push("/agents");
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -107,11 +113,11 @@ export default function EditAgentPage({
     mutationFn: () => deleteAgent(agentId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast({ title: "Deleted", description: "Agent removed" });
+      toast({ title: t("toastDeleted"), description: t("agentRemoved") });
       router.push("/agents");
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: tc("error"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -120,7 +126,7 @@ export default function EditAgentPage({
   if (agentQuery.isLoading) {
     return (
       <>
-        <AppHeader title="Loading..." />
+        <AppHeader title={t("pageLoading")} />
         <div className="flex flex-1 items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
@@ -131,9 +137,9 @@ export default function EditAgentPage({
   if (agentQuery.isError || !agentQuery.data) {
     return (
       <>
-        <AppHeader title="Agent" />
+        <AppHeader title={t("agentTitle")} />
         <div className="flex-1 p-6">
-          <p className="text-sm text-destructive">Agent not found.</p>
+          <p className="text-sm text-destructive">{t("agentNotFound")}</p>
         </div>
       </>
     );
@@ -141,7 +147,7 @@ export default function EditAgentPage({
 
   return (
     <div className="flex flex-col h-svh">
-      <AppHeader title={`Edit ${agentQuery.data.name}`} />
+      <AppHeader title={t("pageEditTitle", { name: agentQuery.data.name })} />
       <div className="flex-1 overflow-auto bg-background">
         <div className="p-6 max-w-2xl mx-auto">
           <Link
@@ -149,18 +155,18 @@ export default function EditAgentPage({
             className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-6"
           >
             <ArrowLeft className="h-4 w-4" />
-            Back to Agents
+            {t("agentBack")}
           </Link>
 
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Bot className="h-5 w-5" />
-                Agent Configuration
+                {t("agentConfiguration")}
               </CardTitle>
               {isBuiltIn && (
                 <p className="text-xs text-amber-400">
-                  Built-in agents cannot be edited.
+                  {t("agentBuiltInReadOnly")}
                 </p>
               )}
             </CardHeader>
@@ -170,10 +176,10 @@ export default function EditAgentPage({
                 className="space-y-6"
               >
                 <div className="space-y-2">
-                  <Label htmlFor="name">Name</Label>
+                  <Label htmlFor="name">{tc("name")}</Label>
                   <Input
                     id="name"
-                    placeholder="e.g., frontend-expert"
+                    placeholder={t("agentNamePlaceholder")}
                     disabled={isBuiltIn}
                     {...register("name")}
                   />
@@ -183,7 +189,7 @@ export default function EditAgentPage({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="description">Description</Label>
+                  <Label htmlFor="description">{t("formDescription")}</Label>
                   <Input
                     id="description"
                     disabled={isBuiltIn}
@@ -192,7 +198,7 @@ export default function EditAgentPage({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="systemPrompt">System Prompt</Label>
+                  <Label htmlFor="systemPrompt">{t("agentSystemPrompt")}</Label>
                   <Textarea
                     id="systemPrompt"
                     rows={12}
@@ -208,7 +214,7 @@ export default function EditAgentPage({
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="model">Model</Label>
+                    <Label htmlFor="model">{t("agentModel")}</Label>
                     <Controller
                       name="model"
                       control={control}
@@ -234,7 +240,7 @@ export default function EditAgentPage({
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="color">Color</Label>
+                    <Label htmlFor="color">{t("agentColor")}</Label>
                     <Controller
                       name="color"
                       control={control}
@@ -273,7 +279,7 @@ export default function EditAgentPage({
                     onClick={() => {
                       if (
                         window.confirm(
-                          `Delete agent "${agentQuery.data!.name}"? This cannot be undone.`,
+                          t("agentDeleteConfirm", { name: agentQuery.data!.name }),
                         )
                       ) {
                         deleteMutation.mutate();
@@ -282,7 +288,7 @@ export default function EditAgentPage({
                     disabled={isBuiltIn || deleteMutation.isPending}
                   >
                     <Trash2 className="h-4 w-4 mr-1.5 text-destructive" />
-                    Delete
+                    {tc("delete")}
                   </Button>
                   <div className="flex gap-2">
                     <Button
@@ -290,13 +296,13 @@ export default function EditAgentPage({
                       variant="outline"
                       onClick={() => router.push("/agents")}
                     >
-                      Cancel
+                      {tc("cancel")}
                     </Button>
                     <Button
                       type="submit"
                       disabled={isBuiltIn || !isDirty || updateMutation.isPending}
                     >
-                      {updateMutation.isPending ? "Saving..." : "Save changes"}
+                      {updateMutation.isPending ? tc("saving") : t("formSaveChanges")}
                     </Button>
                   </div>
                 </div>
