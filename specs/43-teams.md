@@ -519,6 +519,9 @@ skills. A team names the skills it carries, so installing it installs them.
 - A routine that failed at 9am on a Tuesday is invisible today. A team that
   replaces a CRM needs a broken routine to show in `/bots` ("Lucía no pudo con
   lo de ayer").
+- ~~A team is frozen at the bots it was installed with.~~ Done (D-136): any bot
+  moves in, to another team or out, from its settings or the team's sheet; a
+  project's chat can be a member.
 - No team versioning or updates: installing twice is two teams. Probably right
   for now, since what is installed is ordinary bots the user then edits.
 - Telegram Web's `cold_open: limited` is not verified against real privacy

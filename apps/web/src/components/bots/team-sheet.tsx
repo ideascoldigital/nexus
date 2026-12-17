@@ -11,16 +11,20 @@
 // editable in two places: those are edited on the bot, which the names open.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Loader2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Download, Loader2, Trash2, X } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
+import { useTeamMove } from "@/components/bots/team-membership";
+import { SimpleSelect } from "@/components/ui/simple-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useT } from "@/i18n/provider";
+import { isSetupChat, isTeamChat } from "@/lib/bot-groups";
 import type { LimitEdit } from "@/lib/bot-teams";
 import type { BotShape } from "@/lib/bot-shapes";
 import { cn } from "@/lib/utils";
-import { deleteTeam, exportTeamUrl, getTeamDetail, updateTeamLimits } from "@/services/teams-api";
+import { getBots } from "@/services/bots";
+import { deleteTeam, exportTeamUrl, getTeamDetail, getTeams, updateTeamLimits } from "@/services/teams-api";
 
 type Props = { teamId: string | null; onClose: () => void; onPickBot?: (botId: string) => void };
 
@@ -41,6 +45,26 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
     queryFn: () => getTeamDetail(teamId!),
     enabled: Boolean(teamId),
   });
+
+  // Who could join (D-136): this workspace's bots that are not here yet, a
+  // team's own chat and a chat that built nothing yet left out.
+  const { move, pending: moving, confirm } = useTeamMove();
+  const { data: bots } = useQuery({ queryKey: ["bots"], queryFn: getBots, enabled: Boolean(teamId), staleTime: 10_000 });
+  const { data: teams } = useQuery({ queryKey: ["teams"], queryFn: getTeams, enabled: Boolean(teamId), staleTime: 60_000 });
+  const candidates = useMemo(() => {
+    const teamName = new Map((teams ?? []).map((s) => [s.id, s.name]));
+    return (bots ?? [])
+      .filter((b) => b.teamId !== teamId && !isTeamChat(b) && !isSetupChat(b))
+      .map((b) => ({
+        value: b.id,
+        label: b.name,
+        description: b.teamId
+          ? t("sheetAddBotFrom", { team: teamName.get(b.teamId) ?? "…" })
+          : b.kind === "nexus"
+            ? t("sheetAddBotProject")
+            : undefined,
+      }));
+  }, [bots, teams, teamId, t]);
 
   const save = useMutation({
     mutationFn: (edit: LimitEdit) => updateTeamLimits(teamId!, edit),
@@ -217,25 +241,63 @@ export function TeamSheet({ teamId, onClose, onPickBot }: Props) {
                 {t("sheetItsBots")}
               </h3>
               <div className="space-y-2">
-                {data.bots.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => onPickBot?.(b.id)}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left hover:bg-accent"
-                  >
-                    <BotAvatar shape={b.shape as BotShape} color={b.color} size={22} />
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className="font-medium">{b.name}</span>
-                      {b.role ? <span className="text-muted-foreground"> — {b.role}</span> : null}
-                    </span>
-                    <span className="shrink-0 text-[10.5px] text-muted-foreground">
-                      {b.kind === "assistant" ? t("sheetKindAssistant") : t("sheetKindComputer")}
-                      {b.routines.length ? ` · ${t("sheetRoutines", { count: b.routines.length })}` : ""}
-                    </span>
-                  </button>
-                ))}
+                {data.bots.map((b) => {
+                  const lead = isTeamChat({ ...b, teamId: data.id });
+                  return (
+                    <div key={b.id} className="group flex items-center gap-1 rounded-lg hover:bg-accent">
+                      <button
+                        type="button"
+                        onClick={() => onPickBot?.(b.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 px-1 py-1 text-left"
+                      >
+                        <BotAvatar shape={b.shape as BotShape} color={b.color} size={22} />
+                        <span className="min-w-0 flex-1 truncate">
+                          <span className="font-medium">{b.name}</span>
+                          {b.role ? <span className="text-muted-foreground"> — {b.role}</span> : null}
+                        </span>
+                        <span className="shrink-0 text-[10.5px] text-muted-foreground">
+                          {lead
+                            ? t("sheetKindTeamChat")
+                            : b.kind === "nexus"
+                              ? t("sheetKindProjectChat")
+                              : b.kind === "assistant"
+                                ? t("sheetKindAssistant")
+                                : t("sheetKindComputer")}
+                          {b.routines.length ? ` · ${t("sheetRoutines", { count: b.routines.length })}` : ""}
+                        </span>
+                      </button>
+                      {!lead && (
+                        <button
+                          type="button"
+                          disabled={moving}
+                          onClick={() => move(b.id, null)}
+                          aria-label={t("sheetRemoveFromTeam", { name: b.name })}
+                          title={t("sheetRemoveFromTeam", { name: b.name })}
+                          className="shrink-0 p-1.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 disabled:opacity-50"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+              <div className="pt-2">
+                {candidates.length ? (
+                  <SimpleSelect
+                    size="sm"
+                    value=""
+                    placeholder={t("sheetAddBot")}
+                    aria-label={t("sheetAddBot")}
+                    disabled={moving}
+                    options={candidates}
+                    onChange={(botId) => botId && move(botId, data.id)}
+                  />
+                ) : (
+                  <p className="text-[10.5px] text-muted-foreground">{t("sheetAddBotNone")}</p>
+                )}
+              </div>
+              {confirm}
               {data.chain.length ? (
                 <p className="pt-2 text-[11.5px] leading-relaxed">
                   {data.chain.join(" → ")}

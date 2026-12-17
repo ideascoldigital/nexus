@@ -29,7 +29,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { useToast } from "@/hooks/use-toast";
 import { BotCalls } from "@/components/bots/bot-call-rules";
+import { TeamMembership } from "@/components/bots/team-membership";
 import { useT } from "@/i18n/provider";
+import { isSetupChat } from "@/lib/bot-groups";
 import { PANEL_DEFAULT_WIDTH, clampPanelWidth } from "@/lib/bot-layout";
 import { parseBotMcpJson } from "@/lib/bot-mcp";
 import { promptLabel } from "@/lib/bot-routines";
@@ -343,6 +345,7 @@ function Routines({ bot, routines }: { bot: BotListItem; routines: BotRoutine[] 
 
 function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => void }) {
   const t = useT("bots");
+  const tt = useT("teams");
   const tc = useT("common");
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -494,6 +497,11 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
       <Section title={t("panelPhoneCalls")}>
         <BotCalls bot={bot} />
       </Section>
+      {!isSetupChat(bot) && (
+        <Section title={tt("memberTitle")}>
+          <TeamMembership bot={bot} />
+        </Section>
+      )}
       {/* Renders nothing unless an endpoint exists, so one machine sees no choice. */}
       <DockerEndpointPicker
         value={form.dockerEndpointId ?? null}

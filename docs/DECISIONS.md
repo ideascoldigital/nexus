@@ -1434,3 +1434,14 @@ The web UI is translated: English is the default, Spanish is one click away in S
 - **⌘K quick actions:** switch light/dark, "Change theme…" and "Change language…" pages (⌫ on an empty field goes back), and, once something is typed, every palette and language by name. The theme page stays open so the next palette can be tried while the last one shows.
 - **The auto-updater checks every 15 minutes, not every hour.** A release published just after an hourly check went unseen for most of an hour, which reads as "the update never came". Four unauthenticated GitHub calls an hour are still far under the 60/h limit; the status bar's cache of the latest release is 10 minutes, down from 30.
 
+## D-136 — A bot moves in and out of a team; a project's chat can be a member (2026-12-17)
+
+`Bot.teamId` was written only at install and capture, so a team was frozen at the bots it came with. Now any bot moves: in, to another team, or out (`PUT /api/bots/:id/team`, the "Team" field on a bot's and a project chat's settings, "Add a bot…" and the × on the team's sheet). It is one feature, not a "project bot joins a team" special case.
+
+- **Only the grouping moves.** The bot keeps its computer, its chat and its sign-ins — the same reason deleting a team leaves its bots. Leaving takes it out of the old team's work order (`withoutMember`); an order left with one bot is dropped.
+- **What membership gives:** the inbox groups it; handoffs by name find it first; it can go in the work order (`chain` edits now resolve against the live members, not only the ones installed); its cards show in the team's chat; the team's limits apply.
+- **Refused, as codes the UI says in its language** (`membershipProblem`): the team's own chat (it *is* the team); a chat that built nothing yet (joining would turn it into a team's chat); another workspace; a name the team already has, case aside (handoffs and the order go by name); the only bot holding the channel session (the team would lose its channel). The holder when another bot can take the channel is not refused but asked (409, `confirmed`).
+- **A project's chat joins as a member.** It goes in the order and gets the member's chain note, never the team chat's (`isTeamChat` is now "a Nexus chat in a team that is not a project's": the old `kind === "nexus" && teamId` would have handed it the lead's notes, the teammates' approval cards and the right to change the team's numbers without naming it). It cannot hold the browser channel (`channelBotOf` skips chats and assistants) and is not exported.
+- **Export leaves every chat out.** It used to write the team's own chat as a computer bot named after the team; a team's chat is made again on install, and a project's belongs to a project the reader does not have.
+- Installing a team from a project's chat no longer renames that chat and moves it into the team: only a chat that belongs to nothing yet becomes the team's chat (D-127).
+

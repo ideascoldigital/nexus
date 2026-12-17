@@ -15,6 +15,8 @@ import type { NextRequest } from "next/server";
 
 import { DELETE as deleteTeam, GET as getTeam, PATCH as patchTeam } from "./teams/[teamId]/route";
 import { POST as installRoute } from "./teams/install/route";
+import { PUT as putBotTeam } from "./bots/[botId]/team/route";
+import { captureTeam } from "@/services/teams";
 import { createMcpContext } from "@/lib/mcp-context";
 
 after(async () => {
@@ -357,4 +359,82 @@ test("the team's chat sets the order its bots work in, and reads it back", async
   assert.deepEqual(out.applied, ["work order: none → Lucía → Ana"]);
   await assert.rejects(() => ctx.updateTeam({ chain: ["Lucía", "Nadie"] }), /no bot "Nadie"/);
   await prisma.bot.deleteMany({ where: { teamId: done.teamId } });
+});
+
+// ---- Moving a bot in or out of a team (D-136) ---------------------------------
+
+const move = (botId: string, body: unknown) =>
+  putBotTeam(new Request("http://localhost/t", { method: "PUT", body: JSON.stringify(body) }) as unknown as NextRequest, {
+    params: Promise.resolve({ botId }),
+  });
+
+async function member(data: { name: string; kind?: string; teamId?: string | null; projectId?: string | null }) {
+  const team = await prisma.botTeam.findUniqueOrThrow({ where: { id: teamId }, select: { workspaceId: true } });
+  return prisma.bot.create({
+    data: { workspaceId: team.workspaceId, kind: data.kind ?? "bot", name: data.name, color: "#6366f1", shape: "circle", teamId: data.teamId ?? null, projectId: data.projectId ?? null },
+  });
+}
+
+test("a loose bot joins a team and leaves it, keeping everything but the grouping", async () => {
+  const mateo = await member({ name: "Mateo", teamId });
+  const lucia = await member({ name: "Lucia" });
+  assert.equal((await move(lucia.id, { teamId })).status, 200);
+  assert.equal((await prisma.bot.findUniqueOrThrow({ where: { id: lucia.id } })).teamId, teamId);
+
+  // A bot that joined later goes in the order like one that came with the team.
+  assert.equal((await patch({ chain: ["mateo", "lucia"] })).status, 200);
+  assert.deepEqual((await (await read()).json()).chain, ["Mateo", "Lucia"]);
+
+  assert.equal((await move(lucia.id, { teamId: null })).status, 200);
+  assert.equal((await prisma.bot.findUniqueOrThrow({ where: { id: lucia.id } })).teamId, null);
+  // Out of the order too: an order of one bot is no order.
+  const team = await prisma.botTeam.findUniqueOrThrow({ where: { id: teamId } });
+  assert.equal((team.def as { chain?: string[] }).chain, undefined);
+  await prisma.bot.deleteMany({ where: { id: { in: [mateo.id, lucia.id] } } });
+});
+
+test("a project's chat joins as a member: in the order, out of the export, never the channel's", async () => {
+  const team = await prisma.botTeam.findUniqueOrThrow({ where: { id: teamId }, select: { workspaceId: true } });
+  const project = await prisma.project.create({ data: { name: "Obra", workspaceId: team.workspaceId } });
+  const chat = await member({ name: "Obra", kind: "nexus", projectId: project.id });
+  const scout = await member({ name: "Scout", teamId });
+  assert.equal((await move(chat.id, { teamId })).status, 200);
+  assert.equal((await patch({ chain: ["Scout", "Obra"] })).status, 200);
+
+  const captured = await captureTeam(teamId);
+  assert.ok(captured && !captured.md.includes("name: Obra"), "a project's chat is not part of the file");
+  assert.ok(captured!.md.includes("Scout"));
+
+  const detail = await (await read()).json();
+  assert.equal(detail.channelBot, null, "Mateo is not in the team, and a chat cannot hold the channel");
+  await prisma.bot.deleteMany({ where: { id: { in: [chat.id, scout.id] } } });
+  await prisma.project.delete({ where: { id: project.id } });
+});
+
+test("a team's own chat stays, and a chat that built nothing cannot join", async () => {
+  const lead = await member({ name: "Ventas chat", kind: "nexus", teamId });
+  const fresh = await member({ name: "New team", kind: "nexus" });
+  const stay = await move(lead.id, { teamId: null });
+  assert.equal(stay.status, 400);
+  assert.equal((await stay.json()).problem.code, "teamChat");
+  assert.equal((await (await move(fresh.id, { teamId })).json()).problem.code, "setupChat");
+  await prisma.bot.deleteMany({ where: { id: { in: [lead.id, fresh.id] } } });
+});
+
+test("a name the team already has is refused: handoffs find bots by name", async () => {
+  const one = await member({ name: "Revisor", teamId });
+  const two = await member({ name: "revisor" });
+  const r = await move(two.id, { teamId });
+  assert.equal(r.status, 400);
+  assert.deepEqual((await r.json()).problem, { code: "nameTaken", team: "Ventas", name: "revisor" });
+  await prisma.bot.deleteMany({ where: { id: { in: [one.id, two.id] } } });
+});
+
+test("the only bot holding the channel cannot leave: the team would lose it", async () => {
+  const mateo = await member({ name: "Mateo", teamId });
+  const r = await move(mateo.id, { teamId: null });
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).problem.code, "channelOnly");
+  assert.equal((await prisma.bot.findUniqueOrThrow({ where: { id: mateo.id } })).teamId, teamId);
+  await prisma.bot.delete({ where: { id: mateo.id } });
 });

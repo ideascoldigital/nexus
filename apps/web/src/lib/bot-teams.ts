@@ -181,9 +181,8 @@ export function checkRefs(team: TeamDef): string[] {
   return [...errors, ...chainErrors(team)];
 }
 
-function chainErrors(team: TeamDef): string[] {
+function chainErrors(team: TeamDef, names = team.bots.map((b) => b.name)): string[] {
   const chain = team.chain ?? [];
-  const names = team.bots.map((b) => b.name);
   const errors = chain.filter((n) => !names.includes(n)).map((n) => `chain: no bot "${n}" (there are ${names.join(", ")})`);
   if (new Set(chain).size !== chain.length) errors.push("chain: a bot appears twice");
   if (chain.length === 1) errors.push("chain: it takes two bots or more");
@@ -354,6 +353,53 @@ export function capturedTeam(
   return { team, readme };
 }
 
+// ---- Moving a bot in or out of a team (D-136) ---------------------------------
+
+/** Why a bot cannot move, as a code the UI says in its own language, with what it needs to say it. */
+export type MembershipProblem =
+  | { code: "teamChat" }
+  | { code: "setupChat" }
+  | { code: "otherWorkspace" }
+  | { code: "nameTaken"; team: string; name: string }
+  | { code: "channelOnly"; team: string; name: string }
+  | { code: "channelShared"; team: string; name: string };
+
+type Member = { id: string; name: string; kind: string; teamId: string | null; projectId: string | null; workspaceId: string };
+
+/**
+ * Whether `bot` may leave its team for `to` (null: no team). `holder` is who
+ * holds the current team's channel session. "channelShared" is not a refusal:
+ * another bot can carry the channel, but the person should say so (`confirmed`).
+ */
+export function membershipProblem(o: {
+  bot: Member;
+  from: { name: string; holder: { id: string; alone: boolean } | null } | null;
+  to: { id: string; name: string; workspaceId: string; memberNames: string[] } | null;
+  confirmed?: boolean;
+}): MembershipProblem | null {
+  const { bot, from, to } = o;
+  // The team's chat is the team; a chat that built nothing yet would become one by joining.
+  if (bot.kind === "nexus" && bot.teamId && !bot.projectId) return { code: "teamChat" };
+  if (bot.kind === "nexus" && !bot.projectId) return { code: "setupChat" };
+  if (to && to.workspaceId !== bot.workspaceId) return { code: "otherWorkspace" };
+  if (to && to.memberNames.some((n) => n.toLowerCase() === bot.name.toLowerCase())) {
+    return { code: "nameTaken", team: to.name, name: bot.name };
+  }
+  if (from && from.holder?.id === bot.id) {
+    if (from.holder.alone) return { code: "channelOnly", team: from.name, name: bot.name };
+    if (!o.confirmed) return { code: "channelShared", team: from.name, name: bot.name };
+  }
+  return null;
+}
+
+/** The definition once `name` left the team: out of the order, which needs two to mean anything. */
+export function withoutMember(def: TeamDef, name: string): TeamDef {
+  if (!def.chain?.includes(name)) return def;
+  const { chain, ...rest } = def;
+  const left = chain.filter((n) => n !== name);
+  return left.length > 1 ? { ...rest, chain: left } : rest;
+}
+
 // ---- Changing the shared numbers ---------------------------------------------
 
 /**
@@ -392,7 +438,16 @@ export const PAUSE_MAX_MS = 2 * 60 * 60_000;
  * result is re-parsed, so the ranges are the ones the format already declares
  * rather than a second set that could drift from them.
  */
-export function applyLimitEdit(def: TeamDef, edit: LimitEdit): { def: TeamDef | null; errors: string[] } {
+/**
+ * `members` are the team's bots as they are now, by name: a bot that joined
+ * after the install (D-136) can go in the order too. Without it, the bots the
+ * definition was installed with.
+ */
+export function applyLimitEdit(
+  def: TeamDef,
+  edit: LimitEdit,
+  members?: string[],
+): { def: TeamDef | null; errors: string[] } {
   const errors: string[] = [];
   const next = structuredClone(def) as TeamDef;
 
@@ -466,10 +521,11 @@ export function applyLimitEdit(def: TeamDef, edit: LimitEdit): { def: TeamDef | 
 
   if (edit.chain) {
     // As the user says them: "revisor" is Revisor.
-    const named = (n: string) => next.bots.find((b) => b.name.toLowerCase() === n.trim().toLowerCase())?.name ?? n.trim();
+    const names = members ?? next.bots.map((b) => b.name);
+    const named = (n: string) => names.find((m) => m.toLowerCase() === n.trim().toLowerCase()) ?? n.trim();
     if (edit.chain.length) next.chain = edit.chain.map(named);
     else delete next.chain;
-    errors.push(...chainErrors(next));
+    errors.push(...chainErrors(next, names));
   }
 
   if (errors.length) return { def: null, errors };

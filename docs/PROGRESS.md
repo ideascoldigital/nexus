@@ -23,6 +23,7 @@ _Last updated: 2026-11-25._
 
 ## Milestones (timeline by PR)
 
+- **2026-12-17** — A bot moves in and out of a team from its settings or the team's sheet, keeping its computer, chat and sign-ins; a project's chat can be a member, in the work order but not in the export (D-136).
 - **2026-12-17** — A Nexus host on a Docker endpoint that fails to come up stops its stack (spec 27). Left running, `restart: unless-stopped` looped a tailscale with a rejected key 618 times in 12 hours, each restart a new veth that the endpoint's desktop read as the network changing. `stop`, not `down`: the containers and their logs stay, and Destroy removes them. A host's log appends now run one at a time: two in flight read the same old log, so the error line overwrote the tailscale output that explained it ("its log is above", with nothing above).
 - **2026-12-17** — Each mode has its own palette (dark: Midnight, Dim, Forest, Ember, Black; light: Paper, Mist, Sage, Lilac); ⌘K switches light/dark, theme and language; the app looks for a new release every 15 minutes (D-135).
 - **2026-12-17** — The web UI is in English and Spanish: Settings → Appearance → Language, kept per device; text from the server, the catalogs in `lib/` and what bots write stay as they are (D-134).

@@ -1,7 +1,7 @@
 // Grouping the inbox by team (spec 43). A team is the only thing that groups
-// bots: `Bot.teamId`, written at install or capture. Nobody creates, names,
-// fills or empties a group, and there is no group to delete when a team is done
-// — the bots are.
+// bots: `Bot.teamId`, written at install or capture, or when a bot is moved in
+// or out of a team (D-136). Nobody creates or names a group, and there is no
+// group to delete when a team is done — the bots are.
 //
 // So the grouping is derived, and it stays invisible until it earns its place:
 // headings appear only when there are at least TWO groups to show. The rule is
@@ -104,4 +104,25 @@ export function moveTeam(ids: readonly string[], fromId: string, toId: string): 
   if (at < 0) return [...next, fromId];
   next.splice(down ? at + 1 : at, 0, fromId);
   return next;
+}
+
+type ChatShape = { kind: string; teamId?: string | null; projectId?: string | null };
+
+/**
+ * The chat that looks after a team (D-127): a Nexus chat in a team that is not a
+ * project's. A project's chat can be a member of a team too (D-136), so being a
+ * Nexus chat with a team is not enough to be the team's own.
+ */
+export function isTeamChat(b: ChatShape): boolean {
+  return b.kind === "nexus" && Boolean(b.teamId) && !b.projectId;
+}
+
+/** A project's chat (spec 39). */
+export function isProjectChat(b: ChatShape): boolean {
+  return b.kind === "nexus" && Boolean(b.projectId);
+}
+
+/** A "New project" / "New team" chat that has not built its thing yet: it belongs to nothing so far. */
+export function isSetupChat(b: ChatShape): boolean {
+  return b.kind === "nexus" && !b.projectId && !b.teamId;
 }

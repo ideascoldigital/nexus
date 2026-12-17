@@ -11,16 +11,20 @@
 import { prisma } from "@nexux/db";
 import { channelBrief, channelById } from "@/lib/bot-channels";
 import { liveChain } from "@/lib/bot-chain";
+import { isTeamChat } from "@/lib/bot-groups";
 import { hostTimezone, nextRoutineRun } from "@/lib/bot-routine-store";
 import {
   applyLimitEdit,
   capturedTeam,
+  membershipProblem,
   renameInTeam,
   renderTeam,
   sheetTitle,
   teamPlan,
   teamSlug,
+  withoutMember,
   type LimitEdit,
+  type MembershipProblem,
   type TeamDef,
 } from "@/lib/bot-teams";
 import type { TeamFolder } from "@/lib/team-folder";
@@ -150,11 +154,15 @@ export async function installTeam(opts: {
   return { teamId: team.id, bots, skillsAdded, skillsKept, routines, notes };
 }
 
-/** The bot a browser channel's sign-in lives in: the one the definition gave the channel to. */
-function channelBotOf(def: TeamDef | null, bots: { id: string; name: string }[]) {
+/**
+ * The bot a browser channel's sign-in lives in: the one the definition gave the
+ * channel to. Only a bot with a computer can hold it — a chat that joined later
+ * under the same name (D-136) has no browser to sign in.
+ */
+function channelBotOf(def: TeamDef | null, bots: { id: string; name: string; kind: string }[]) {
   const named = def?.bots.filter((b) => b.channel)?.map((b) => b.name) ?? [];
   for (const name of named) {
-    const live = bots.find((b) => b.name === name);
+    const live = bots.find((b) => b.name === name && b.kind !== "nexus" && b.kind !== "assistant");
     if (live) return { id: live.id, name: live.name, alone: named.length === 1 };
   }
   return null;
@@ -201,6 +209,7 @@ export async function teamDetail(teamId: string) {
       name: b.name,
       role: b.role,
       kind: b.kind,
+      projectId: b.projectId,
       color: b.color,
       shape: b.shape,
       skills: b.skills.map((s) => s.skill.name),
@@ -225,7 +234,12 @@ export async function updateTeamLimits(
   const team = await prisma.botTeam.findUnique({ where: { id: teamId }, select: { def: true } });
   if (!team) return { ok: false, status: 404, errors: ["Team not found"] };
 
-  const { def, errors } = applyLimitEdit(team.def as unknown as TeamDef, edit);
+  const members = await prisma.bot.findMany({
+    where: { teamId },
+    select: { name: true, kind: true, teamId: true, projectId: true },
+  });
+  const names = members.filter((b) => !isTeamChat(b)).map((b) => b.name);
+  const { def, errors } = applyLimitEdit(team.def as unknown as TeamDef, edit, names);
   if (!def) return { ok: false, status: 400, errors };
 
   await prisma.botTeam.update({ where: { id: teamId }, data: { def: def as unknown as object } });
@@ -253,7 +267,9 @@ export async function captureTeam(teamId: string): Promise<{ md: string; slug: s
       name: team.name,
       tagline: team.tagline,
       measuredOn: team.measuredOn,
-      bots: team.bots.map((b) => ({
+      // The chats are not part of the file: the team's own is made again on
+      // install, and a project's belongs to a project the reader does not have.
+      bots: team.bots.filter((b) => b.kind !== "nexus").map((b) => ({
         name: b.name,
         kind: b.kind,
         role: b.role,
@@ -319,8 +335,71 @@ export async function chainForBot(botId: string): Promise<string[] | null> {
 export async function renamedInTeam(teamId: string, from: string, to: string): Promise<void> {
   const team = await prisma.botTeam.findUnique({ where: { id: teamId }, select: { def: true } });
   const def = team?.def as unknown as TeamDef | undefined;
-  if (!def?.bots?.some((b) => b.name === from)) return;
+  if (!def?.bots?.some((b) => b.name === from) && !def?.chain?.includes(from)) return;
   await prisma.botTeam.update({ where: { id: teamId }, data: { def: renameInTeam(def, from, to) as unknown as object } });
+}
+
+export type MoveResult =
+  | { ok: true; teamId: string | null }
+  | { ok: false; status: number; error: string; problem?: MembershipProblem };
+
+/** In English, for the API and the logs; the UI says it from `problem.code`. */
+function problemText(p: MembershipProblem): string {
+  switch (p.code) {
+    case "teamChat":
+      return "A team's own chat stays with its team.";
+    case "setupChat":
+      return "This chat has not built a project or a team yet, so it cannot join one.";
+    case "otherWorkspace":
+      return "That team is in another workspace.";
+    case "nameTaken":
+      return `${p.team} already has a bot called ${p.name}: rename one of them first.`;
+    case "channelOnly":
+      return `${p.name} holds ${p.team}'s channel session and no other bot can: the team would be left without its channel.`;
+    case "channelShared":
+      return `${p.name} holds ${p.team}'s channel session: confirm to move it anyway.`;
+  }
+}
+
+/**
+ * Put a bot in a team, move it to another, or take it out (`teamId: null`),
+ * D-136. Only the grouping changes: the bot keeps its computer, its chat and
+ * its sign-ins. Leaving takes it out of the old team's work order.
+ */
+export async function moveBotToTeam(botId: string, teamId: string | null, opts: { confirmed?: boolean } = {}): Promise<MoveResult> {
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { id: true, name: true, kind: true, teamId: true, projectId: true, workspaceId: true },
+  });
+  if (!bot) return { ok: false, status: 404, error: "Bot not found" };
+  if ((bot.teamId ?? null) === teamId) return { ok: true, teamId };
+
+  const teamWithBots = (id: string) =>
+    prisma.botTeam.findUnique({
+      where: { id },
+      select: { id: true, name: true, workspaceId: true, def: true, bots: { select: { id: true, name: true, kind: true } } },
+    });
+  const from = bot.teamId ? await teamWithBots(bot.teamId) : null;
+  const to = teamId ? await teamWithBots(teamId) : null;
+  if (teamId && !to) return { ok: false, status: 404, error: "Team not found" };
+
+  const problem = membershipProblem({
+    bot,
+    from: from ? { name: from.name, holder: channelBotOf(from.def as unknown as TeamDef, from.bots) } : null,
+    to: to ? { id: to.id, name: to.name, workspaceId: to.workspaceId, memberNames: to.bots.map((b) => b.name) } : null,
+    confirmed: opts.confirmed,
+  });
+  if (problem) {
+    return { ok: false, status: problem.code === "channelShared" ? 409 : 400, error: problemText(problem), problem };
+  }
+
+  await prisma.$transaction([
+    prisma.bot.update({ where: { id: bot.id }, data: { teamId } }),
+    ...(from
+      ? [prisma.botTeam.update({ where: { id: from.id }, data: { def: withoutMember(from.def as unknown as TeamDef, bot.name) as unknown as object } })]
+      : []),
+  ]);
+  return { ok: true, teamId };
 }
 
 /**

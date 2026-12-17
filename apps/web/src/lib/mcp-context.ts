@@ -32,6 +32,7 @@ import { describeStack, validateProject } from "@/services/stack-validation";
 import { repairProjectStack } from "@/services/stack-repair";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/workspace";
 import { createProject, BootstrapError, ProjectCreateError } from "@/lib/project-create";
+import { isSetupChat, isTeamChat } from "@/lib/bot-groups";
 import { parseTeam } from "@/lib/bot-teams";
 import type { LimitEdit } from "@/lib/bot-teams";
 import { installTeam as installWorkTeam, teamDetail, updateTeamLimits, workspaceName } from "@/services/teams";
@@ -311,7 +312,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       // The chat that built the team joins it and takes its name (D-127). It
       // was a "New team" left loose at the top of the inbox once its one job
       // was done; as a member it is where you talk to the team about itself.
-      if (opts.botId) {
+      const builder = opts.botId
+        ? await prisma.bot.findUnique({ where: { id: opts.botId }, select: { kind: true, teamId: true, projectId: true } })
+        : null;
+      // Only a chat that belongs to nothing yet: a project's chat installing a
+      // team stays the project's, under its own name.
+      if (opts.botId && builder && isSetupChat(builder)) {
         await prisma.bot.update({
           where: { id: opts.botId },
           data: { teamId: done.teamId, name: team.name, role: `Looks after ${team.name}` },
@@ -331,9 +337,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       // In a team's own chat the team is the one this bot belongs to: a chat
       // that looks after a team should not have to name it, and naming someone
       // else's would be reaching past what it looks after.
-      const own = opts.botId
-        ? (await prisma.bot.findUnique({ where: { id: opts.botId }, select: { teamId: true } }))?.teamId ?? null
+      // Only the team's own chat: a project's chat that is a member (D-136) is a
+      // teammate, and names the team like any other caller.
+      const caller = opts.botId
+        ? await prisma.bot.findUnique({ where: { id: opts.botId }, select: { kind: true, teamId: true, projectId: true } })
         : null;
+      const own = caller && isTeamChat(caller) ? caller.teamId : null;
       const teamId = input.teamId ?? own;
       if (!teamId) throw new Error("Which team? This chat does not belong to one, so it needs a teamId.");
       if (own && input.teamId && input.teamId !== own) {
