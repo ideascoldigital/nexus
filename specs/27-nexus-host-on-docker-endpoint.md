@@ -2,7 +2,9 @@
 
 Status: **shipped** (2026-09-26) — create, update, destroy and a terminal for
 hosts on an endpoint, walked on a real LAN endpoint (phase 4) except destroy,
-which is left for when that host is no longer wanted.
+which is left for when that host is no longer wanted. Phase 5 (self-update
+from the host's own Settings) shipped 2026-09-27; phase 6 (a host launches
+local sandboxes on an endpoint over SSH) shipped 2026-09-28.
 Depends on [spec 19](19-nexus-host-provisioning.md) (Nexus hosts) and
 [spec 26](26-remote-docker-endpoints.md) (Docker endpoints), both shipped.
 
@@ -318,7 +320,8 @@ the stack pulled and recreated, logged in the VM format.
 
 ## Phase 6 — a host that launches local sandboxes over SSH
 
-Status: **draft** (2026-09-28).
+Status: **shipped** (2026-09-28) — steps 1–3, walked on an endpoint's own
+host (register, test, launch, terminal, destroy).
 
 ### Why
 

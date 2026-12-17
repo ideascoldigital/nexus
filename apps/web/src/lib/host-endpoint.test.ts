@@ -160,6 +160,26 @@ test("a tailnet that never answers fails naming the auth key, before the app sta
   await assert.rejects(provisionEndpointHost(spec(), h.io), /auth key is valid/);
   assert.ok(!docker.calls.some((c) => c.args.join(" ").endsWith("up -d")), "app never started");
   assert.ok(docker.calls.some((c) => c.args.includes("logs")), "its log was captured");
+  // Left running, `restart: unless-stopped` would loop tailscale forever.
+  assert.equal(docker.calls.at(-1)?.args.at(-1), "stop", "the stack is stopped last");
+  assert.ok(!docker.calls.some((c) => c.args.includes("down")), "nothing is removed");
+  assert.match(h.log(), /stopping the stack/);
+});
+
+test("a stack that cannot be stopped still fails with the original cause", async () => {
+  const docker = fakeDocker({ tailscaleAfter: Infinity });
+  const run: DockerRunner = async (args, o) =>
+    args.at(-1) === "stop" ? { code: 1, stdout: "", stderr: "unreachable" } : docker.run(args, o);
+  const h = io(run);
+  await assert.rejects(provisionEndpointHost(spec(), h.io), /auth key is valid/);
+  assert.match(h.log(), /could not stop the stack/);
+});
+
+test("a host that comes up is never stopped", async () => {
+  const docker = fakeDocker();
+  const h = io(docker.run);
+  await provisionEndpointHost(spec(), h.io);
+  assert.ok(!docker.calls.some((c) => c.args.at(-1) === "stop"));
 });
 
 test("an app that never answers fails with its log", async () => {
