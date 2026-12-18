@@ -296,10 +296,12 @@ computer — and signing into an MCP server are [spec 37](37-bots-reset-and-mcp-
 
 ## Known limits
 
-- The live screen is on `127.0.0.1`: it works when the dashboard is opened on
-  the machine running Nexux (dev, native app). From a remote Nexus host over
-  Tailscale the chat works but the screen does not — that needs a WS proxy
-  through the terminal server, left for a follow-up.
+- The live screen is on `127.0.0.1`. A browser on the machine running Nexux
+  loads it there; any other viewer (a Nexus host over Tailscale) loads it
+  through the terminal server's `/screen/<session>/` relay — page and
+  websocket — on the host the page came from (`screen-proxy.ts`,
+  `lib/screen-url.ts`). The relay serves only a session that is up, at the port
+  the database has for it.
 - Claude's memory lives in the container, so a new session starts fresh
   (with the recent chat as context); the chat shows a divider there. Clearing
   it on purpose, without a new computer, is spec 37.

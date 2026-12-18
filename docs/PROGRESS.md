@@ -23,6 +23,7 @@ _Last updated: 2026-11-25._
 
 ## Milestones (timeline by PR)
 
+- **2026-12-17** — A bot's screen shows on a Nexus host opened from another machine: the terminal server relays `/screen/<session>/` (the noVNC page and its websocket) to the port that session's screen is on, and the dashboard loads it there whenever the browser is not on the same machine (spec 31).
 - **2026-12-17** — The fail-fast on a rejected Tailscale key (v0.5.36) never fired on a real host: each tailscale restart prints 60–80 lines, so the refusal had scrolled out of the 30-line tail by the time the loop looked. It now reads everything tailscale logged since it started. A Tailscale key that cannot be looked up (no API token) tests as "Not verified" with an amber dot instead of "Works": a deleted key looks exactly like a good one from here.
 - **2026-12-17** — A Tailscale credential can carry an API access token: Test then looks the auth key up by its id and says whether it still exists, has expired, and is reusable, ephemeral and pre-authorized; creating a host refuses a key Tailscale no longer has, and a host whose key is rejected fails at the first `invalid key` in tailscale's log instead of waiting out two minutes (spec 28). The host form has a check under the key picker; select menus are as wide as their items.
 - **2026-12-17** — A bot moves in and out of a team from its settings or the team's sheet, keeping its computer, chat and sign-ins; a project's chat can be a member, in the work order but not in the export (D-136).

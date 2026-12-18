@@ -6,6 +6,13 @@ import * as pty from "node-pty";
 import { getConfig } from "@nexux/config";
 import { defaultShellId, parseShellId, spawnPlan } from "./shells";
 import { DETACHED_TTL_MS, isSessionId, Scrollback, sessionHello, terminalRegistry } from "./sessions";
+import {
+  SCREEN_PREFIX,
+  parseScreenPath,
+  pipeScreenUpgrade,
+  proxyScreenRequest,
+  type ScreenPortResolver,
+} from "./screen-proxy";
 
 export interface TerminalServerHandle {
   /** The port actually bound; meaningful once `ready` has resolved. */
@@ -117,6 +124,8 @@ export type DockerHostResolver = (endpointId: string) => Promise<string | null>;
 
 export interface TerminalServerOptions {
   resolveDockerHost?: DockerHostResolver;
+  /** Bots' screens under /screen/<session>/ (screen-proxy.ts); off without it. */
+  resolveScreenPort?: ScreenPortResolver;
 }
 
 /**
@@ -155,7 +164,22 @@ export function startTerminalServer(
   const CORS_ORIGIN = process.env.NEXUX_WEB_ORIGIN ?? "http://localhost:3000";
   const { shell: shellConfig } = getConfig();
 
-  const server = http.createServer((req, res) => {
+  /** The screen a `/screen/…` request names, if this server relays it. */
+  const screenTarget = async (rawUrl: string | undefined) => {
+    if (!options.resolveScreenPort || !rawUrl?.startsWith(SCREEN_PREFIX)) return null;
+    const url = new URL(rawUrl, "http://localhost");
+    const parsed = parseScreenPath(url.pathname);
+    if (!parsed) return "not-found" as const;
+    const port = await options.resolveScreenPort(parsed.sessionId).catch(() => null);
+    return port ? { ...parsed, port, search: url.search } : ("not-found" as const);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const screen = await screenTarget(req.url);
+    if (screen && screen !== "not-found") {
+      proxyScreenRequest(req, res, screen);
+      return;
+    }
     res.setHeader("Access-Control-Allow-Origin", CORS_ORIGIN);
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -166,7 +190,19 @@ export function startTerminalServer(
     res.end();
   });
 
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", async (req, socket, head) => {
+    const screen = await screenTarget(req.url);
+    if (screen === "not-found") {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    if (screen) {
+      pipeScreenUpgrade(req, socket, head, screen);
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+  });
   /** Shells opened with a session id, alive while their tab is (sessions.ts). */
   const sessions = new Map<string, Session>();
 
