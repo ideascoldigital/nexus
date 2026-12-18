@@ -60,6 +60,7 @@ import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
 import { announceRun } from "@/services/run-announce";
 import { botCallSettings } from "@/services/run-calls";
 import { probeColumns } from "@/lib/docker-endpoints";
+import { isHostInstall } from "@/lib/host-update";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
 import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot-workspace";
@@ -213,6 +214,12 @@ async function openBotSession(botId: string): Promise<BotSession> {
     if (!probed.ok) {
       throw new Error(`"${target.name ?? target.host}" could not run this computer: ${probed.error}`);
     }
+  } else if (isHostInstall()) {
+    // A Nexus host has no Docker of its own (spec 27 phase 6), so "not
+    // running" would send the user looking for a daemon that was never there.
+    throw new Error(
+      "This Nexus host has no Docker of its own — register the machine it runs on (or another) in Settings → Cloud → Docker endpoints, then pick it under the bot's Computer.",
+    );
   } else if (!(await dockerAvailable())) {
     // Naming the endpoint matters the other way too: this message must only
     // ever be said about this machine's own Docker.

@@ -204,6 +204,7 @@ export const bots: typeof en = {
   newBotThisMachineHint: "Sus archivos y sesiones se quedan aquí.",
   newBotRemoteHint: "En {host} — sus archivos y sesiones viven allí.",
   newBotLocalDaemonHint: "Un daemon en esta máquina, detrás de su propio socket.",
+  newBotHostNoDocker: "Este host de Nexus no tiene Docker propio. Registra la máquina donde corre (u otra) en <link>Ajustes → Nube → Docker endpoints</link> y elígela aquí.",
   newBotRunsOn: "Su computadora corre en",
   // bot-panel
   panelResize: "Cambiar el tamaño del panel",
