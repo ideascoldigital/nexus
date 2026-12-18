@@ -18,6 +18,8 @@ import type { AppVersion } from "@/app/api/version/route";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
 import { REPO, REPO_URL } from "@/lib/repo";
+import { SelfUpdateCard } from "@/components/settings/nexus-hosts";
+import { getHostReadiness } from "@/services/hosts";
 import { checkUpdates, openExternal, type UpdateStatus } from "@/services/updates";
 
 /** A dev checkout has no build date; a release image does. */
@@ -38,6 +40,11 @@ export function AboutSection() {
       return res.json();
     },
   });
+
+  // On a host the update is a button here, not a sentence: it is where people
+  // look for it (the same card lives under Backup & migration).
+  const { data: readiness } = useQuery({ queryKey: ["host-readiness"], queryFn: getHostReadiness });
+  const isHost = Boolean(readiness?.isHost);
 
   // Not on load: an update check reaches GitHub, and opening About should not.
   const [checking, setChecking] = useState(false);
@@ -144,7 +151,7 @@ export function AboutSection() {
             {data.native ? (
               <span className="text-muted-foreground">· {t("aboutBadgeInstalls")}</span>
             ) : (
-              <span className="text-muted-foreground">· {t("aboutUpdateImage")}</span>
+              <span className="text-muted-foreground">· {t(isHost ? "aboutUpdateHostBelow" : "aboutUpdateImage")}</span>
             )}
           </p>
         ) : checked === null ? (
@@ -156,6 +163,8 @@ export function AboutSection() {
           </p>
         )}
       </div>
+
+      {isHost && <SelfUpdateCard />}
     </div>
   );
 }
