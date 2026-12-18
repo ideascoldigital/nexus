@@ -23,7 +23,7 @@ import { applyRoutineSpecs } from "@/lib/bot-routine-store";
 import { GET as botFile, POST as botFileAction } from "./bots/[botId]/files/[runId]/[name]/route";
 import { botFilesDir } from "@/lib/bot-files";
 import { chainForBot } from "@/services/teams";
-import { deliverHandoffs, deliverHeldRuns, enqueueBotPrompt, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots } from "@/lib/bot-manager";
+import { deliverHandoffs, deliverHeldRuns, enqueueBotPrompt, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots, startBotSession } from "@/lib/bot-manager";
 
 after(async () => {
   await prisma.$disconnect();
@@ -237,6 +237,19 @@ test("a new bot can be created straight onto an endpoint", async () => {
 
   await prisma.bot.deleteMany({ where: { name: { in: ["Remote Hire", "Local Hire"] } } });
   await prisma.dockerEndpoint.delete({ where: { id: ep.id } });
+});
+
+test("on a Nexus host, a bot with no endpoint is told to register one, not that Docker is down", async () => {
+  const made = await createBot(json("/api/bots", "POST", { name: "Host Hire" }));
+  const bot = (await made.json()) as { id: string };
+  const role = process.env.NEXUX_ROLE;
+  process.env.NEXUX_ROLE = "host";
+  try {
+    await assert.rejects(startBotSession(bot.id), /no Docker of its own — register the machine it runs on/);
+  } finally {
+    if (role === undefined) delete process.env.NEXUX_ROLE;
+    else process.env.NEXUX_ROLE = role;
+  }
 });
 
 test("a bot can be pointed at an endpoint, and never at one that is gone", async () => {

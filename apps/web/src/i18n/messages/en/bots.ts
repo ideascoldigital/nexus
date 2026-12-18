@@ -202,6 +202,7 @@ export const bots = {
   newBotThisMachineHint: "Its files and sign-ins stay here.",
   newBotRemoteHint: "On {host} — its files and sign-ins live there.",
   newBotLocalDaemonHint: "A daemon on this machine, behind its own socket.",
+  newBotHostNoDocker: "This Nexus host has no Docker of its own. Register the machine it runs on (or another) under <link>Settings → Cloud → Docker endpoints</link>, then pick it here.",
   newBotRunsOn: "Its computer runs on",
   // bot-panel
   panelResize: "Resize the panel",

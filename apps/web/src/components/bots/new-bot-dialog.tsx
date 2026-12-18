@@ -5,7 +5,8 @@
 // Nexus, with no computer) — then a big preview of the face, a name, a shape
 // and a color. An assistant's job and instructions are edited from its panel.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dices, Loader2 } from "lucide-react";
 
@@ -17,7 +18,7 @@ import { useT } from "@/i18n/provider";
 import { BOT_COLORS, BOT_SHAPES, randomBotLook, type BotShape } from "@/lib/bot-shapes";
 import { cn } from "@/lib/utils";
 import { createBot } from "@/services/bots";
-import { getDockerEndpoints } from "@/services/docker-endpoints";
+import { getDockerEndpoints, getHostEndpointKey } from "@/services/docker-endpoints";
 
 export function NewBotDialog({
   open,
@@ -222,11 +223,32 @@ function RunsOnSwitch({
 }) {
   const t = useT("bots");
   const endpoints = useQuery({ queryKey: ["docker-endpoints"], queryFn: getDockerEndpoints });
+  // A Nexus host has no Docker of its own (spec 27 phase 6): its bots can only
+  // run on an endpoint, so "This machine" is not offered and the first is picked.
+  const host = useQuery({ queryKey: ["host-endpoint-key"], queryFn: getHostEndpointKey });
+  const isHost = host.data?.isHost ?? false;
   const list = endpoints.data ?? [];
-  if (list.length === 0) return null;
+  const firstId = list[0]?.id ?? null;
+  useEffect(() => {
+    if (isHost && value === null && firstId) onChange(firstId);
+  }, [isHost, value, firstId, onChange]);
+
+  if (list.length === 0) {
+    return isHost ? (
+      <p className="max-w-xs rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5 text-center text-[11px] text-muted-foreground">
+        {t.rich("newBotHostNoDocker", undefined, {
+          link: (c) => (
+            <Link href="/settings?tab=cloud" className="underline underline-offset-2">
+              {c}
+            </Link>
+          ),
+        })}
+      </p>
+    ) : null;
+  }
 
   const options = [
-    { id: null as string | null, label: t("newBotThisMachine"), hint: t("newBotThisMachineHint") },
+    ...(isHost ? [] : [{ id: null as string | null, label: t("newBotThisMachine"), hint: t("newBotThisMachineHint") }]),
     ...list.map((e) => ({
       id: e.id as string | null,
       label: e.name,
