@@ -392,14 +392,16 @@ function ComputerSurface({
       <div
         className={cn(
           "flex items-center gap-2.5 border-b border-border",
-          docked ? "h-14 shrink-0 px-3" : "px-4 py-3",
+          // Not docked it is a dialog that can be a phone wide: the buttons
+          // wrap under the title rather than stretch the dialog off-screen.
+          docked ? "h-14 shrink-0 px-3" : "flex-wrap gap-y-2 px-4 py-3",
         )}
       >
         <BotAvatar shape={bot.shape} color={bot.color} size={24} sleeping={state === "asleep"} />
         {docked ? (
           <h2 className="truncate text-[13.5px] font-semibold">{title}</h2>
         ) : (
-          <DialogTitle className="text-[13.5px] font-semibold">{title}</DialogTitle>
+          <DialogTitle className="min-w-0 truncate text-[13.5px] font-semibold">{title}</DialogTitle>
         )}
         <span
           className={cn(
@@ -411,7 +413,7 @@ function ComputerSurface({
         </span>
         {session?.runsOn && state !== "asleep" && !docked && (
           <span
-            className="rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+            className="hidden rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline"
             title={
               session.runsOn.kind === "remote"
                 ? t("computerRunsOnRemote", { label: session.runsOn.label })
@@ -732,8 +734,8 @@ export function ComputerDialog({
 }: ScreenProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Anchor it somewhere instead (closes this dialog). */
-  onDock: (mode: Exclude<DockMode, "off">) => void;
+  /** Anchor it somewhere instead (closes this dialog); none on a phone. */
+  onDock?: (mode: Exclude<DockMode, "off">) => void;
 }) {
   const { control, onHandBack } = surface;
   return (
@@ -750,7 +752,7 @@ export function ComputerDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="gap-0 overflow-hidden p-0 sm:max-w-[min(1180px,calc(100vw-4rem))]"
+        className="grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-[min(1180px,calc(100vw-4rem))]"
       >
         <ComputerSurface {...surface} docked={false} onAnchor={onDock} onClose={() => onOpenChange(false)} />
       </DialogContent>
