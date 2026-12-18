@@ -55,6 +55,7 @@ const posixShell = {
 
 let handle: TerminalServerHandle;
 let cwd: string;
+let screenUpstream: http.Server;
 
 before(async () => {
   PORT = await freePort();
@@ -66,15 +67,25 @@ before(async () => {
   const { startTerminalServer } = await import("./terminal-server");
   // One known endpoint, pointing somewhere that cannot resolve: enough to see
   // the session handed to docker with -H, without a daemon to reach.
+  // A stand-in bot screen, for the /screen/ relay.
+  screenUpstream = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/javascript" });
+    res.end("export default 1;");
+  });
+  await new Promise<void>((r) => screenUpstream.listen(0, "127.0.0.1", r));
+  const screenPort = (screenUpstream.address() as { port: number }).port;
   handle = startTerminalServer({
     resolveDockerHost: async (id) =>
       id === "ep1" ? "ssh://nobody@nexux-test.invalid" : null,
+    resolveScreenPort: async (id) => (id === "cmscreen" ? screenPort : null),
   });
   await new Promise((r) => setTimeout(r, 100));
 });
 
 after(async () => {
   await handle.close();
+  screenUpstream.closeAllConnections();
+  await new Promise((r) => screenUpstream.close(r));
   fs.rmSync(cwd, { recursive: true, force: true });
 });
 
@@ -445,4 +456,18 @@ test("open terminals are listed for Nexus with their output, and leave the list 
   await closed(again.ws);
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(terminalRegistry().has("sess-registry-01"), false);
+});
+
+test("a bot's screen is relayed under /screen/<session>/, and only a known one", async () => {
+  const ok = await request("GET", "/screen/cmscreen/core/rfb.js");
+  assert.equal(ok.statusCode, 200);
+  assert.equal((await request("GET", "/screen/cmunknown/core/rfb.js")).statusCode, 404);
+  assert.equal((await request("GET", "/screen/cmscreen/../x")).statusCode, 404);
+  const refused = await new Promise<number>((resolve) => {
+    const ws = new WebSocket(`ws://localhost:${PORT}/screen/cmunknown/websockify`);
+    ws.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+    ws.once("open", () => resolve(101));
+    ws.once("error", () => {});
+  });
+  assert.equal(refused, 404);
 });

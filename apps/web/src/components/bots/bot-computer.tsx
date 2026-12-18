@@ -40,6 +40,7 @@ import { DOCK_DEFAULT_WIDTH, clampDockWidth, type DockMode } from "@/lib/bot-lay
 import { cn } from "@/lib/utils";
 import { touchBotComputer, type BotFeed, type BotListItem } from "@/services/bots";
 import { openExternal } from "@/services/updates";
+import { useScreenUrl } from "@/hooks/use-screen-url";
 
 const HEARTBEAT_MS = 60_000;
 /** While you drive, a sign-in going through shows up within seconds. */
@@ -166,7 +167,7 @@ export function ComputerCard({
   const t = useT("botPanel");
   const state = computerState(feed);
   const session = feed?.session ?? null;
-  const url = session?.vncUrl ?? null;
+  const url = useScreenUrl(session?.vncUrl, session?.id);
   const unfolded = Boolean(url) && anchored;
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card/60">
@@ -313,7 +314,8 @@ function ComputerSurface({
   const tc = useT("common");
   const state = computerState(feed);
   const session = feed?.session ?? null;
-  const url = session?.vncUrl ?? null;
+  const url = useScreenUrl(session?.vncUrl, session?.id);
+  const fullUrl = useScreenUrl(session?.vncFullUrl, session?.id);
   const inControl = control.inControl && Boolean(url);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const remoteClip = useRemoteClipboard(frameRef, true);
@@ -437,7 +439,7 @@ function ComputerSurface({
                   : t("computerTakeControl")}
             </Button>
           )}
-          {session?.vncFullUrl && !docked && (
+          {fullUrl && !docked && (
             <Button
               size="sm"
               variant="ghost"
@@ -445,7 +447,7 @@ function ComputerSurface({
               title={t("computerOpenInBrowserHint")}
               // The Tauri webview does nothing with target="_blank", so the
               // sidecar hands the URL to the OS (and a browser falls back).
-              onClick={() => void openExternal(session.vncFullUrl!)}
+              onClick={() => void openExternal(fullUrl)}
             >
               <ExternalLink className="h-3.5 w-3.5" />
               {t("computerOpenInBrowser")}

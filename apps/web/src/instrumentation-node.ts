@@ -58,6 +58,16 @@ export async function registerNode() {
           });
           return endpoint?.host ?? null;
         },
+        // A bot's screen for a browser on another machine: the port stored for
+        // a computer that is up — never one the browser names.
+        resolveScreenPort: async (sessionId) => {
+          const { prisma } = await import("@nexux/db");
+          const session = await prisma.botSession.findUnique({
+            where: { id: sessionId },
+            select: { status: true, vncPort: true },
+          });
+          return session?.status === "ready" ? session.vncPort : null;
+        },
       });
       console.log(
         `[instrumentation] terminal server up on :${await handle.ready}`,
