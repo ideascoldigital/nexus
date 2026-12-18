@@ -30,6 +30,7 @@ export async function checkCredential(
     accessKeyId?: string;
     secretAccessKey?: string;
     authKey?: string | null;
+    apiToken?: string | null;
     loginServer?: string | null;
   };
   switch (cred.provider) {

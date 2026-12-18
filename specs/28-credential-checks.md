@@ -108,7 +108,8 @@ unit-tested against recorded responses without a network.
 ## Not in v1
 
 - Scheduled re-checks / notifications before a token expires.
-- Tailscale device-flag verification (needs an admin API token).
+- ~~Tailscale device-flag verification (needs an admin API token).~~ Done
+  2026-12-17, below.
 - Checking credentials on a *remote* Nexus host from here — each install
   tests its own.
 
@@ -197,3 +198,18 @@ result uses the same `CredentialCheck` shape and is stored on the endpoint
 - Run on real data: the acme project's selected git token is one GitHub
   rejects — its sandboxes would fail to clone — and the working token can
   push to all four of its repos and pull the host image.
+
+## Tailscale with an API access token (2026-12-17)
+
+A host failed with "did not join the tailnet within 2 minutes" while the
+key's Test said ✓: the key had been deleted, which only the join revealed
+(`invalid key: API key does not exist`). A Tailscale credential may now also
+hold an API access token (`apiToken`, `tskey-api-…`). With it, Test reads
+`GET api.tailscale.com/api/v2/tailnet/-/keys/{id}` — the id is the middle of
+`tskey-auth-<id>-<secret>`, so the auth key's secret is never sent: 404 →
+fail ("no such key"), `revoked` / `invalid` / past `expires` → fail, each of
+reusable / pre-authorized / ephemeral missing → warn; a rejected API token →
+warn, without condemning the key. Creating a host runs this check (only when
+a token is saved) and refuses an explicit failure before the row exists. On
+a Docker endpoint the join loop reads tailscale's log each poll and stops at
+the first `backend error: invalid key: …`, quoting it.

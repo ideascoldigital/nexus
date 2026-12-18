@@ -197,6 +197,16 @@ export function parseTailscaleDnsName(stdout: string): string | null {
   }
 }
 
+/**
+ * The control server's refusal of an auth key, from tailscale's log — e.g.
+ * `backend error: invalid key: API key does not exist`. Null while it is
+ * still trying, or for any other trouble, which the deadline still covers.
+ */
+export function tailscaleLoginError(log: string): { cause: string; line: string } | null {
+  const m = /^.*backend error: (invalid key: [^\r\n]+)$/m.exec(log);
+  return m ? { cause: m[1].trim(), line: m[0].trim() } : null;
+}
+
 export type EndpointHostSpec = {
   name: string;
   imageRef: string;
@@ -332,6 +342,16 @@ async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO
     if (res.code === 0 && candidate && /^\d+\.\d+\.\d+\.\d+$/.test(candidate)) {
       ip = candidate;
       break;
+    }
+    // A rejected key never becomes accepted by waiting: tailscale says so in
+    // its log within seconds, then restarts and asks again until the deadline.
+    const logs = await run([...compose, "logs", "--tail", "30", "tailscale"], { timeoutMs: 30_000 });
+    const refused = tailscaleLoginError(logs.stdout + logs.stderr);
+    if (refused) {
+      io.log(`${refused.line}\n`);
+      throw new Error(
+        `Tailscale rejected the auth key (${refused.cause}) — it was deleted, has expired, is from another tailnet, or is a one-off key already used. Create a reusable, pre-approved key, save it in Settings → Tailscale and create the host again.`,
+      );
     }
     await sleep(3000);
   }
