@@ -1,6 +1,6 @@
 [package]
 name = "nexux"
-version = "0.5.36"
+version = "0.5.37"
 description = "Nexus desktop shell"
 authors = ["Ideascol"]
 edition = "2021"
