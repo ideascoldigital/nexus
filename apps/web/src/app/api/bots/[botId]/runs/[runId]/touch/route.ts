@@ -38,7 +38,7 @@ const schema = z.union([
  * This route IS the approval: the tap is an API call, not chat text the model
  * could write for itself, which is what makes "un sí explícito para cada envío"
  * a gate rather than an instruction. Each card is acted on once; a send that
- * failed or was stopped can be retried.
+ * failed or was stopped can be retried or discarded.
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const { botId, runId } = await params;
@@ -58,14 +58,15 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const state = parseTouchState(run.touchState);
   const prior = state[index];
-  let retry = false;
-  if (prior?.status === "sent" && action !== "discard") {
+  // A send that failed or was stopped left nothing out: the card is open again, to send or to drop.
+  let reopened = false;
+  if (prior?.status === "sent") {
     const last = await prisma.botRun.findUnique({ where: { id: prior.runId }, select: { status: true } });
-    retry = !last || last.status === "error" || last.status === "canceled";
+    reopened = !last || last.status === "error" || last.status === "canceled";
   }
   // Approved in a batch and still waiting its turn: it can be taken back, not sent ahead of it.
   const unschedule = prior?.status === "scheduled" && action === "discard";
-  if (prior && !retry && !unschedule) return NextResponse.json({ error: "This message was already handled" }, { status: 409 });
+  if (prior && !reopened && !unschedule) return NextResponse.json({ error: "This message was already handled" }, { status: 409 });
 
   let next: TouchState;
   let queuedId: string | null = null;

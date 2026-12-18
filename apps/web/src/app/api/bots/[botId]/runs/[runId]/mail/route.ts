@@ -38,7 +38,7 @@ const schema = z.union([
  * account connected for this bot (spec 34), Nexus sends or saves it itself,
  * now. Otherwise send / draft queue a run on the same bot carrying the final
  * text — the bot does it from Gmail in its browser. Each card is acted on
- * once; a send that failed or was stopped can be retried.
+ * once; a send that failed or was stopped can be retried or discarded.
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const { botId, runId } = await params;
@@ -57,13 +57,13 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
   const state = parseMailState(run.mailState);
   const prior = state[index];
-  // Once per card — unless its send failed or was stopped, then it can be retried (not discarded).
-  let retry = false;
-  if (prior?.status === "sent" && action !== "discard") {
+  // Once per card — unless its send failed or was stopped: then it is open again, to send or to drop.
+  let reopened = false;
+  if (prior?.status === "sent") {
     const last = await prisma.botRun.findUnique({ where: { id: prior.runId }, select: { status: true } });
-    retry = !last || last.status === "error" || last.status === "canceled";
+    reopened = !last || last.status === "error" || last.status === "canceled";
   }
-  if (prior && !retry)return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
+  if (prior && !reopened) return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
 
   let next: MailState;
   let queuedId: string | null = null;
