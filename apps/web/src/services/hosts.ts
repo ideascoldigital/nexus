@@ -2,6 +2,8 @@
  * Nexus hosts — client service. Spec: `specs/19-nexus-host-provisioning.md`.
  */
 
+import type { HostVersion } from "@/lib/host-version";
+
 export type HostStatus =
   | "pending"
   | "provisioning"
@@ -88,6 +90,13 @@ export async function getHosts(): Promise<NexusHostSummary[]> {
 
 export async function getHost(hostId: string): Promise<NexusHostDetail> {
   const res = await fetch(`/api/hosts/${hostId}`);
+  if (!res.ok) throw new Error(await errorFrom(res));
+  return res.json();
+}
+
+/** What a running host serves and whether a newer release is out. */
+export async function getHostVersion(hostId: string): Promise<HostVersion> {
+  const res = await fetch(`/api/hosts/${hostId}/version`, { cache: "no-store" });
   if (!res.ok) throw new Error(await errorFrom(res));
   return res.json();
 }

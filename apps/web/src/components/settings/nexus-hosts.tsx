@@ -86,6 +86,7 @@ import {
   createHost,
   destroyHost,
   getHost,
+  getHostVersion,
   getHostReadiness,
   getHosts,
   getSelfUpdateLog,
@@ -390,7 +391,7 @@ function buildKey(v: AppVersion | null | undefined): string {
  * the build identity (/api/version) from before and after: changed means
  * updated, unchanged means the pull found nothing newer.
  */
-function SelfUpdateCard() {
+export function SelfUpdateCard() {
   const { toast } = useToast();
   const t = useT("settings");
   const tc = useT("common");
@@ -649,6 +650,7 @@ function HostRow({
       setSwitchTo(null);
       // A channel switch changes the row's image.
       void qc.invalidateQueries({ queryKey: ["hosts"] });
+      void qc.invalidateQueries({ queryKey: ["host-version", host.id] });
       toast({
         title: !res.ok
           ? t("nexusHostsUpdateFailed")
@@ -667,6 +669,16 @@ function HostRow({
       }),
   });
 
+  // Asked of the host itself: an update from its own dashboard leaves this
+  // side's records behind (lib/host-version.ts).
+  const { data: running } = useQuery({
+    queryKey: ["host-version", host.id],
+    queryFn: () => getHostVersion(host.id),
+    enabled: host.status === "running",
+    staleTime: 10 * 60 * 1000,
+  });
+  const behind = Boolean(running?.reachable && running.behind);
+
   const url = host.tailscaleIp ? `http://${host.tailscaleIp}:3030` : null;
   const onEndpoint = host.provider === "docker-endpoint";
 
@@ -681,6 +693,15 @@ function HostRow({
           <p className="text-sm text-muted-foreground">
             {host.provider} · {host.region} · {host.size}
           </p>
+          {running?.reachable && (
+            <p className="text-sm">
+              <span className="text-muted-foreground">{t("nexusHostsRunsVersion")} </span>
+              <span className="font-mono">v{running.current}</span>
+              {behind && running.latest && (
+                <span className="font-medium text-amber-500"> · {t("nexusHostsVersionAvailable", { version: running.latest })}</span>
+              )}
+            </p>
+          )}
           {/* Which image the host runs — the tag Update pulls. Whether a newer
               build of it exists is what the Update button answers. */}
           <div className="flex min-w-0 items-center gap-2">
@@ -755,7 +776,7 @@ function HostRow({
 
         <div className="flex shrink-0 items-center gap-2">
           <Button
-            variant="outline"
+            variant={behind ? "default" : "outline"}
             size="sm"
             onClick={() => update.mutate(undefined)}
             // Only a running host has a stack to pull into; anything else is
