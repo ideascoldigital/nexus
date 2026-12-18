@@ -21,6 +21,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
   Clock,
   Copy,
   FileText,
@@ -156,7 +157,13 @@ export function BotChat({
   onOpenSettings,
   aboveComposer,
   insetRight = 0,
+  onBack,
+  compact = false,
 }: {
+  /** Back to the inbox (a phone): a button left of the name. */
+  onBack?: () => void;
+  /** A phone: icon-only buttons, and no anchoring the screen beside the chat. */
+  compact?: boolean;
   /** What clicking the chat's name does instead of toggling the panel (a project chat's card). */
   onTitleClick?: () => void;
   /** A Run card's commands: start them in the panel's terminals on this Mac. */
@@ -444,6 +451,18 @@ export function BotChat({
         />
         {/* The name centres in whatever room the buttons leave, and gives way
             (truncates) before it ever runs under them. */}
+        {onBack && (
+          <Button
+            variant="secondary"
+            size="icon-sm"
+            className="pointer-events-auto shrink-0 rounded-full"
+            onClick={onBack}
+            aria-label={t("chatBack")}
+            title={t("chatBack")}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+        )}
         <div className="flex min-w-0 flex-1 justify-center">
           <button
             type="button"
@@ -465,21 +484,23 @@ export function BotChat({
               render={
                 <Button
                   variant={dockMode === "off" ? "secondary" : "default"}
-                  size="sm"
-                  className="rounded-full px-3"
+                  size={compact ? "icon-sm" : "sm"}
+                  className={cn("rounded-full", !compact && "px-3")}
                   title={t("chatScreenTitle")}
+                  aria-label={t("panelScreen")}
                 />
               }
             >
               <MonitorPlay className="h-3.5 w-3.5" />
-              {t("panelScreen")}
-              <ChevronDown className="h-3 w-3 opacity-70" />
+              {!compact && t("panelScreen")}
+              {!compact && <ChevronDown className="h-3 w-3 opacity-70" />}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuItem onClick={() => onOpenComputer()}>
                 <Maximize2 />
                 {t("chatOpenBigScreen")}
               </DropdownMenuItem>
+              {!compact && (<>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => onDockMode("right")}>
                 <PanelRight />
@@ -500,6 +521,7 @@ export function BotChat({
                   </DropdownMenuItem>
                 </>
               )}
+              </>)}
             </DropdownMenuContent>
           </DropdownMenu>
           )}
@@ -550,9 +572,16 @@ export function BotChat({
             </DropdownMenuContent>
           </DropdownMenu>
           {!panelOpen && (!nexus || bot.projectId) && (
-            <Button variant="secondary" size="sm" className="rounded-full px-3" onClick={onTogglePanel}>
+            <Button
+              variant="secondary"
+              size={compact ? "icon-sm" : "sm"}
+              className={cn("rounded-full", !compact && "px-3")}
+              onClick={onTogglePanel}
+              aria-label={t("chatDetails")}
+              title={t("chatDetails")}
+            >
               <PanelRight className="h-3.5 w-3.5" />
-              {t("chatDetails")}
+              {!compact && t("chatDetails")}
             </Button>
           )}
         </div>
@@ -646,7 +675,10 @@ export function BotChat({
         </div>
       </div>
 
-      <div className="shrink-0 px-6 pb-5" style={insetRight ? { paddingRight: insetRight + 24 } : undefined}>
+      <div
+        className={cn("shrink-0", compact ? "px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]" : "px-6 pb-5")}
+        style={insetRight ? { paddingRight: insetRight + 24 } : undefined}
+      >
         {aboveComposer && <div className="mx-auto w-full max-w-[960px]">{aboveComposer}</div>}
         <div className="relative mx-auto w-full max-w-[960px] rounded-2xl border border-border bg-card/70 px-3 pt-3 pb-2 shadow-sm focus-within:border-foreground/25">
           <MentionMenu
@@ -779,7 +811,7 @@ export function BotChat({
                     ? ""
                     : t("chatPlaceholder", { name: bot.name })
             }
-            className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-1 text-[13.5px] leading-5 outline-none placeholder:text-muted-foreground"
+            className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-1 text-base leading-6 outline-none placeholder:text-muted-foreground sm:text-[13.5px] sm:leading-5"
           />
           <div className="mt-1 flex items-center gap-1">
           <button

@@ -62,6 +62,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function BotPanel({
   bot,
   feed,
+  fill = false,
   width,
   onWidth,
   screenAnchored,
@@ -73,6 +74,8 @@ export function BotPanel({
 }: {
   bot: BotListItem;
   feed: BotFeed | undefined;
+  /** The whole width it is given (a phone's sheet): no set width, no resize handle. */
+  fill?: boolean;
   /** In CSS pixels: the panel widens when it holds the bot's screen. */
   width: number;
   onWidth: (px: number) => void;
@@ -108,15 +111,20 @@ export function BotPanel({
 
   return (
     <aside
-      style={{ width }}
-      className="relative flex shrink-0 flex-col overflow-y-auto border-l border-border bg-background"
+      style={fill ? undefined : { width }}
+      className={cn(
+        "relative flex shrink-0 flex-col overflow-y-auto bg-background",
+        fill ? "w-full pb-[env(safe-area-inset-bottom)]" : "border-l border-border",
+      )}
     >
-      <ResizeHandle
-        side="left"
-        label={t("panelResize")}
-        onResize={(x) => onWidth(clampPanelWidth(window.innerWidth - x))}
-        onReset={() => onWidth(PANEL_DEFAULT_WIDTH)}
-      />
+      {!fill && (
+        <ResizeHandle
+          side="left"
+          label={t("panelResize")}
+          onResize={(x) => onWidth(clampPanelWidth(window.innerWidth - x))}
+          onReset={() => onWidth(PANEL_DEFAULT_WIDTH)}
+        />
+      )}
       <TeamSheet
         teamId={sheetFor}
         onClose={() => setSheetFor(null)}
