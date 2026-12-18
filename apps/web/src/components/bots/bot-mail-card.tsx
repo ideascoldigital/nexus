@@ -148,16 +148,14 @@ export function MailCard({ botId, runId, index, draft, state, sendRun, onChange,
                 {sent!.mode === "send" ? t("mailNotSentRetry") : t("mailNotSavedRetry")}
               </span>
             )}
-            {!failed && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => act.mutate("discard")}
-                className="text-[13px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-              >
-                {tc("discard")}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => act.mutate("discard")}
+              className="text-[13px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+            >
+              {tc("discard")}
+            </button>
             <div className="flex h-9 items-stretch overflow-hidden rounded-full bg-foreground text-background">
               <button
                 type="button"

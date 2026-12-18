@@ -166,3 +166,21 @@ test("only the ones whose turn has come are handed over, in order", () => {
     "oldest turn first",
   );
 });
+
+test("an email whose send failed can be discarded, one that is going out cannot", async () => {
+  const run = await prisma.botRun.findUniqueOrThrow({ where: { id: runId } });
+  const handedTo = async (status: string) => {
+    const send = await prisma.botRun.create({ data: { botId, sessionId: run.sessionId, prompt: "envía", status } });
+    await prisma.botRun.update({
+      where: { id: runId },
+      data: { mailState: JSON.stringify({ 0: { status: "sent", runId: send.id, mode: "send" } }) },
+    });
+  };
+
+  await handedTo("running");
+  assert.equal((await post({ index: 0, action: "discard" })).status, 409);
+
+  await handedTo("error");
+  assert.equal((await post({ index: 0, action: "discard" })).status, 200);
+  assert.deepEqual(await stateNow(), { 0: { status: "discarded" } });
+});
