@@ -184,3 +184,15 @@ test("an email whose send failed can be discarded, one that is going out cannot"
   assert.equal((await post({ index: 0, action: "discard" })).status, 200);
   assert.deepEqual(await stateNow(), { 0: { status: "discarded" } });
 });
+
+test("an email waiting its turn can be taken back, and the rest still go", async () => {
+  assert.equal((await post({ action: "send", items: itemsOf(0, 1, 2) })).status, 200);
+  assert.equal((await post({ index: 1, action: "discard" })).status, 200);
+
+  const state = await stateNow();
+  assert.equal(state[1]?.status, "discarded");
+  assert.equal(state[0]?.status, "scheduled");
+  assert.equal(state[2]?.status, "scheduled");
+  // Taken back, not sent ahead of its turn.
+  assert.equal((await post({ index: 0, action: "send", mail: itemsOf(0)[0]!.mail })).status, 409);
+});

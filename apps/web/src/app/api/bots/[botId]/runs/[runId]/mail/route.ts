@@ -63,7 +63,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     const last = await prisma.botRun.findUnique({ where: { id: prior.runId }, select: { status: true } });
     reopened = !last || last.status === "error" || last.status === "canceled";
   }
-  if (prior && !reopened) return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
+  // Approved in a batch and still waiting its turn: it can be taken back, not sent ahead of it.
+  const unschedule = prior?.status === "scheduled" && action === "discard";
+  if (prior && !reopened && !unschedule) return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
 
   let next: MailState;
   let queuedId: string | null = null;
