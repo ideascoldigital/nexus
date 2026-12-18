@@ -74,7 +74,7 @@ function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number; tailscal
         ? { code: 0, stdout: "100.64.0.7\n", stderr: "" }
         : { code: 1, stdout: "", stderr: "not running" };
     }
-    if (joined.includes("logs --tail 30 tailscale")) {
+    if (joined.includes("logs --since") && joined.endsWith(" tailscale")) {
       return { code: 0, stdout: opts.tailscaleLog ?? "", stderr: "" };
     }
     if (joined.includes("node -e")) {
@@ -173,14 +173,19 @@ test("a tailnet that never answers fails naming the auth key, before the app sta
 test("a rejected auth key fails at once, with tailscale's own words", async () => {
   const docker = fakeDocker({
     tailscaleAfter: Infinity,
+    // As tailscale writes it: the refusal, then a restart's worth of startup
+    // lines after it — a short tail of this would miss the refusal.
     tailscaleLog:
       "tailscale-1  | 2026/12/18 00:29:50 Received error: invalid key: API key does not exist\n" +
-      "tailscale-1  | backend error: invalid key: API key does not exist\n",
+      "tailscale-1  | backend error: invalid key: API key does not exist\n" +
+      Array.from({ length: 80 }, (_, i) => `tailscale-1  | 2026/12/18 00:29:51 startup line ${i}\n`).join(""),
   });
   const h = io(docker.run);
   await assert.rejects(provisionEndpointHost(spec(), h.io), /rejected the auth key \(invalid key: API key does not exist\)/);
   const polls = docker.calls.filter((c) => c.args.join(" ").includes("tailscale ip -4")).length;
   assert.equal(polls, 1, "no waiting out the deadline");
+  const read = docker.calls.find((c) => c.args.includes("logs") && c.args.includes("--since"))!;
+  assert.ok(!read.args.includes("--tail"), "the whole run's log, not a tail");
   assert.match(h.log(), /backend error: invalid key/);
   assert.equal(docker.calls.at(-1)?.args.at(-1), "stop");
 });

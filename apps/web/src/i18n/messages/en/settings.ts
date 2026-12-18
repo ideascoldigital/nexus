@@ -546,6 +546,7 @@ export const settings = {
   credCheckTestTitle: "Ask the provider what this credential is and what it can do",
   credCheckTest: "Test",
   credCheckWorks: "Works",
+  credCheckUnverified: "Not verified",
   credCheckWorksWithGaps: "Works, with gaps",
   credCheckDoesntWork: "Doesn't work",
   credCheckAs: "as <id>{identity}</id>",

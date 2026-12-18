@@ -331,6 +331,9 @@ async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO
   // 2. Tailscale first: the app's origin is its tailnet address.
   await io.update({ status: "bootstrapping" });
   io.log(`[nexus-host] starting tailscale\n`);
+  // Everything tailscale logged in this run, read on each poll below: a minute
+  // of slack for the endpoint's clock, and hours older than any earlier run.
+  const tailscaleSince = new Date(Date.now() - 60_000).toISOString();
   await must("starting tailscale", [...compose, "up", "-d", "tailscale"], { timeoutMs: 120_000 });
 
   let ip: string | null = null;
@@ -345,7 +348,9 @@ async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO
     }
     // A rejected key never becomes accepted by waiting: tailscale says so in
     // its log within seconds, then restarts and asks again until the deadline.
-    const logs = await run([...compose, "logs", "--tail", "30", "tailscale"], { timeoutMs: 30_000 });
+    // Not a short tail: each restart prints 60-80 lines, so the refusal has
+    // usually scrolled out of the last few dozen by the time this looks.
+    const logs = await run([...compose, "logs", "--since", tailscaleSince, "tailscale"], { timeoutMs: 30_000 });
     const refused = tailscaleLoginError(logs.stdout + logs.stderr);
     if (refused) {
       io.log(`${refused.line}\n`);

@@ -135,7 +135,8 @@ export async function checkTailscale(
   const now = deps.now?.() ?? new Date();
   const checkedAt = now.toISOString();
   const lines: CheckLine[] = [];
-  let status: CredentialCheck["status"] = "ok";
+  // Widened on purpose: `worsen` assigns it from a closure, which TS does not follow.
+  let status = "ok" as CredentialCheck["status"];
   const worsen = (to: "warn" | "fail") => {
     if (status !== "fail") status = to;
   };
@@ -179,12 +180,19 @@ export async function checkTailscale(
 
   const keyId = !server ? /^tskey-auth-([A-Za-z0-9]+)-/.exec(key)?.[1] : undefined;
   let expiresAt: string | null = null;
+  let unverified = false;
   if (keyId && apiToken) {
     const looked = await lookUpAuthKey(fetchFn, keyId, apiToken, now);
     lines.push(...looked.lines);
     expiresAt = looked.expiresAt;
     if (looked.status !== "ok") worsen(looked.status);
   } else {
+    // A deleted or spent key passes everything above; only the join, or the
+    // admin API, would say otherwise.
+    if (key) {
+      unverified = true;
+      worsen("warn");
+    }
     lines.push({
       label: "the key exists, reusable, ephemeral and pre-authorized",
       ok: null,
@@ -195,7 +203,15 @@ export async function checkTailscale(
           : "cannot be verified without using the key — check it where you created it",
     });
   }
-  return { status, identity: server ? new URL(server).host : "tailscale.com", expiresAt, scopes: null, checks: lines, checkedAt };
+  return {
+    status,
+    identity: server ? new URL(server).host : "tailscale.com",
+    expiresAt,
+    scopes: null,
+    checks: lines,
+    checkedAt,
+    ...(unverified && status !== "fail" ? { unverified: true } : {}),
+  };
 }
 
 /** `GET /api/v2/tailnet/-/keys/{id}` — the auth key as Tailscale's admin API sees it. */

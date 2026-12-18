@@ -548,6 +548,7 @@ export const settings: typeof en = {
   credCheckTestTitle: "Preguntarle al proveedor qué es esta credencial y qué puede hacer",
   credCheckTest: "Probar",
   credCheckWorks: "Funciona",
+  credCheckUnverified: "Sin verificar",
   credCheckWorksWithGaps: "Funciona, con huecos",
   credCheckDoesntWork: "No funciona",
   credCheckAs: "como <id>{identity}</id>",
