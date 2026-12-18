@@ -245,13 +245,15 @@ export function ApiTokensSection() {
 
       {/* Create */}
       <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent>
+        {/* The scope list outgrows a laptop screen: it scrolls between a
+            header and footer that stay in view. */}
+        <DialogContent className="max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("apiTokensNewTitle")}</DialogTitle>
             <DialogDescription>{t("apiTokensNewDescription")}</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="-mx-4 min-h-0 space-y-4 overflow-y-auto px-4">
             <div className="space-y-2">
               <Label htmlFor="token-name">{tc("name")}</Label>
               <Input
