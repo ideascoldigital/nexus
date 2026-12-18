@@ -1118,7 +1118,8 @@ function BotWorkspace({
       <ComputerDialog
         open={computerOpen && dockMode !== "right"}
         onOpenChange={setComputerOpen}
-        onDock={anchorScreen}
+        // A phone has nowhere to anchor it (the dock is off there).
+        onDock={narrow ? undefined : anchorScreen}
         bot={bot}
         feed={feed}
         control={control}
