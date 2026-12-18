@@ -85,6 +85,13 @@ const createSchema = z.union([
       provider: z.literal("tailscale"),
       name: z.string().min(1).max(60),
       authKey: z.string().min(1).optional(),
+      // An API access token (tskey-api-…) on the same tailnet: lets Test look
+      // the auth key up instead of only checking its form (spec 28).
+      apiToken: z
+        .string()
+        .trim()
+        .regex(/^tskey-api-/, "Expected a Tailscale API access token (tskey-api-…)")
+        .optional(),
       loginServer: z
         .string()
         .trim()
@@ -154,6 +161,7 @@ function credentialData(
   }
   return {
     ...(input.authKey ? { authKey: input.authKey } : {}),
+    ...(input.apiToken ? { apiToken: input.apiToken } : {}),
     // Trailing slash stripped so the stored value matches what goes on the
     // `--login-server` flag verbatim.
     ...(input.loginServer

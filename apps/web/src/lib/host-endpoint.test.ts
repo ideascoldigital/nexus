@@ -10,6 +10,7 @@ import {
   updateEndpointHost,
   endpointHostProject,
   parseTailscaleDnsName,
+  tailscaleLoginError,
   provisionEndpointHost,
   renderEndpointEnv,
   runDocker,
@@ -61,7 +62,7 @@ test("runDocker: docker exiting before it reads stdin is an exit code, not a cra
  * A docker that answers the provisioning flow. `tailscaleAfter` / `appAfter`
  * are how many polls fail before each comes up; Infinity never does.
  */
-function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number } = {}) {
+function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number; tailscaleLog?: string } = {}) {
   const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv; input?: string }> = [];
   let tsPolls = 0;
   let appPolls = 0;
@@ -72,6 +73,9 @@ function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number } = {}) {
       return tsPolls++ >= (opts.tailscaleAfter ?? 0)
         ? { code: 0, stdout: "100.64.0.7\n", stderr: "" }
         : { code: 1, stdout: "", stderr: "not running" };
+    }
+    if (joined.includes("logs --tail 30 tailscale")) {
+      return { code: 0, stdout: opts.tailscaleLog ?? "", stderr: "" };
     }
     if (joined.includes("node -e")) {
       return appPolls++ >= (opts.appAfter ?? 0)
@@ -164,6 +168,29 @@ test("a tailnet that never answers fails naming the auth key, before the app sta
   assert.equal(docker.calls.at(-1)?.args.at(-1), "stop", "the stack is stopped last");
   assert.ok(!docker.calls.some((c) => c.args.includes("down")), "nothing is removed");
   assert.match(h.log(), /stopping the stack/);
+});
+
+test("a rejected auth key fails at once, with tailscale's own words", async () => {
+  const docker = fakeDocker({
+    tailscaleAfter: Infinity,
+    tailscaleLog:
+      "tailscale-1  | 2026/12/18 00:29:50 Received error: invalid key: API key does not exist\n" +
+      "tailscale-1  | backend error: invalid key: API key does not exist\n",
+  });
+  const h = io(docker.run);
+  await assert.rejects(provisionEndpointHost(spec(), h.io), /rejected the auth key \(invalid key: API key does not exist\)/);
+  const polls = docker.calls.filter((c) => c.args.join(" ").includes("tailscale ip -4")).length;
+  assert.equal(polls, 1, "no waiting out the deadline");
+  assert.match(h.log(), /backend error: invalid key/);
+  assert.equal(docker.calls.at(-1)?.args.at(-1), "stop");
+});
+
+test("tailscaleLoginError reads only a refused key", () => {
+  assert.equal(tailscaleLoginError("health(warnable=warming-up): error: Tailscale is starting."), null);
+  assert.deepEqual(tailscaleLoginError("x | backend error: invalid key: unable to validate API key\n"), {
+    cause: "invalid key: unable to validate API key",
+    line: "x | backend error: invalid key: unable to validate API key",
+  });
 });
 
 test("a stack that cannot be stopped still fails with the original cause", async () => {

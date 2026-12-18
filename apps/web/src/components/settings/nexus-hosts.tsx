@@ -882,7 +882,7 @@ function CredentialField({
           value={value ?? (optional ? NONE : credentials[0].id)}
           onValueChange={(v) => v && onChange(v === NONE ? null : v)}
         >
-          <SelectTrigger id={id}>
+          <SelectTrigger id={id} className="w-full">
             {/* The value is an opaque id; Base UI renders it verbatim unless
                 the label is looked up here. */}
             <SelectValue>
@@ -1039,7 +1039,7 @@ function CreateHostForm({
         <div className="space-y-2">
           <Label htmlFor="host-provider">{t("nexusHostsProvider")}</Label>
           <Select value={provider} onValueChange={onProviderChange}>
-            <SelectTrigger id="host-provider">
+            <SelectTrigger id="host-provider" className="w-full">
               <SelectValue>
                 {(v) =>
                   v === "docker-endpoint" ? t("nexusHostsDockerEndpoint") : v === "aws" ? "AWS EC2" : "Civo"
@@ -1063,7 +1063,7 @@ function CreateHostForm({
               value={dockerEndpointId ?? ""}
               onValueChange={(v) => v && setDockerEndpointId(v)}
             >
-              <SelectTrigger id="host-endpoint">
+              <SelectTrigger id="host-endpoint" className="w-full">
                 <SelectValue>
                   {(v) => endpoints.find((e) => e.id === v)?.name ?? t("nexusHostsPickEndpoint")}
                 </SelectValue>
@@ -1088,7 +1088,7 @@ function CreateHostForm({
             value={region}
             onValueChange={(v) => v && setRegion(v)}
           >
-            <SelectTrigger id="host-region">
+            <SelectTrigger id="host-region" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1104,7 +1104,7 @@ function CreateHostForm({
         <div className="space-y-2">
           <Label htmlFor="host-size">{t("nexusHostsSize")}</Label>
           <Select value={size} onValueChange={(v) => v && setSize(v)}>
-            <SelectTrigger id="host-size">
+            <SelectTrigger id="host-size" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1139,6 +1139,10 @@ function CreateHostForm({
           empty={t("nexusHostsNoTailscaleKey")}
         />
       </div>
+      <ContextCheck
+        credentialId={tailscaleCredentialId ?? tailscaleCredentials[0]?.id ?? null}
+        label={t("nexusHostsCheckTailscale")}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="host-image">{t("nexusHostsImage")}</Label>

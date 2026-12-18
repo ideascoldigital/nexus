@@ -224,6 +224,7 @@ export function NewCredentialForm({
   const [secretAccessKey, setSecretAccessKey] = useState("");
   const [registryHost, setRegistryHost] = useState("");
   const [loginServer, setLoginServer] = useState("");
+  const [apiToken, setApiToken] = useState("");
   const isGit = GIT_PROVIDER_VALUES.has(provider);
   const isTailscale = provider === "tailscale";
   // Sending a self-hosted user to github.com/gitlab.com mints a token that can
@@ -259,6 +260,9 @@ export function NewCredentialForm({
                   // control plane, a server alone is a browser login on a
                   // self-hosted one.
                   ...(token.trim() ? { authKey: token.trim() } : {}),
+                  ...(apiToken.trim() && !loginServer.trim()
+                    ? { apiToken: apiToken.trim() }
+                    : {}),
                   ...(loginServer.trim()
                     ? { loginServer: loginServer.trim() }
                     : {}),
@@ -280,6 +284,7 @@ export function NewCredentialForm({
       setSecretAccessKey("");
       setRegistryHost("");
       setLoginServer("");
+      setApiToken("");
       onSaved(created);
     },
   });
@@ -357,6 +362,23 @@ export function NewCredentialForm({
           <p className="text-[10px] text-muted-foreground">
             {t.rich("cloudCredsLoginServerHelp", undefined, { code: (c) => <code>{c}</code> })}
           </p>
+          {/* Tailscale's admin API only: a self-hosted server has its own. */}
+          {!loginServer.trim() && (
+            <>
+              <Input
+                type="password"
+                value={apiToken}
+                onChange={(e) => setApiToken(e.target.value)}
+                placeholder={t("cloudCredsTailscaleApiToken")}
+                className="font-mono text-xs"
+                autoComplete="new-password"
+                {...NO_AUTOFILL}
+              />
+              <p className="text-[10px] text-muted-foreground">
+                {t.rich("cloudCredsTailscaleApiTokenHelp", undefined, { code: (c) => <code>{c}</code> })}
+              </p>
+            </>
+          )}
         </>
       )}
       {isGit && (
