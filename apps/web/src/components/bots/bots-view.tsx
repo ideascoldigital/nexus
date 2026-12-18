@@ -68,6 +68,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Button } from "@/components/ui/button";
+import { useBelowBreakpoint } from "@/hooks/use-breakpoint";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
 import {
@@ -169,6 +170,14 @@ export function BotsView() {
     if (typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("bot");
   });
+  // On a phone (below md) the inbox and the chat take turns at full width, like
+  // a messaging app: picking a bot opens its chat, Back returns to the list.
+  const narrow = useBelowBreakpoint(768);
+  const [mobileChat, setMobileChat] = useState(() => selectedId !== null);
+  const openBot = (id: string) => {
+    setSelectedId(id);
+    setMobileChat(true);
+  };
   useEffect(() => {
     const url = new URL(window.location.href);
     if (!url.searchParams.has("bot")) return;
@@ -201,7 +210,7 @@ export function BotsView() {
   };
   // The inbox folds to a rail of faces, so the chat and the bot's computer get
   // the whole window when you are watching one bot work.
-  const [inboxOpen, setInboxOpen] = useStored(BOTS_KEYS.inbox, true);
+  const [storedInboxOpen, setInboxOpen] = useStored(BOTS_KEYS.inbox, true);
   // A team folds shut and can be dragged past another; both are this viewer's,
   // not the workspace's, so they live in browser storage like the rest.
   const [closedTeams, setClosedTeams] = useStored<string[]>(BOTS_KEYS.teamsClosed, []);
@@ -269,18 +278,23 @@ export function BotsView() {
   }, [unnamedTeam, qc]);
 
   const selected = bots?.find((b) => b.id === selectedId) ?? bots?.[0] ?? null;
+  const showChat = !narrow || mobileChat;
+  // A phone has no room for the folded rail or a dragged width.
+  const inboxOpen = storedInboxOpen || narrow;
 
   return (
     <div className="flex min-h-0 flex-1">
       {/* Inbox */}
       <aside
-        style={inboxOpen ? { width: inboxWidth } : undefined}
+        style={inboxOpen && !narrow ? { width: inboxWidth } : undefined}
         className={cn(
           "relative flex shrink-0 flex-col border-r border-border bg-sidebar",
           !inboxOpen && "w-[60px]",
+          narrow && "w-full border-r-0",
+          narrow && mobileChat && "hidden",
         )}
       >
-        {inboxOpen && (
+        {inboxOpen && !narrow && (
           <ResizeHandle
             side="right"
             label={t("inboxResize")}
@@ -327,7 +341,7 @@ export function BotsView() {
               <Search className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          {!inboxOpen ? <BotNotificationBell onOpenBot={setSelectedId} /> : (
+          {!inboxOpen ? <BotNotificationBell onOpenBot={openBot} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
                 <span className="titlebar-hide">{t("inboxTitle")}</span>
@@ -341,7 +355,7 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
-              <BotNotificationBell onOpenBot={setSelectedId} />
+              <BotNotificationBell onOpenBot={openBot} />
               <button
                 type="button"
                 aria-label={t("inboxNew")}
@@ -380,9 +394,9 @@ export function BotsView() {
                 key={b.id}
                 bot={b}
                 collapsed={!inboxOpen}
-                active={b.id === selected?.id}
+                active={!narrow && b.id === selected?.id}
                 unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
-                onSelect={() => setSelectedId(b.id)}
+                onSelect={() => openBot(b.id)}
                 onRename={() => setRenaming(b)}
                 onDelete={() => setDeleting(b)}
               />
@@ -490,7 +504,7 @@ export function BotsView() {
             <Settings className="h-3.5 w-3.5" />
             {inboxOpen && tc("settings")}
           </button>
-          {inboxOpen && (
+          {inboxOpen && !narrow && (
             <Button
               size="icon-sm"
               variant="ghost"
@@ -505,15 +519,20 @@ export function BotsView() {
         </div>
       </aside>
 
-      {selected ? (
+      {!showChat ? null : selected ? (
         <BotWorkspace
           key={selected.id}
           bot={selected}
           seenAt={seen[selected.id] ?? null}
           onSeen={(at) => markSeen(selected.id, at)}
-          onDeleted={() => setSelectedId(null)}
+          onDeleted={() => {
+            setSelectedId(null);
+            setMobileChat(false);
+          }}
           team={bots ?? []}
-          onOpenBot={setSelectedId}
+          onOpenBot={openBot}
+          narrow={narrow}
+          onBack={narrow ? () => setMobileChat(false) : undefined}
           onOpenSettings={(tab) => setPanel({ kind: "settings", tab })}
         />
       ) : (
@@ -524,14 +543,14 @@ export function BotsView() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         projectId={selected?.projectId ?? null}
-        onOpenBot={setSelectedId}
+        onOpenBot={openBot}
         onOpenSettings={(tab) => setPanel({ kind: "settings", tab: tab || null })}
         onNewBot={() => setCreating(true)}
       />
       {/* Opened from a team's heading in the inbox, as well as from a bot's panel. */}
-      <TeamSheet teamId={sheetTeam} onClose={() => setSheetTeam(null)} onPickBot={setSelectedId} />
+      <TeamSheet teamId={sheetTeam} onClose={() => setSheetTeam(null)} onPickBot={openBot} />
       <BotNotifier activeBotId={selected?.id ?? null} />
-      <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={(id) => setSelectedId(id)} />
+      <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={openBot} />
       <Dialog open={panel !== null} onOpenChange={closePanel}>
         <DialogContent className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-5 sm:max-w-[min(1120px,94vw)]">
           <DialogTitle className="sr-only">
@@ -755,7 +774,13 @@ function BotWorkspace({
   team,
   onOpenBot,
   onOpenSettings,
+  narrow = false,
+  onBack,
 }: {
+  /** A phone: the details panel is a full-screen sheet and the screen only ever a dialog. */
+  narrow?: boolean;
+  /** Back to the inbox, on a phone. */
+  onBack?: () => void;
   bot: BotListItem;
   seenAt: string | null;
   onSeen: (at: string | null) => void;
@@ -774,8 +799,9 @@ function BotWorkspace({
   // the chat, or under the bot's details in the panel. The choice is per bot
   // and off by default — only some bots work in a browser — and this component
   // is keyed by bot id, so the state starts fresh on each one.
-  const [panelOpen, setPanelOpen] = useState(() => readJson(BOTS_KEYS.panel, true));
-  const [dockMode, setDockMode] = useState<DockMode>(() =>
+  // On a phone the panel would cover the chat, so it starts shut there.
+  const [panelOpen, setPanelOpen] = useState(() => !narrow && readJson(BOTS_KEYS.panel, true));
+  const [storedDockMode, setDockMode] = useState<DockMode>(() =>
     dockModeFor(readJson(BOTS_KEYS.dock, {}), bot.id),
   );
   const [panelWidth, setPanelWidth] = useState(() =>
@@ -786,6 +812,8 @@ function BotWorkspace({
       ? DOCK_DEFAULT_WIDTH
       : clampDockWidth(readJson(BOTS_KEYS.dockWidth, DOCK_DEFAULT_WIDTH), window.innerWidth),
   );
+  // Nowhere to anchor a screen beside a phone's chat: it is always the dialog.
+  const dockMode: DockMode = narrow ? "off" : storedDockMode;
   const [computerOpen, setComputerOpen] = useState(false);
   // A project chat's right panel is its sandbox (spec 39): it opens by itself
   // once there is one, and stays as the user leaves it after that.
@@ -875,7 +903,9 @@ function BotWorkspace({
 
   const showPanel = (next: boolean) => {
     setPanelOpen(next);
-    writeJson(BOTS_KEYS.panel, next);
+    // A phone's choice is not the desk's: opening details there must not
+    // leave the panel shut on the laptop.
+    if (!narrow) writeJson(BOTS_KEYS.panel, next);
   };
   /** Where the screen lives. Leaving the anchored screen while driving hands
    *  the computer back, the same as closing it. */
@@ -943,6 +973,8 @@ function BotWorkspace({
           bot={bot}
           feed={feed}
           firstUnreadId={firstUnreadId}
+          onBack={onBack}
+          compact={narrow}
           // "Details" opens the panel: terminals, files, setup log, preview, settings.
           panelOpen={shownPane === "sandbox"}
           onTogglePanel={() => setPane(shownPane === "sandbox" ? "none" : "sandbox")}
@@ -991,6 +1023,7 @@ function BotWorkspace({
         </div>
         )}
         {bot.projectId && shownPane === "sandbox" && (
+          <div className={narrow ? "fixed inset-0 z-40 flex bg-background *:w-full! *:border-l-0!" : "contents"}>
           <ProjectSandboxPanel
             projectId={bot.projectId}
             open={surfaceAsk}
@@ -1002,6 +1035,7 @@ function BotWorkspace({
               setSandboxExpanded(false);
             }}
           />
+          </div>
         )}
       </div>
     );
@@ -1013,6 +1047,8 @@ function BotWorkspace({
         bot={bot}
         feed={feed}
         firstUnreadId={firstUnreadId}
+        onBack={onBack}
+        compact={narrow}
         panelOpen={panelOpen}
         onTogglePanel={togglePanel}
         dockMode={dockMode}
@@ -1054,10 +1090,17 @@ function BotWorkspace({
         />
       )}
       {panelOpen && (
-        <div className="absolute inset-y-0 right-0 z-20 flex shadow-2xl xl:static xl:shadow-none">
+        <div
+          className={cn(
+            narrow
+              ? "fixed inset-0 z-40 flex bg-background"
+              : "absolute inset-y-0 right-0 z-20 flex shadow-2xl xl:static xl:shadow-none",
+          )}
+        >
           <BotPanel
             bot={bot}
             feed={feed}
+            fill={narrow}
             width={panelWidth}
             onWidth={setPanelWidth}
             screenAnchored={dockMode === "panel"}

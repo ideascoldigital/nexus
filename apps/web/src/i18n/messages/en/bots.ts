@@ -315,6 +315,7 @@ export const bots = {
   chatRestartComputer: "Restart the computer",
   chatRestartComputerHint: "A fresh machine; it keeps the conversation",
   chatDeleteConversation: "Delete the conversation",
+  chatBack: "Back to bots",
   chatDetails: "Details",
   chatEmpty: "Ask for something and {name} wakes up its own computer and works in the browser while you watch.",
   chatEmptyWithRole: "{role}. Ask for something and {name} wakes up its own computer and works in the browser while you watch.",

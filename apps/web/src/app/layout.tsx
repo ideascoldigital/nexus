@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
 import { ExternalLinks } from "@/components/layout/external-links";
@@ -35,6 +35,15 @@ const jetbrainsMono = localFont({
   weight: "400 700",
   display: "swap",
 });
+
+// Android: the keyboard shrinks the layout instead of covering it (iOS ignores
+// this; the bots view follows the visual viewport for that, see ViewportFrame).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+};
 
 export const metadata: Metadata = {
   title: "Nexus — AI Dev Orchestrator",

@@ -317,6 +317,7 @@ export const bots: typeof en = {
   chatRestartComputer: "Reiniciar la computadora",
   chatRestartComputerHint: "Una máquina nueva; conserva la conversación",
   chatDeleteConversation: "Eliminar la conversación",
+  chatBack: "Volver a los bots",
   chatDetails: "Detalles",
   chatEmpty: "Pide algo y {name} despierta su propia computadora y trabaja en el navegador mientras miras.",
   chatEmptyWithRole: "{role}. Pide algo y {name} despierta su propia computadora y trabaja en el navegador mientras miras.",
