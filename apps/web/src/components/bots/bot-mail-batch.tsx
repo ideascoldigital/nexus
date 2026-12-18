@@ -142,7 +142,7 @@ export function MailBatch({ botId, runId, drafts, state, sendRunFor, onChange }:
                   </span>
                 </button>
                 <RowState state={st} run={sendRunFor(i)} />
-                {!st && (
+                {(!st || st.status === "scheduled") && (
                   <button
                     type="button"
                     disabled={discard.isPending || busy}
