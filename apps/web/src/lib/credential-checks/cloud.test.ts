@@ -95,7 +95,9 @@ test("civo: accepted, with quota headroom — and warns when there is none", asy
 test("tailscale: what can be checked is, and what cannot is said", async () => {
   const s = stub(() => ({ status: 200, body: { legacyPublicKey: "x" } }));
   const r = await checkTailscale({ authKey: "tskey-auth-abc-def" }, { fetch: s.fetchFn, now: () => NOW });
-  assert.equal(r.status, "ok");
+  // A deleted key looks exactly like this: never reported as working.
+  assert.equal(r.status, "warn");
+  assert.equal(r.unverified, true);
   assert.equal(line(r, "the key exists, reusable")?.ok, null);
   assert.match(line(r, "the key exists, reusable")?.detail ?? "", /API access token/);
   assert.equal(s.seen[0].url, "https://controlplane.tailscale.com/key?v=71");
@@ -115,7 +117,7 @@ test("tailscale: an API key saved as an auth key is named; a keyless one warns",
 
 test("tailscale: a key saved as `token` (older credentials) is found", async () => {
   const r = await checkTailscale({ token: "tskey-auth-legacy-1" }, { fetch: stub(() => ({ status: 200 })).fetchFn, now: () => NOW });
-  assert.equal(r.status, "ok");
+  assert.equal(r.status, "warn");
   assert.equal(r.checks[0].label, "looks like a Tailscale auth key");
 });
 
@@ -137,6 +139,7 @@ test("tailscale + API token: the key is looked up by its id, and only the API to
   });
   const r = await checkTailscale({ authKey: KEY, apiToken: API }, { fetch: s.fetchFn, now: () => NOW });
   assert.equal(r.status, "ok");
+  assert.equal(r.unverified, undefined);
   assert.equal(r.expiresAt, "2027-03-01T00:00:00Z");
   for (const label of ["the key exists", "reusable", "pre-authorized", "ephemeral"]) {
     assert.equal(line(r, label)?.ok, true, label);

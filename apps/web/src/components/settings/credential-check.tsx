@@ -114,7 +114,9 @@ export function CheckDetails({ result, error }: { result: CredentialCheck | null
       <div className="flex flex-wrap items-center gap-2">
         <span className={`h-2 w-2 rounded-full ${DOT[result.status]}`} />
         <span className="font-medium">
-          {result.status === "ok"
+          {result.unverified && result.status !== "fail"
+            ? t("credCheckUnverified")
+            : result.status === "ok"
             ? t("credCheckWorks")
             : result.status === "warn"
               ? t("credCheckWorksWithGaps")
