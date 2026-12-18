@@ -43,13 +43,16 @@ test("the script waits for the app to exit, then starts the new build", async ()
   await new Promise((r) => sh.once("exit", r));
   await appExited;
 
+  // The script exits as soon as it has started the build in the background, and
+  // on macOS the build has been seen to take 3s to get going: the order is what
+  // is under test, not how fast a detached process starts.
   let started = "";
-  for (let i = 0; i < 40 && !started; i++) {
+  for (let i = 0; i < 300 && !started; i++) {
     started = await fs.readFile(marker, "utf8").catch(() => "");
     if (!started) await new Promise((r) => setTimeout(r, 50));
   }
-  assert.equal(started.trim(), "ok", "the new build was launched after the old one quit");
   await fs.rm(dir, { recursive: true, force: true });
+  assert.equal(started.trim(), "ok", "the new build was launched after the old one quit");
 });
 
 test("the reopened app inherits nothing of the old one's identity", () => {
