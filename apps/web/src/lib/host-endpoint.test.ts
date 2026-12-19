@@ -10,6 +10,7 @@ import {
   updateEndpointHost,
   endpointHostProject,
   parseTailscaleDnsName,
+  allowedHostNames,
   tailscaleLoginError,
   provisionEndpointHost,
   renderEndpointEnv,
@@ -125,6 +126,8 @@ test("the stack comes up in order: pull, tailscale, then the app on its tailnet 
   // The app started only once the origin was the tailnet address.
   const env = fs.readFileSync(path.join(workDir, ".env"), "utf8");
   assert.match(env, /NEXUX_WEB_ORIGIN='http:\/\/100\.64\.0\.7:3030'/);
+  // And it answers by its MagicDNS name too, known before it started.
+  assert.match(env, /NEXUX_ALLOWED_HOSTS='home\.tail1234\.ts\.net,home'/);
   assert.equal(fs.statSync(path.join(workDir, ".env")).mode & 0o777, 0o600);
 
   assert.deepEqual(h.updates.at(-1), {
@@ -395,4 +398,13 @@ test("the updater is restarted when its script changed, and only then", async ()
   assert.equal(await scenario({ code: 0, stdout: "#!/bin/sh\n# an older updater\n" }), true, "old script → restart");
   assert.equal(await scenario({ code: 0, stdout: current }), false, "same script → left running");
   assert.equal(await scenario({ code: 1, stdout: "" }), false, "no script yet → it is waiting, picks it up itself");
+});
+
+test("a host's allowed names are its MagicDNS name and its first label, or none", () => {
+  assert.equal(allowedHostNames("Home.tail1234.ts.net."), "home.tail1234.ts.net,home");
+  assert.equal(allowedHostNames("home"), "home");
+  assert.equal(allowedHostNames(null), "");
+  assert.equal(allowedHostNames("a b"), "");
+  assert.equal(allowedHostNames("x,evil.example"), "");
+  assert.equal(allowedHostNames("x'y"), "");
 });

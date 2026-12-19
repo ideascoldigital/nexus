@@ -153,11 +153,13 @@ export function RealTerminal({
     // from the page port if the endpoint is unreachable.
     const connect = async () => {
       let port = 3002;
+      let token = "";
       try {
         const res = await fetch("/api/terminal/info", { cache: "no-store" });
         if (res.ok) {
-          const info = (await res.json()) as { port?: number };
+          const info = (await res.json()) as { port?: number; token?: string };
           if (Number.isFinite(info.port)) port = Number(info.port);
+          if (info.token) token = info.token;
         }
       } catch {
         // Dev-only heuristic (web 3000→3002, native 3100→3102). Nexus hosts
@@ -172,6 +174,7 @@ export function RealTerminal({
       // pty on the viewer's machine instead.
       const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       const wsUrl = new URL(`${wsProtocol}//${window.location.hostname}:${port}`);
+      if (token) wsUrl.searchParams.set("token", token);
       if (workingDirectory) wsUrl.searchParams.set("cwd", workingDirectory);
       if (shellId) wsUrl.searchParams.set("shell", shellId);
       if (sessionId) wsUrl.searchParams.set("session", sessionId);

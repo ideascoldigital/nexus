@@ -102,6 +102,9 @@ ENV OLLAMA_URL=http://host.docker.internal:11434
 # and serves WS on its own port. Publish it alongside 3030 or "Open terminal"
 # has nothing to connect to.
 ENV NEXUX_TERMINAL_PORT=3002
+# It listens on loopback unless told otherwise; inside a container the
+# published port (NEXUX_BIND in docker-compose.yml) is what limits who reaches it.
+ENV NEXUX_TERMINAL_BIND=0.0.0.0
 # Shell for those terminal sessions. Docker sets no $SHELL, and the config
 # fallback chain would land on /bin/sh; bookworm-slim ships bash, so be
 # explicit and give sessions a proper login shell.

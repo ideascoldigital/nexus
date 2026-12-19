@@ -33,8 +33,9 @@ services:
       # The bundled Ollama service below, not the host.
       OLLAMA_URL: "http://ollama:11434"
       NEXUX_TERMINAL_PORT: "3002"
-      # CORS origin the terminal server allows. Must match the URL you actually
-      # open the dashboard on, or the browser refuses the WS upgrade.
+      # The URL you actually open the dashboard on. The terminal server only
+      # opens a shell for a page of this origin, and /api is only served on
+      # this host name, an IP address or loopback (D-138).
       NEXUX_WEB_ORIGIN: "${NEXUX_WEB_ORIGIN:-http://127.0.0.1:3030}"
     # Inject secrets (provider API keys, Telegram token) without baking them in.
     # Optional so `up` works before you create one (copy .env.docker.example).

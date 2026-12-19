@@ -161,6 +161,9 @@ function nexuxEnvironment(imageRef: string, extra: string): string {
       OLLAMA_URL: "http://ollama:11434"
       NEXUX_TERMINAL_PORT: "3002"
       NEXUX_WEB_ORIGIN: "\${NEXUX_WEB_ORIGIN}"
+      # The names, besides the origin's address, this host may be opened by:
+      # its MagicDNS ones. /api answers on no other name (D-138).
+      NEXUX_ALLOWED_HOSTS: "\${NEXUX_ALLOWED_HOSTS:-}"
       # Tells the app it *is* a host, so it hides the "create a host" panel.
       NEXUX_ROLE: "host"
       # Where cloned repositories belong. Without this the app has no writable
@@ -535,7 +538,18 @@ if [ -z "$TS_IP" ]; then
   # authentication to the public internet (D-34).
   exit 1
 fi
-echo "[nexus-host] tailscale address: $TS_IP"`);
+echo "[nexus-host] tailscale address: $TS_IP"
+
+# Its MagicDNS name, so the app also answers when opened by name rather than by
+# address. Self comes before any peer in the JSON; anything that is not a plain
+# host name is dropped, and the app then answers on the address only.
+TS_NAME="$(tailscale status --peers=false --json 2>/dev/null | grep -m1 '"DNSName"' | sed -E 's/.*"DNSName": *"([^"]*)".*/\\1/; s/\\.$//' | tr 'A-Z' 'a-z')"
+case "$TS_NAME" in
+  ''|*[!a-z0-9.-]*) TS_HOSTS="" ;;
+  *.*) TS_HOSTS="$TS_NAME,\${TS_NAME%%.*}" ;;
+  *) TS_HOSTS="$TS_NAME" ;;
+esac
+echo "[nexus-host] tailscale names: \${TS_HOSTS:-none}"`);
 
   // ---- Compose stack ------------------------------------------------------
   sections.push(`
@@ -548,6 +562,7 @@ ${compose}NEXUS_COMPOSE_EOF
 cat > ${HOST_DIR}/.env <<NEXUS_ENV_EOF
 NEXUX_BIND=$TS_IP
 NEXUX_WEB_ORIGIN=http://$TS_IP:3030
+NEXUX_ALLOWED_HOSTS=$TS_HOSTS
 NEXUS_ENV_EOF${
     spec.registry
       ? `
