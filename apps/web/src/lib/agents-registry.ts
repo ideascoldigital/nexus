@@ -6,7 +6,7 @@
 // 1:1 onto Nexus's Agent model (name/description/model + body as the system
 // prompt).
 
-import matter from "gray-matter";
+import { parseFrontmatter } from "@/lib/frontmatter";
 
 const COMPONENTS_URL =
   "https://davila7.github.io/claude-code-templates/components.json";
@@ -86,7 +86,7 @@ export async function resolveRegistryAgent(
   const res = await fetch(`${RAW_BASE}/${path}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Could not fetch the agent (${res.status})`);
   const content = await res.text();
-  const parsed = matter(content);
+  const parsed = parseFrontmatter(content);
   const name = String(parsed.data?.name ?? "").trim();
   if (!name) throw new Error("The agent file has no name in its frontmatter");
   return {

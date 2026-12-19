@@ -6,7 +6,7 @@
 //     TEAM.md                        <- front matter + the README body
 //     skills/venta-en-frio/SKILL.md <- the criteria, travelling with the team
 
-import matter from "gray-matter";
+import { parseFrontmatter } from "@/lib/frontmatter";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -63,7 +63,7 @@ export async function readTeamFolder(dir: string): Promise<{ folder: TeamFolder 
         continue;
       }
       const raw = await readFile(file, "utf8");
-      const f = matter(raw);
+      const f = parseFrontmatter(raw);
       const data = f.data as { name?: unknown; description?: unknown };
       skills.push({
         name: typeof data.name === "string" && data.name.trim() ? data.name.trim().slice(0, 80) : name,

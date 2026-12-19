@@ -14,6 +14,7 @@
 // read teams through here.
 
 import matter from "gray-matter";
+import { parseFrontmatter } from "@/lib/frontmatter";
 import { z } from "zod";
 
 import { parseHours, parsePause } from "@/lib/bot-budget";
@@ -148,7 +149,7 @@ export function parseTeam(md: string): { parsed: ParsedTeam | null; errors: stri
   let data: unknown;
   let readme = "";
   try {
-    const file = matter(md);
+    const file = parseFrontmatter(md);
     data = file.data;
     readme = file.content.trim();
   } catch (e) {

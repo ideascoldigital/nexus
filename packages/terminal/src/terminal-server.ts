@@ -4,6 +4,7 @@ import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import * as pty from "node-pty";
 import { getConfig } from "@nexux/config";
+import { terminalToken, upgradeRejection } from "./access";
 import { defaultShellId, parseShellId, spawnPlan } from "./shells";
 import { DETACHED_TTL_MS, isSessionId, Scrollback, sessionHello, terminalRegistry } from "./sessions";
 import {
@@ -17,6 +18,8 @@ import {
 export interface TerminalServerHandle {
   /** The port actually bound; meaningful once `ready` has resolved. */
   port: number;
+  /** The interface it listens on. */
+  address: string;
   /** Resolves with the bound port — the only reliable read when PORT is 0. */
   ready: Promise<number>;
   close: () => Promise<void>;
@@ -162,6 +165,10 @@ export function startTerminalServer(
 ): TerminalServerHandle {
   const PORT = Number(process.env.NEXUX_TERMINAL_PORT ?? 3002);
   const CORS_ORIGIN = process.env.NEXUX_WEB_ORIGIN ?? "http://localhost:3000";
+  // Loopback unless told otherwise: a shell must not be one port scan away on
+  // the LAN. The Docker image sets 0.0.0.0, where the published port decides.
+  const BIND = process.env.NEXUX_TERMINAL_BIND?.trim() || "127.0.0.1";
+  const TOKEN = terminalToken();
   const { shell: shellConfig } = getConfig();
 
   /** The screen a `/screen/…` request names, if this server relays it. */
@@ -199,6 +206,19 @@ export function startTerminalServer(
     }
     if (screen) {
       pipeScreenUpgrade(req, socket, head, screen);
+      return;
+    }
+    const refused = upgradeRejection(
+      {
+        origin: req.headers.origin,
+        host: req.headers.host,
+        token: new URL(req.url || "", "ws://localhost").searchParams.get("token"),
+      },
+      { token: TOKEN, webOrigin: process.env.NEXUX_WEB_ORIGIN },
+    );
+    if (refused) {
+      console.warn(`[terminal] upgrade refused: ${refused}`);
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
@@ -414,7 +434,7 @@ export function startTerminalServer(
   // published back into the environment because /api/terminal/info reads it
   // from there at request time, and the browser client asks that route.
   const ready = new Promise<number>((resolve) => {
-    server.listen(PORT, () => {
+    server.listen(PORT, BIND, () => {
       const addr = server.address();
       const bound = typeof addr === "object" && addr ? addr.port : PORT;
       process.env.NEXUX_TERMINAL_PORT = String(bound);
@@ -435,6 +455,7 @@ export function startTerminalServer(
       const addr = server.address();
       return typeof addr === "object" && addr ? addr.port : PORT;
     },
+    address: BIND,
     ready,
     close,
   };
@@ -643,7 +664,7 @@ if (isMain) {
 export function shellEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = {} as NodeJS.ProcessEnv;
   for (const [k, v] of Object.entries(from)) {
-    if (/^(npm_|pnpm_)/i.test(k) || k === "INIT_CWD") continue;
+    if (/^(npm_|pnpm_)/i.test(k) || k === "INIT_CWD" || k === "NEXUX_TERMINAL_TOKEN") continue;
     env[k] = v;
   }
   if (env.PATH) {

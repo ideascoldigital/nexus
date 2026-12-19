@@ -198,6 +198,18 @@ export function parseTailscaleDnsName(stdout: string): string | null {
 }
 
 /**
+ * The names a host may be opened by besides its address — its MagicDNS name
+ * and that name's first label — as NEXUX_ALLOWED_HOSTS takes them (D-138).
+ * Anything that is not a plain host name yields none.
+ */
+export function allowedHostNames(dnsName: string | null): string {
+  const name = dnsName?.trim().toLowerCase().replace(/\.$/, "") ?? "";
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) return "";
+  const short = name.split(".")[0];
+  return short === name ? name : `${name},${short}`;
+}
+
+/**
  * The control server's refusal of an auth key, from tailscale's log — e.g.
  * `backend error: invalid key: API key does not exist`. Null while it is
  * still trying, or for any other trouble, which the deadline still covers.
@@ -276,13 +288,14 @@ async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO
     workDir: spec.workDir,
   });
   const loginServer = spec.tailscaleLoginServer?.trim().replace(/\/+$/, "");
-  const envVars = (origin: string) => ({
+  const envVars = (origin: string, names: string) => ({
     TS_AUTHKEY: spec.tailscaleAuthKey,
     TS_EXTRA_ARGS: loginServer ? `--login-server=${loginServer}` : "",
     NEXUX_WEB_ORIGIN: origin,
+    NEXUX_ALLOWED_HOSTS: names,
   });
-  const writeEnv = (origin: string) =>
-    fs.writeFileSync(path.join(spec.workDir, ".env"), renderEndpointEnv(envVars(origin)), {
+  const writeEnv = (origin: string, names = "") =>
+    fs.writeFileSync(path.join(spec.workDir, ".env"), renderEndpointEnv(envVars(origin, names)), {
       mode: 0o600,
     });
   const must = async (label: string, args: string[], opts: Parameters<DockerRunner>[1] = {}) => {
@@ -369,8 +382,15 @@ async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO
   }
   io.log(`[nexus-host] tailnet address ${ip}\n`);
 
+  // Its MagicDNS name, read before the app starts: the app answers /api only
+  // on its origin's address and the names it is given here (D-138).
+  const status = await run([...compose, "exec", "-T", "tailscale", "tailscale", "status", "--json"], {
+    timeoutMs: 30_000,
+  });
+  const dnsName = status.code === 0 ? parseTailscaleDnsName(status.stdout) : null;
+
   // 3. The app, now that its origin is known.
-  writeEnv(`http://${ip}:3030`);
+  writeEnv(`http://${ip}:3030`, allowedHostNames(dnsName));
   await must("starting the stack", [...compose, "up", "-d"], { timeoutMs: 300_000 });
   // So the host can update itself from its own Settings (phase 5).
   await syncUpdaterConfig(
@@ -397,11 +417,6 @@ async function provisionEndpointStack(spec: EndpointHostSpec, io: EndpointHostIO
     io.log(logs.stdout + logs.stderr);
     throw new Error("Nexux did not answer within 5 minutes of starting (its log is above).");
   }
-
-  const status = await run([...compose, "exec", "-T", "tailscale", "tailscale", "status", "--json"], {
-    timeoutMs: 30_000,
-  });
-  const dnsName = status.code === 0 ? parseTailscaleDnsName(status.stdout) : null;
 
   // 4. Embeddings model — slow, and not worth failing the host over.
   if (spec.pullEmbeddingModel) {

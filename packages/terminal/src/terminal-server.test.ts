@@ -41,6 +41,7 @@ function freePort(): Promise<number> {
 
 let PORT: number;
 const ORIGIN = "http://test-origin.local";
+const TOKEN = "test-terminal-token";
 
 // The session tests drive a real pty and assert POSIX shell behaviour â€” `pwd`,
 // `stty size`, brace grouping, `$SHELL`. Windows has no POSIX shell to hold
@@ -61,6 +62,7 @@ before(async () => {
   PORT = await freePort();
   process.env.NEXUX_TERMINAL_PORT = String(PORT);
   process.env.NEXUX_WEB_ORIGIN = ORIGIN;
+  process.env.NEXUX_TERMINAL_TOKEN = TOKEN;
   process.env.SHELL = "/bin/sh";
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), "nexux-term-"));
   // Server reads config at call time; import after env is set for safety.
@@ -110,7 +112,7 @@ interface Session {
 }
 
 function connect(params: Record<string, string>): Promise<Session> {
-  const qs = new URLSearchParams(params).toString();
+  const qs = new URLSearchParams({ token: TOKEN, ...params }).toString();
   const ws = new WebSocket(`ws://localhost:${PORT}/?${qs}`);
   let buf = "";
   ws.on("message", (d) => {
@@ -470,4 +472,27 @@ test("a bot's screen is relayed under /screen/<session>/, and only a known one",
     ws.once("error", () => {});
   });
   assert.equal(refused, 404);
+});
+
+test("a shell is refused without the token, or to a page that is not the dashboard", async () => {
+  const status = (qs: string, origin?: string) =>
+    new Promise<number>((resolve) => {
+      const ws = new WebSocket(`ws://localhost:${PORT}/?${qs}`, origin ? { origin } : {});
+      ws.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+      ws.once("open", () => {
+        ws.close();
+        resolve(101);
+      });
+      ws.once("error", () => {});
+    });
+  assert.equal(await status("cols=80&rows=24"), 403);
+  assert.equal(await status("token=wrong"), 403);
+  assert.equal(await status(`token=${TOKEN}`, "https://evil.example"), 403);
+  assert.equal(await status(`token=${TOKEN}`, ORIGIN), 101);
+  assert.equal(await status(`token=${TOKEN}`, `http://localhost:${PORT + 1}`), 101);
+});
+
+test("the server listens on loopback unless NEXUX_TERMINAL_BIND says otherwise", () => {
+  const addr = handle.address;
+  assert.equal(addr, "127.0.0.1");
 });

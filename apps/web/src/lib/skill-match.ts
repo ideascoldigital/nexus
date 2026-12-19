@@ -2,7 +2,7 @@
 // registry names it by its frontmatter `name`, which need not be its folder's.
 // Pure, so it is testable without the network.
 
-import matter from "gray-matter";
+import { parseFrontmatter } from "@/lib/frontmatter";
 
 /** Likeliest first: a folder named like the skill, then one the name ends with (repos prefix names). */
 export function rankSkillPaths(paths: string[], skillName: string): string[] {
@@ -20,7 +20,7 @@ export function rankSkillPaths(paths: string[], skillName: string): string[] {
 /** The SKILL.md whose frontmatter name is the skill's, or null. */
 export function matchSkillMd(content: string, skillName: string): { name: string; description: string; body: string } | null {
   try {
-    const parsed = matter(content);
+    const parsed = parseFrontmatter(content);
     const name = String(parsed.data?.name ?? "").trim();
     if (name.toLowerCase() !== skillName.toLowerCase()) return null;
     return { name, description: String(parsed.data?.description ?? "").trim(), body: parsed.content.trim() };
