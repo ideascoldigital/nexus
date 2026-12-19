@@ -27,15 +27,20 @@ model Workspace {
 }
 
 model Project {
-  id            String    @id @default(cuid())
-  workspaceId   String    @default("ws-default")
-  workspace     Workspace @relation(fields: [workspaceId], references: [id])
-  name          String
-  description   String?
-  workspacePath String? // root directory for the project workspace
-  bootstrapType String? // set when bootstrapped from scratch: frontend | backend | fullstack | scripting | data-ai | research | mobile | library
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                     String          @id @default(cuid())
+  workspaceId            String          @default("ws-default")
+  workspace              Workspace       @relation(fields: [workspaceId], references: [id])
+  name                   String
+  description            String?
+  workspacePath          String? // root directory for the project workspace
+  bootstrapType          String? // set when bootstrapped from scratch: frontend | backend | fullstack | scripting | data-ai | research | mobile | library
+  // Where a new conversation of its chat works (spec 44): host | sandbox | civo | aws.
+  // SET NULL on the endpoint: a removed machine falls back to this one.
+  conversationPlace      String          @default("host")
+  conversationEndpointId String?
+  conversationEndpoint   DockerEndpoint? @relation(fields: [conversationEndpointId], references: [id], onDelete: SetNull)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
 
   repositories  Repository[]
   features      Feature[]
@@ -61,21 +66,21 @@ model Project {
 }
 
 model Repository {
-  id          String   @id @default(cuid())
-  projectId   String
-  name        String // display name e.g. "frontend", "api", "infra"
-  repoUrl     String?
-  localPath   String?
-  cloneStatus String   @default("pending") // pending | cloning | ready | error
-  isMain      Boolean  @default(false) // primary repo used as cwd for conversations
+  id              String   @id @default(cuid())
+  projectId       String
+  name            String // display name e.g. "frontend", "api", "infra"
+  repoUrl         String?
+  localPath       String?
+  cloneStatus     String   @default("pending") // pending | cloning | ready | error
+  isMain          Boolean  @default(false) // primary repo used as cwd for conversations
   // Git credential to clone/pull this repo with. Null = fall back to the first
   // saved credential for the remote's provider, which is right until an install
   // holds two accounts on the same host: several GitHub tokens are ordinary
   // (personal plus one per org), and guessing picks one that cannot see a
   // private repo belonging to the other.
   gitCredentialId String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   project       Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   setup         RepositorySetup?
@@ -148,11 +153,11 @@ model StackNode {
   command      String? // container command override
 
   // local mode
-  installCommand String? // e.g. "pnpm install" — how this repo installs deps
-  buildCommand   String? // e.g. "pnpm build"
-  localCommand String? // e.g. "pnpm dev"
-  stopCommand  String? // optional teardown, e.g. "make docker-down"
-  workdir      String? // subdir relative to localPath for cwd
+  installCommand  String? // e.g. "pnpm install" — how this repo installs deps
+  buildCommand    String? // e.g. "pnpm build"
+  localCommand    String? // e.g. "pnpm dev"
+  stopCommand     String? // optional teardown, e.g. "make docker-down"
+  workdir         String? // subdir relative to localPath for cwd
   // The command is a launcher: it starts background work (containers, a
   // daemon) and exits. Its process exiting says nothing about liveness, and
   // stopCommand — not killing the process — is what tears it down.
@@ -167,7 +172,7 @@ model StackNode {
   // compose-extern, container). Source of truth (spec 17 / D-20); the command
   // columns above are still written from it, and drop once nothing reads them.
   // Null on rows written before the cutover — derive with phasesOf().
-  phases Json?
+  phases    Json?
 
   posX      Float    @default(0)
   posY      Float    @default(0)
@@ -191,7 +196,7 @@ model SeedData {
   id          String   @id @default(cuid())
   projectId   String
   stackNodeId String   @unique // one seed per service; replacing is re-uploading
-  fileName    String   // as given, for display
+  fileName    String // as given, for display
   // What the file is, read from its bytes: pg-sql | pg-custom | mysql-sql |
   // mongo-archive. Gzip is recorded separately; the restorer undoes it.
   format      String
@@ -232,19 +237,19 @@ model StackEdge {
 // data JSON: civo/github => { token }, aws => { accessKeyId, secretAccessKey },
 // LLM providers (openai | openrouter | google | xai-llm | anthropic-key | zai) => { apiKey }
 model CloudCredential {
-  id          String    @id @default(cuid())
-  workspaceId String    @default("ws-default")
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
-  name        String
-  provider    String // civo | aws | github | gitlab | bitbucket | claude | openai | openrouter | google | xai-llm | anthropic-key | zai | tailscale
-  data        Json
+  id            String    @id @default(cuid())
+  workspaceId   String    @default("ws-default")
+  workspace     Workspace @relation(fields: [workspaceId], references: [id])
+  name          String
+  provider      String // civo | aws | github | gitlab | bitbucket | claude | openai | openrouter | google | xai-llm | anthropic-key | zai | tailscale
+  data          Json
   // The last Test result (spec 28): what the credential is and what it can do.
   // Never contains the secret. Stored so the list shows a status without
   // re-checking on every render.
   lastCheck     Json?
   lastCheckedAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   sandboxConfigs       SandboxConfig[]              @relation("SandboxConfigCredential")
   githubSandboxConfigs SandboxConfig[]              @relation("SandboxConfigGithubCredential")
@@ -271,7 +276,7 @@ model NexusHost {
   status   String @default("pending") // pending | provisioning | bootstrapping | running | error | destroying | destroyed
   provider String @default("civo") // civo | aws | docker-endpoint
 
-  credentialId String? // cloud credential used to provision; destroy prefers the same account
+  credentialId          String? // cloud credential used to provision; destroy prefers the same account
   // Tailscale auth key (provider "tailscale"). Provisioning is refused without
   // one: a VM running this unauthenticated app that cannot join the private
   // network is the one outcome worth blocking outright (D-34).
@@ -280,17 +285,17 @@ model NexusHost {
   // GitHub PAT with read:packages as the docker password, so a private package
   // needs no second secret — but it does need the *right* token, which is why
   // this is chosen rather than inferred from whichever git credential is oldest.
-  registryCredentialId String?
+  registryCredentialId  String?
 
   region    String
   size      String
   diskImage String @default("ubuntu-jammy")
 
-  instanceId String?
+  instanceId    String?
   // Provider-assigned, and NOT how the dashboard is reached — nothing is
   // published on it. Kept so "did the VM come up?" stays answerable, and for
   // the SSH that reads bootstrap state.
-  publicIp   String?
+  publicIp      String?
   // 100.x.y.z — the address the app actually binds and serves on.
   tailscaleIp   String?
   tailscaleName String? // MagicDNS name, when available
@@ -301,7 +306,7 @@ model NexusHost {
   pullEmbeddingModel Boolean @default(true) // the slowest bootstrap step; opt out if embeddings are not wanted
 
   workDir String // terraform working directory on disk
-  log     String @default("")
+  log     String  @default("")
   error   String?
 
   createdAt   DateTime  @default(now())
@@ -339,54 +344,54 @@ model SandboxConfigLlmCredential {
 
 // SandboxConfig - per-project settings for ephemeral sandbox instances (1:1 with Project)
 model SandboxConfig {
-  id                   String   @id @default(cuid())
-  projectId            String   @unique
-  provider             String   @default("civo") // civo | aws
-  credentialId         String? // saved credential to launch with (null = first credential for the provider, or legacy settings)
-  githubCredentialId   String? // saved GitHub token injected as GITHUB_TOKEN (project env var wins; null = first github credential)
-  claudeCredentialId   String? // saved Claude Code token injected as CLAUDE_CODE_OAUTH_TOKEN (project env var wins; null = first claude credential)
-  region               String   @default("NYC1") // provider region (Civo: NYC1..., AWS: us-east-1...)
+  id                    String          @id @default(cuid())
+  projectId             String          @unique
+  provider              String          @default("civo") // civo | aws
+  credentialId          String? // saved credential to launch with (null = first credential for the provider, or legacy settings)
+  githubCredentialId    String? // saved GitHub token injected as GITHUB_TOKEN (project env var wins; null = first github credential)
+  claudeCredentialId    String? // saved Claude Code token injected as CLAUDE_CODE_OAUTH_TOKEN (project env var wins; null = first claude credential)
+  region                String          @default("NYC1") // provider region (Civo: NYC1..., AWS: us-east-1...)
   // For provider "local": which machine's Docker (spec 26). Null = this one.
   // Saved with the rest, so the choice survives reopening the drawer and a
   // scheduled launch uses it too. SET NULL: removing the endpoint falls back
   // to this machine rather than failing every future launch.
-  dockerEndpointId     String?
-  dockerEndpoint       DockerEndpoint? @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
-  size                 String   @default("g3.medium")
-  diskImage            String   @default("ubuntu-jammy")
-  branch               String? // base branch: cloned in the sandbox, task branches and PRs start from it (null = repo default)
-  sshPublicKey         String? // added to the instance for SSH access
-  installDocker        Boolean  @default(true)
-  installNode          Boolean  @default(true) // required by Claude Code / agent-browser
-  installClaudeCode    Boolean  @default(true)
-  installAgentBrowser  Boolean  @default(true)
-  installCloudflared   Boolean  @default(true) // quick tunnels for live previews
-  installBrowserSession Boolean @default(false) // xvfb + x11vnc + websockify, for the embedded browser (spec 23)
-  installTailscale     Boolean  @default(false) // join the instance to a Tailscale tailnet at bootstrap
+  dockerEndpointId      String?
+  dockerEndpoint        DockerEndpoint? @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
+  size                  String          @default("g3.medium")
+  diskImage             String          @default("ubuntu-jammy")
+  branch                String? // base branch: cloned in the sandbox, task branches and PRs start from it (null = repo default)
+  sshPublicKey          String? // added to the instance for SSH access
+  installDocker         Boolean         @default(true)
+  installNode           Boolean         @default(true) // required by Claude Code / agent-browser
+  installClaudeCode     Boolean         @default(true)
+  installAgentBrowser   Boolean         @default(true)
+  installCloudflared    Boolean         @default(true) // quick tunnels for live previews
+  installBrowserSession Boolean         @default(false) // xvfb + x11vnc + websockify, for the embedded browser (spec 23)
+  installTailscale      Boolean         @default(false) // join the instance to a Tailscale tailnet at bootstrap
   tailscaleCredentialId String? // saved tailscale auth key used to join (null = first tailscale credential)
-  includeStackServices Boolean  @default(true) // start the Stack tab's docker services on the instance
-  telegramChatId       String? // per-project Telegram chat for notifications/remote control (null = global chat)
-  slackChannelId       String? // per-project Slack channel for notifications (null = global channel)
-  setupScript          String? // extra bash appended to the bootstrap script
-  mcpServers           Json? // Claude Code MCP servers, native mcpServers shape: { "<name>": { command, args, env } | { type: "http"|"sse", url, headers } } — written to ~/.claude.json at bootstrap
+  includeStackServices  Boolean         @default(true) // start the Stack tab's docker services on the instance
+  telegramChatId        String? // per-project Telegram chat for notifications/remote control (null = global chat)
+  slackChannelId        String? // per-project Slack channel for notifications (null = global channel)
+  setupScript           String? // extra bash appended to the bootstrap script
+  mcpServers            Json? // Claude Code MCP servers, native mcpServers shape: { "<name>": { command, args, env } | { type: "http"|"sse", url, headers } } — written to ~/.claude.json at bootstrap
   // Agent policy — how the delegated agent CLI works on this project's tasks.
-  brain                String   @default("claude") // claude | opencode — which agent CLI runs tasks/dev prompts
-  agentInstructions    String? // extra standing instructions for every task
-  taskTimeoutMinutes   Int? // cap on one agent run; null = 45 min default
-  claudeModel          String? // claude --model for agent runs (e.g. "sonnet", "opus"); null = CLI default
-  openCodeModel        String? // opencode -m "provider/model" (e.g. "anthropic/claude-sonnet-4-5"); null = CLI default
-  installOpenCode      Boolean  @default(false) // install the OpenCode CLI in the sandbox (auto-on when brain=opencode)
-  createPr             Boolean  @default(true) // open a PR with the result
-  runTests             Boolean  @default(true) // run/repair the test suite
-  captureScreenshots   Boolean  @default(true) // agent-browser screenshots in the PR
+  brain                 String          @default("claude") // claude | opencode — which agent CLI runs tasks/dev prompts
+  agentInstructions     String? // extra standing instructions for every task
+  taskTimeoutMinutes    Int? // cap on one agent run; null = 45 min default
+  claudeModel           String? // claude --model for agent runs (e.g. "sonnet", "opus"); null = CLI default
+  openCodeModel         String? // opencode -m "provider/model" (e.g. "anthropic/claude-sonnet-4-5"); null = CLI default
+  installOpenCode       Boolean         @default(false) // install the OpenCode CLI in the sandbox (auto-on when brain=opencode)
+  createPr              Boolean         @default(true) // open a PR with the result
+  runTests              Boolean         @default(true) // run/repair the test suite
+  captureScreenshots    Boolean         @default(true) // agent-browser screenshots in the PR
   // After a task, run the app and expose it on a public cloudflare quick
   // tunnel so the PR can be reviewed live. The URL is unguessable but public.
-  livePreview          Boolean  @default(false)
+  livePreview           Boolean         @default(false)
   // null = inherit the port from the Stack canvas (the app node's port, or the
   // one its dev command implies); a value is a deliberate override.
-  previewPort          Int?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  previewPort           Int?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
 
   project          Project                      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   credential       CloudCredential?             @relation("SandboxConfigCredential", fields: [credentialId], references: [id], onDelete: SetNull)
@@ -436,8 +441,8 @@ model Sandbox {
   credential     CloudCredential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
   dockerEndpoint DockerEndpoint?  @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
   tasks          SandboxTask[]
-  processes  SandboxProcess[]
-  browser    BrowserSession?
+  processes      SandboxProcess[]
+  browser        BrowserSession?
 
   @@index([projectId])
 }
@@ -470,6 +475,8 @@ model DockerEndpoint {
   nexusHosts     NexusHost[]
   sandboxConfigs SandboxConfig[]
   bots           Bot[]
+  conversations  BotConversation[]
+  projects       Project[]
 }
 
 // SandboxProcess - one long-running command started on a sandbox instance
@@ -539,28 +546,28 @@ model BrowserSession {
 // SandboxTask - one headless Claude Code run on a sandbox instance,
 // optionally driven by a Feature.
 model SandboxTask {
-  id         String    @id @default(cuid())
-  sandboxId  String
-  featureId  String?
-  kind       String    @default("task") // task (PR pipeline) | dev (free-form chat prompt)
-  prompt     String
-  workDir    String // remote cwd, e.g. /opt/nexux/metaphor
-  status     String    @default("queued") // queued | running | completed | error | canceled
-  phase      String? // clone | agent | tests | pr — what it's doing right now
-  branch     String? // nexux/<feature-slug>
-  prUrl      String? // PR opened with the result
-  previewUrl String? // live cloudflare tunnel to the app built by this task
-  sessionId  String? // Claude Code session — lets a follow-up --resume it
-  followUpOf String? // parent task this one continues
+  id          String    @id @default(cuid())
+  sandboxId   String
+  featureId   String?
+  kind        String    @default("task") // task (PR pipeline) | dev (free-form chat prompt)
+  prompt      String
+  workDir     String // remote cwd, e.g. /opt/nexux/metaphor
+  status      String    @default("queued") // queued | running | completed | error | canceled
+  phase       String? // clone | agent | tests | pr — what it's doing right now
+  branch      String? // nexux/<feature-slug>
+  prUrl       String? // PR opened with the result
+  previewUrl  String? // live cloudflare tunnel to the app built by this task
+  sessionId   String? // Claude Code session — lets a follow-up --resume it
+  followUpOf  String? // parent task this one continues
   attachments Json? // dev prompts: [{ name, mime, size, path }] staged on the host, pushed to the sandbox at run
-  log        String    @default("")
-  result     String? // Claude's final message
-  costUsd    Float?
-  durationMs Int?
-  error      String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  finishedAt DateTime?
+  log         String    @default("")
+  result      String? // Claude's final message
+  costUsd     Float?
+  durationMs  Int?
+  error       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
 
   sandbox Sandbox  @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
   feature Feature? @relation(fields: [featureId], references: [id], onDelete: SetNull)
@@ -585,8 +592,8 @@ model Feature {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  devPhase      DevPhase?      @relation(fields: [devPhaseId], references: [id], onDelete: SetNull)
+  project             Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  devPhase            DevPhase?            @relation(fields: [devPhaseId], references: [id], onDelete: SetNull)
   conversations       Conversation[]
   plans               Plan[]
   featureIssues       FeatureIssue[]
@@ -972,15 +979,15 @@ model GitLabIssue {
   // exist would drop the reference for every group the user has not synced.
   // `epicId` is GitLab's global id; `epicIid` + `epicGroupId` are what render
   // the "&586" a human recognises.
-  epicId          Int?
-  epicIid         Int?
-  epicGroupId     Int?
-  epicTitle       String?
+  epicId      Int?
+  epicIid     Int?
+  epicGroupId Int?
+  epicTitle   String?
 
   // Which column this issue sat in on the board it was imported from. GitLab
   // 18 models these as work-item *statuses* ("Ready for Dev", "Released"), not
   // labels, and they carry the placement a plain opened/closed would flatten.
-  boardStatus     String?
+  boardStatus String?
 
   account       ConnectedAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   featureIssues FeatureGitLabIssue[]
@@ -1243,7 +1250,7 @@ model Bot {
   // the ONLY thing that groups bots, and the grouping is derived from it: the
   // inbox shows headings only when there are two groups or more. Null for a bot
   // created by hand, which is most of them.
-  teamId              String?
+  teamId             String?
   // The project a Nexus chat (or, later, a teammate) belongs to. Null on the
   // "New project" chat until it creates one.
   projectId          String?
@@ -1253,10 +1260,11 @@ model Bot {
 
   sessions       BotSession[]
   runs           BotRun[]
+  conversations  BotConversation[]
   routines       BotRoutine[]
   skills         BotSkill[]
-  dockerEndpoint DockerEndpoint? @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
-  team           BotTeam?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  dockerEndpoint DockerEndpoint?   @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
+  team           BotTeam?          @relation(fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId])
   @@index([teamId])
@@ -1266,23 +1274,23 @@ model Bot {
 // Claude's memory (claudeSessionId) lives in the container, so a new session
 // starts with a clean slate even though the chat history stays on screen.
 model BotSession {
-  id              String    @id @default(cuid())
-  botId           String
-  status          String    @default("starting") // starting | ready | stopped | error
-  containerName   String
+  id               String    @id @default(cuid())
+  botId            String
+  status           String    @default("starting") // starting | ready | stopped | error
+  containerName    String
   // The endpoint's host, copied at launch — the same reason Sandbox keeps one:
   // every exec, stop and recovery path reaches the daemon the container is
   // actually on, without a join, and it cannot drift when the bot is pointed
   // somewhere else or the endpoint is removed. Null = this machine.
-  dockerHost      String?
-  vncPort         Int? // noVNC on the daemon's loopback; forwarded here when it is remote
-  vncPassword     String? // random per session; the container is gone when it ends
-  claudeSessionId String? // --resume target for the next prompt in this session
+  dockerHost       String?
+  vncPort          Int? // noVNC on the daemon's loopback; forwarded here when it is remote
+  vncPassword      String? // random per session; the container is gone when it ends
+  claudeSessionId  String? // --resume target for the next prompt in this session
   systemPromptHash String? // hash of the system prompt claudeSessionId began with; a change means a fresh Claude session
-  error           String?
-  lastActivityAt  DateTime  @default(now())
-  createdAt       DateTime  @default(now())
-  stoppedAt       DateTime?
+  error            String?
+  lastActivityAt   DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  stoppedAt        DateTime?
 
   bot  Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
   runs BotRun[]
@@ -1310,11 +1318,45 @@ model BotRun {
   startedAt  DateTime?
   finishedAt DateTime?
 
-  bot     Bot        @relation(fields: [botId], references: [id], onDelete: Cascade)
-  session BotSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // The conversation it belongs to (spec 44): set on every run of a project's
+  // chat, null on every other bot, which has one conversation.
+  conversationId String?
+
+  bot          Bot              @relation(fields: [botId], references: [id], onDelete: Cascade)
+  session      BotSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  conversation BotConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([botId])
   @@index([sessionId])
+  @@index([conversationId])
+}
+
+// BotConversation - one of a project chat's conversations (spec 44). Each has
+// its own Claude memory and its own queue, so they run side by side; the first
+// open one works in the project's checkout as the chat always did, any other
+// one in a git worktree of its own, on its own branch and port.
+model BotConversation {
+  id               String    @id @default(cuid())
+  botId            String
+  title            String? // from its first message, or the user's; null = untitled (the chat's first conversation, after the migration)
+  groupName        String? // the project's own grouping; groups are the distinct names
+  place            String    @default("host") // where it works: host | sandbox | civo | aws
+  dockerEndpointId String? // a sandbox place on another machine's Docker; null = this one
+  sandboxId        String? // its own dedicated Sandbox, in every place but host
+  branch           String? // nexus/<slug> in a worktree; null in the checkout, which keeps whatever branch it is on
+  worktreePath     String? // null = the project's checkout itself
+  port             Int? // PORT for the app it runs from a worktree; null in the checkout
+  claudeSessionId  String? // --resume target for its next message
+  settledAt        DateTime? // marked done: out of the way, its worktree removed when clean, its branch kept
+  lastReadAt       DateTime? // drives "finished, unread"
+  createdAt        DateTime  @default(now())
+  lastActivityAt   DateTime  @default(now())
+
+  bot            Bot             @relation(fields: [botId], references: [id], onDelete: Cascade)
+  dockerEndpoint DockerEndpoint? @relation(fields: [dockerEndpointId], references: [id], onDelete: SetNull)
+  runs           BotRun[]
+
+  @@index([botId])
 }
 
 // BotRoutine - recurring work a bot does on its own (spec 31): on `cron` (host
@@ -1356,10 +1398,10 @@ model BotRoutine {
 // its last bot does. The detail sheet in the UI only reads it; everything a bot
 // owns stays on the bot.
 model BotTeam {
-  id          String    @id @default(cuid())
-  workspaceId String    @default("ws-default")
+  id          String   @id @default(cuid())
+  workspaceId String   @default("ws-default")
   name        String
-  tagline     String    @default("")
+  tagline     String   @default("")
   // The folder it came from, so a re-export keeps the same name.
   slug        String
   // A channel id from apps/web bot-channels; null until one is picked.
@@ -1371,8 +1413,8 @@ model BotTeam {
   def         Json
   // Which channel the numbers in its README were measured on, if it says.
   measuredOn  String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id])
   bots      Bot[]

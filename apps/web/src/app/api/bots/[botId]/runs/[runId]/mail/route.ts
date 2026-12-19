@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const run = await prisma.botRun.findFirst({
     where: { id: runId, botId },
-    select: { id: true, status: true, result: true, mailState: true },
+    select: { id: true, status: true, result: true, mailState: true, conversationId: true },
   });
   if (!run) return NextResponse.json({ error: "Run not found" }, { status: 404 });
   if (run.status !== "completed" || index >= splitReply(run.result).mails.length) {
@@ -104,7 +104,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       return NextResponse.json({ ok: true, delivered: true });
     }
     try {
-      const queued = await enqueueBotPrompt(botId, renderMailPrompt({ sourceRunId: run.id, index, mode: action, mail }));
+      const queued = await enqueueBotPrompt(botId, renderMailPrompt({ sourceRunId: run.id, index, mode: action, mail }), {
+        conversationId: run.conversationId,
+      });
       queuedId = queued.id;
     } catch (err) {
       return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 409 });

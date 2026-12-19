@@ -14,6 +14,7 @@ import {
 import { missingEndpoint } from "@/lib/docker-endpoints";
 import { getActiveWorkspaceId } from "@/lib/workspace";
 import { NEXUS_KIND, startNexusChat } from "@/lib/nexus-assistant";
+import { summariesFor } from "@/services/bot-conversations";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,8 @@ export async function GET() {
   })) {
     up.set(s.botId, [...(up.get(s.botId) ?? []), s]);
   }
+  // A project's chat unfolds into its conversations in the inbox (spec 44).
+  const conversations = await summariesFor(bots.filter((b) => b.kind === NEXUS_KIND && b.projectId).map((b) => b.id));
   return NextResponse.json(
     bots
       .map((b) => ({
@@ -76,6 +79,7 @@ export async function GET() {
           preview: botPreview(last),
           previewAt: last ? (last.finishedAt ?? last.createdAt) : null,
           needsInput: last?.status === "completed" && last.needsInput,
+          conversations: conversations.get(bot.id) ?? null,
         };
       }),
   );

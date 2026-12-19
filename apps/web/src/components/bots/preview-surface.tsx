@@ -52,6 +52,7 @@ export function PreviewSurface({
   sandbox,
   remoteDocker,
   visible,
+  preferSandbox = false,
   onOpenProcesses,
 }: {
   projectId: string;
@@ -59,6 +60,8 @@ export function PreviewSurface({
   sandbox: SandboxSummary | null;
   remoteDocker?: boolean;
   visible: boolean;
+  /** The sandbox is the conversation's own: show it even when apps run on this Mac. */
+  preferSandbox?: boolean;
   onOpenProcesses: () => void;
 }) {
   const t = useT("botPanel");
@@ -67,7 +70,7 @@ export function PreviewSurface({
   const running = sandbox?.status === "running";
   // Where it opens: the sandbox when one runs and nothing runs here.
   const [where, setWhere] = useState<"mac" | "sandbox" | null>(null);
-  const place = where ?? (running && !apps.length ? "sandbox" : "mac");
+  const place = where ?? (running && (preferSandbox || !apps.length) ? "sandbox" : "mac");
 
   return (
     <div className="flex h-full min-h-0 flex-col">

@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const run = await prisma.botRun.findFirst({
     where: { id: runId, botId },
-    select: { id: true, status: true, result: true, touchState: true },
+    select: { id: true, status: true, result: true, touchState: true, conversationId: true },
   });
   if (!run) return NextResponse.json({ error: "Run not found" }, { status: 404 });
   if (run.status !== "completed" || index >= splitReply(run.result).touches.length) {
@@ -78,7 +78,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "The message needs a channel, a recipient and something to say" }, { status: 400 });
     }
     try {
-      const queued = await enqueueBotPrompt(botId, renderTouchPrompt({ sourceRunId: run.id, index, touch }));
+      const queued = await enqueueBotPrompt(botId, renderTouchPrompt({ sourceRunId: run.id, index, touch }), {
+        conversationId: run.conversationId,
+      });
       queuedId = queued.id;
     } catch (err) {
       return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 409 });

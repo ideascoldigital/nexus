@@ -187,6 +187,7 @@ const tabLabel = (t: Translator<"botPanel">, tab: Tab) => {
 
 export function ProjectSandboxPanel({
   projectId,
+  followSandboxId = null,
   bot,
   open: requested,
   expanded,
@@ -194,6 +195,8 @@ export function ProjectSandboxPanel({
   onClose,
 }: {
   projectId: string;
+  /** The open conversation's own sandbox (spec 44): the panel follows it while it is up. */
+  followSandboxId?: string | null;
   /** The chat's face and id, for the Settings surface; the rest for its team. */
   bot: { id?: string; shape: BotShape; color: string; name?: string; kind?: string; teamId?: string | null; projectId?: string | null };
   /** A surface the chat header asked for (Sandbox ▾); bumps open one. `run`: terminals to start commands in. */
@@ -223,7 +226,11 @@ export function ProjectSandboxPanel({
   // A pick holds until a newer sandbox appears, which then takes the panel over.
   const newest = live[0]?.id ?? null;
   const [picked, setPicked] = useState<{ id: string; newest: string | null } | null>(null);
-  const current = live.find((s) => picked && picked.newest === newest && s.id === picked.id) ?? live[0] ?? null;
+  const current =
+    live.find((s) => s.id === followSandboxId) ??
+    live.find((s) => picked && picked.newest === newest && s.id === picked.id) ??
+    live[0] ??
+    null;
   const cwd = current ? terminalCwd(current) : null;
   const booting = current?.status === "provisioning" || current?.status === "pending";
   const project = useQuery({
@@ -674,6 +681,7 @@ export function ProjectSandboxPanel({
               sandbox={current}
               remoteDocker={Boolean(current?.dockerHost)}
               visible={activeTab?.kind === "preview"}
+              preferSandbox={Boolean(followSandboxId && current?.id === followSandboxId)}
               onOpenProcesses={() => openSurface("processes")}
             />
           </div>

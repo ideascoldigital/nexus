@@ -322,6 +322,8 @@ export type NexuxContext = {
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;
   sandboxOptions(projectId: string): Promise<SandboxOptions>;
+  /** Where the project chat's new conversations work by default (spec 44). */
+  setConversationPlace(input: { projectId: string; place: string; dockerEndpoint?: string }): Promise<unknown>;
   getTask(taskId: string): Promise<TaskSummary | null>;
   getTaskLogs(taskId: string, tailLines?: number): Promise<string | null>;
   createTask(input: CreateTaskInput): Promise<TaskSummary>;

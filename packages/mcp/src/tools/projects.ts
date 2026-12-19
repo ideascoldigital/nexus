@@ -208,6 +208,36 @@ export const sandboxOptions: ToolDefinition<{ projectId: string }> = {
   run: (ctx, args) => ctx.sandboxOptions(args.projectId),
 };
 
+export const setConversationPlace: ToolDefinition<{ projectId: string; place: string; dockerEndpoint?: string }> = {
+  name: "nexux_set_conversation_place",
+  description:
+    "Save where this project's chat conversations work by default: \"host\" (this Mac — also when the user " +
+    "chose to just work on the files), \"sandbox\" (Docker; with dockerEndpoint for another machine's), " +
+    "\"civo\" or \"aws\". New conversations start there; the ones that exist stay where they are. It launches " +
+    "nothing: a sandbox comes up on a conversation's first message.",
+  scope: "projects:write",
+  inputSchema: {
+    type: "object",
+    properties: {
+      projectId: { type: "string", description: "From nexux_list_projects or nexux_create_project." },
+      place: { type: "string", enum: ["host", "sandbox", "civo", "aws"] },
+      dockerEndpoint: {
+        type: "string",
+        description: "Only with place \"sandbox\": an id or name from nexux_list_docker_endpoints. Omit for this machine's Docker.",
+      },
+    },
+    required: ["projectId", "place"],
+    additionalProperties: false,
+  },
+  parse: (raw) => {
+    const obj = asObject(raw);
+    const place = requiredString(obj, "place");
+    if (!["host", "sandbox", "civo", "aws"].includes(place)) throw new ToolInputError("`place` must be host, sandbox, civo or aws");
+    return { projectId: requiredString(obj, "projectId"), place, dockerEndpoint: optionalString(obj, "dockerEndpoint") };
+  },
+  run: (ctx, args) => ctx.setConversationPlace(args),
+};
+
 const fileArgs = {
   projectId: { type: "string" },
   repository: { type: "string", description: "The repository's name or id, from nexux_get_project." },
@@ -353,6 +383,7 @@ export const PROJECT_TOOLS = [
   editFile,
   writeFile,
   sandboxOptions,
+  setConversationPlace,
   getProject,
   scanDirectory,
   listBootstrapTypes,

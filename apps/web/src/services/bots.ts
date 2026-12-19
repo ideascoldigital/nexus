@@ -3,6 +3,8 @@
 import type { MailDraft } from "@/lib/bot-mail";
 import type { TouchDraft } from "@/lib/bot-touch";
 import type { BotShape } from "@/lib/bot-shapes";
+import type { ConversationState } from "@/lib/bot-conversations";
+import type { Place, PlaceOption } from "@/lib/conversation-places";
 
 export type BotActivity = "off" | "starting" | "idle" | "working" | "error";
 
@@ -45,6 +47,29 @@ export type BotListItem = Bot & {
   preview: string | null;
   previewAt: string | null;
   needsInput: boolean;
+  /** A project's chat (spec 44): its conversations, open ones first; null on every other bot. */
+  conversations: BotConversation[] | null;
+};
+
+/** One of a project chat's conversations, as the inbox shows it (services/bot-conversations). */
+export type BotConversation = {
+  id: string;
+  /** null = untitled: the chat's first conversation, from before there were several. */
+  title: string | null;
+  groupName: string | null;
+  branch: string | null;
+  worktree: boolean;
+  port: number | null;
+  /** Where it works: host | sandbox | civo | aws. */
+  place: string;
+  dockerEndpointId: string | null;
+  sandboxId: string | null;
+  state: ConversationState;
+  runs: number;
+  settledAt: string | null;
+  lastReadAt: string | null;
+  lastActivityAt: string;
+  createdAt: string;
 };
 
 export type BotStep = { app: string; action: string; detail: string | null };
@@ -143,6 +168,8 @@ export type BotFeed = {
   threads: BotThreadReply[];
   /** Only on a team's chat; empty elsewhere. */
   approvals?: BotApproval[];
+  /** The conversation shown, on a project's chat (spec 44). */
+  conversationId?: string | null;
 };
 
 export type BotInput = {
@@ -183,10 +210,39 @@ export const updateBot = (id: string, input: Partial<BotInput>) =>
 
 export const deleteBot = (id: string) => call<{ ok: true }>(`/api/bots/${id}`, { method: "DELETE" });
 
-export const getBotFeed = (id: string) => call<BotFeed>(`/api/bots/${id}/runs`);
+export const getBotFeed = (id: string, conversationId?: string | null) =>
+  call<BotFeed>(`/api/bots/${id}/runs${conversationId ? `?conversation=${encodeURIComponent(conversationId)}` : ""}`);
 
-export const sendBotPrompt = (id: string, prompt: string) =>
-  call<BotRun>(`/api/bots/${id}/runs`, { method: "POST", body: JSON.stringify({ prompt }) });
+export const sendBotPrompt = (id: string, prompt: string, conversationId?: string | null) =>
+  call<BotRun>(`/api/bots/${id}/runs`, { method: "POST", body: JSON.stringify({ prompt, conversationId: conversationId ?? null }) });
+
+// ---- A project chat's conversations (spec 44) -------------------------------------
+
+export const createConversation = (botId: string, input: { title?: string; groupName?: string | null } = {}) =>
+  call<{ id: string }>(`/api/bots/${botId}/conversations`, { method: "POST", body: JSON.stringify(input) });
+
+export const updateConversation = (
+  botId: string,
+  id: string,
+  input: { title?: string; groupName?: string | null; settled?: boolean; read?: true; place?: Place },
+) =>
+  call<{ ok: true; worktreeKept: boolean; moved: { from: string; to: string } | null }>(`/api/bots/${botId}/conversations/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+
+export const deleteConversation = (botId: string, id: string) =>
+  call<{ ok: true }>(`/api/bots/${botId}/conversations/${id}`, { method: "DELETE" });
+
+export const settleFinishedConversations = (botId: string) =>
+  call<{ settled: string[] }>(`/api/bots/${botId}/conversations/settle-finished`, { method: "POST" });
+
+export type { Place, PlaceOption };
+
+export const getPlaces = (botId: string) => call<{ options: PlaceOption[]; default: Place }>(`/api/bots/${botId}/places`);
+
+export const setDefaultPlace = (botId: string, place: Place) =>
+  call<{ ok: true }>(`/api/bots/${botId}/places`, { method: "PATCH", body: JSON.stringify({ default: place }) });
 
 /** Attach a file to the next message: stored in Nexus, linked from the message. */
 export async function uploadBotFile(id: string, file: File): Promise<{ url: string; name: string; size: number }> {

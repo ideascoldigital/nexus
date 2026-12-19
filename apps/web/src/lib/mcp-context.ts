@@ -16,6 +16,8 @@ import type {
 } from "@nexux/mcp";
 
 import { createTask } from "@/lib/task-manager";
+import { isPlaceKind } from "@/lib/conversation-places";
+import { setProjectDefaultPlace } from "@/services/conversation-places";
 import { runDriveTool, type DriveCall } from "@/services/drive-tools";
 import { gmailCallSchema, parseCall, runGmailTool, type ToolOutcome } from "@/services/gmail-tools";
 import { calendarCallSchema, runCalendarTool } from "@/services/calendar-tools";
@@ -694,6 +696,14 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
         saved: config,
         sandboxes,
       };
+    },
+
+    async setConversationPlace(input: { projectId: string; place: string; dockerEndpoint?: string }) {
+      await assertProject(input.projectId);
+      if (!isPlaceKind(input.place)) throw new Error("`place` must be host, sandbox, civo or aws");
+      const endpointId = input.place === "sandbox" ? ((await resolveEndpointArg(input.dockerEndpoint)) ?? null) : null;
+      await setProjectDefaultPlace(input.projectId, { kind: input.place, endpointId });
+      return { ok: true, place: input.place, dockerEndpointId: endpointId };
     },
 
     async getTask(taskId: string): Promise<TaskSummary | null> {
