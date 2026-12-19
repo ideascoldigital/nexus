@@ -607,6 +607,8 @@ export async function clearBotContext(botId: string): Promise<Date> {
     where: { botId, status: { in: [...ACTIVE_SESSION_STATUSES, ASLEEP, "host"] } },
     data: { claudeSessionId: null, systemPromptHash: null },
   });
+  // A project's chat keeps a memory per conversation (spec 44).
+  await prisma.botConversation.updateMany({ where: { botId }, data: { claudeSessionId: null } });
   return clearedAt;
 }
 
@@ -626,6 +628,8 @@ export async function deleteBotConversation(botId: string): Promise<number> {
   for (const r of pending) await cancelBotRun(botId, r.id);
   await clearBotContext(botId);
   const { count } = await prisma.botRun.deleteMany({ where: { botId } });
+  // Its conversations go with it; the next message starts a new one.
+  await prisma.botConversation.deleteMany({ where: { botId } });
   removeBotFiles(botId);
   return count;
 }
@@ -640,10 +644,14 @@ export async function deleteBotConversation(botId: string): Promise<number> {
  * there to send again — a teammate's message, an answer coming back, a routine:
  * they wait in the bot's chat and `deliverHeldRuns` hands them over.
  */
-export async function enqueueBotPrompt(botId: string, prompt: string, opts: { hold?: boolean } = {}) {
+export async function enqueueBotPrompt(
+  botId: string,
+  prompt: string,
+  opts: { hold?: boolean; conversationId?: string | null } = {},
+) {
   // The Nexus chat has no computer: its messages run on this machine.
   const kind = await prisma.bot.findUnique({ where: { id: botId }, select: { kind: true } });
-  if (kind && isNexusBot(kind)) return enqueueNexusPrompt(botId, prompt);
+  if (kind && isNexusBot(kind)) return enqueueNexusPrompt(botId, prompt, { conversationId: opts.conversationId });
   let session: BotSession;
   try {
     session = await startBotSession(botId);

@@ -337,10 +337,13 @@ export async function retrySandboxSetup(sandboxId: string): Promise<{
     );
   }
 
+  // A conversation's sandbox "With screen" keeps its screen when set up again.
+  const screen = (await prisma.botConversation.count({ where: { sandboxId: sandbox.id, place: "computer" } })) > 0;
   const { spec } = await buildSpec(
     sandbox.projectId,
     sandbox.name,
     sandbox.provider as SandboxProvider,
+    { browserSession: screen },
   );
   const repos = spec.repos.filter((r) => r.repoUrl || r.mountPath);
   if (repos.length === 0) {
@@ -695,6 +698,8 @@ async function buildSpec(
   projectId: string,
   instanceName: string,
   provider: SandboxProvider,
+  /** A screen whatever the project's settings say: a conversation "With screen" (spec 44). */
+  force: { browserSession?: boolean } = {},
 ): Promise<{ spec: SandboxSpec; stack: SandboxStackCompose; seeds: LaunchSeed[] }> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -820,12 +825,12 @@ async function buildSpec(
     installOpenCode: cfg.installOpenCode || cfg.brain === "opencode",
     openCodeModel: cfg.openCodeModel,
     claudeModel: cfg.claudeModel,
-    installAgentBrowser: cfg.installAgentBrowser,
+    installAgentBrowser: cfg.installAgentBrowser || Boolean(force.browserSession),
     installCloudflared: cfg.installCloudflared,
     // The session runs Chromium from installAgentBrowser, so asking for a
     // browser without one would install a display serving nothing.
     installBrowserSession:
-      cfg.installBrowserSession && cfg.installAgentBrowser,
+      Boolean(force.browserSession) || (cfg.installBrowserSession && cfg.installAgentBrowser),
     installTailscale: cfg.installTailscale,
     // Without a key the bootstrap registers interactively and prints the URL
     // to approve, so a missing or keyless credential never blocks a launch.
@@ -1054,6 +1059,7 @@ export async function launchSandbox(
    * = this machine, explicitly.
    */
   dockerEndpointId?: string | null,
+  force: { browserSession?: boolean } = {},
 ): Promise<Sandbox> {
   const [readiness, project] = await Promise.all([
     getSandboxReadiness(),
@@ -1189,7 +1195,7 @@ export async function launchSandbox(
   );
   const workDir = path.join(getConfig().dataDir, "sandboxes", sandboxId);
 
-  const { spec, stack, seeds } = await buildSpec(projectId, instanceName, provider);
+  const { spec, stack, seeds } = await buildSpec(projectId, instanceName, provider, force);
 
   const sandbox = await prisma.sandbox.create({
     data: {

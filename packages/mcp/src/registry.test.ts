@@ -25,6 +25,7 @@ function stubContext(over: Partial<NexuxContext> = {}): {
     getTaskLogs: unexpected("getTaskLogs"),
     createTask: unexpected("createTask"),
     launchSandbox: unexpected("launchSandbox"),
+    setConversationPlace: unexpected("setConversationPlace"),
     powerSandbox: unexpected("powerSandbox"),
     resetSandboxData: unexpected("resetSandboxData"),
     validateStack: unexpected("validateStack"),

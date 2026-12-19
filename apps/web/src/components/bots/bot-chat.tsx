@@ -159,7 +159,22 @@ export function BotChat({
   insetRight = 0,
   onBack,
   compact = false,
+  conversationId = null,
+  conversationLabel = null,
+  titleMenu = null,
+  composerChip = null,
+  headerAction = null,
 }: {
+  /** A project chat's conversation (spec 44): where messages go, and its draft. */
+  conversationId?: string | null;
+  /** Its name, after the chat's in the pill. */
+  conversationLabel?: string | null;
+  /** Beside the pill: switching conversations. */
+  titleMenu?: ReactNode;
+  /** Beside the model picker: where the conversation works. */
+  composerChip?: ReactNode;
+  /** First in the header's buttons: a project conversation's Screen. */
+  headerAction?: ReactNode;
   /** Back to the inbox (a phone): a button left of the name. */
   onBack?: () => void;
   /** A phone: icon-only buttons, and no anchoring the screen beside the chat. */
@@ -192,7 +207,7 @@ export function BotChat({
   const t = useT("bots");
   const tc = useT("common");
   const { toast } = useToast();
-  const [prompt, setPrompt] = useDraft(bot.id);
+  const [prompt, setPrompt] = useDraft(conversationId ? `${bot.id}:${conversationId}` : bot.id);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -201,7 +216,7 @@ export function BotChat({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const send = useMutation({
-    mutationFn: (text: string) => sendBotPrompt(bot.id, text),
+    mutationFn: (text: string) => sendBotPrompt(bot.id, text, conversationId),
     onSuccess: () => {
       setPrompt("");
       onChange();
@@ -471,10 +486,16 @@ export function BotChat({
             className="group pointer-events-auto flex min-w-0 items-center gap-2 rounded-full border border-border bg-card/90 py-1 pr-3.5 pl-1.5 text-[13.5px] shadow-sm backdrop-blur transition-colors hover:bg-card"
           >
             <BotAvatar shape={bot.shape} color={bot.color} size={24} />
-            <span className="truncate">{bot.name}</span>
+            <span className={cn("truncate", conversationLabel && "shrink-0 text-muted-foreground")}>
+              {bot.name}
+              {conversationLabel && " /"}
+            </span>
+            {conversationLabel && <span className="truncate">{conversationLabel}</span>}
           </button>
+          {titleMenu}
         </div>
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1.5">
+          {headerAction}
           {/* Where to keep the screen: nowhere (it opens as a dialog), beside
               the chat, or under the bot's details — so you can watch it work
               while you type. */}
@@ -525,6 +546,9 @@ export function BotChat({
             </DropdownMenuContent>
           </DropdownMenu>
           )}
+          {/* A project's chat starts over with a new conversation, and deletes
+              one from the inbox (spec 44): nothing to start over here. */}
+          {!conversationId && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -571,6 +595,7 @@ export function BotChat({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          )}
           {!panelOpen && (!nexus || bot.projectId) && (
             <Button
               variant="secondary"
@@ -594,9 +619,11 @@ export function BotChat({
               <BotAvatar shape={bot.shape} color={bot.color} size={72} />
               <p className="text-[15px] font-medium">{bot.name}</p>
               <p className="max-w-sm text-[12.5px] text-muted-foreground">
-                {bot.role
-                  ? t("chatEmptyWithRole", { role: bot.role, name: bot.name })
-                  : t("chatEmpty", { name: bot.name })}
+                {conversationId
+                  ? t("conversationsEmpty", { name: bot.name })
+                  : bot.role
+                    ? t("chatEmptyWithRole", { role: bot.role, name: bot.name })
+                    : t("chatEmpty", { name: bot.name })}
               </p>
             </div>
           )}
@@ -824,6 +851,7 @@ export function BotChat({
             <Paperclip className="h-4 w-4" />
           </button>
             <div className="flex-1" />
+            {composerChip}
             <ModelPicker key={bot.id} bot={bot} />
           {/* While it works, send becomes Stop — until something is typed,
               which then queues as the next message. */}

@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { prisma } from "@nexux/db";
+import { prisma, type BotConversation } from "@nexux/db";
 import { createStreamParser } from "@nexux/sandbox";
 import { toolsFor, type Scope } from "@nexux/mcp";
 
@@ -36,7 +36,7 @@ import {
 import { splitReply } from "@/lib/bot-routines";
 import { INTRO_TAG } from "@/lib/bot-prompts";
 import { CHOICES_FENCE } from "@/lib/bot-choices";
-import { CREDENTIAL_FENCE, parseConfirmCard, parseCredentialCard, parseSourceCard, RUN_FENCE, SOURCE_FENCE } from "@/lib/nexus-cards";
+import { CREDENTIAL_FENCE, isNexusNotice, parseConfirmCard, parseCredentialCard, parseSourceCard, RUN_FENCE, SOURCE_FENCE } from "@/lib/nexus-cards";
 import { grantRun } from "@/lib/nexus-run-tokens";
 import { requireConfirmation } from "@/lib/nexus-confirmations";
 import { nexusMessage } from "@/lib/nexus-attachments";
@@ -57,6 +57,17 @@ import { isTeamChat } from "@/lib/bot-groups";
 import { chainForBot } from "@/services/teams";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
+import { branchFor, titleFrom } from "@/lib/bot-conversations";
+import { hasScreen, renderSandboxBranchNote, renderScreenNote, usesSandbox } from "@/lib/conversation-places";
+import { cancelDevPrompt, enqueueDevPrompt, stopDevTask } from "@/lib/dev-console";
+import { ensureConversationSandbox } from "@/services/conversation-places";
+import {
+  adoptConversation,
+  conversationWorkplace,
+  resolveConversation,
+  touchConversation,
+  type Workplace,
+} from "@/services/bot-conversations";
 
 export const NEXUS_KIND = "nexus";
 /** The row every Nexus chat's runs hang off — it has no container. */
@@ -84,10 +95,19 @@ export const NEXUS_SCOPES: Scope[] = ["projects:read", "projects:write", "files:
 const NEXUS_TOOL_DENY = new Set(["nexux_sandbox_power", "nexux_reset_sandbox_data", "nexux_repair_stack"]);
 
 const g = globalThis as unknown as {
-  nexuxNexusWorkers?: Set<string>;
+  nexuxNexusWorkers?: Map<string, string>;
+  nexuxNexusWaiting?: Map<string, string>;
   nexuxNexusChildren?: Map<string, ChildProcess>;
 };
-const workers = (g.nexuxNexusWorkers ??= new Set<string>());
+/**
+ * One worker per queue: a project chat has a queue per conversation (spec 44),
+ * any other chat one for the whole chat. Keyed by the queue, holding its chat's id.
+ */
+const workers = (g.nexuxNexusWorkers ??= new Map<string, string>());
+/** Queues that have work but wait for another conversation of the same chat to finish. */
+const waitingQueues = (g.nexuxNexusWaiting ??= new Map<string, string>());
+/** How many of a chat's conversations run at once. */
+const MAX_PARALLEL = 3;
 const children = (g.nexuxNexusChildren ??= new Map<string, ChildProcess>());
 
 export const isNexusBot = (bot: { kind?: string | null }) => bot.kind === NEXUS_KIND;
@@ -148,11 +168,20 @@ async function hostSession(botId: string) {
   return prisma.botSession.create({ data: { botId, containerName: HOST_SESSION, status: "host" } });
 }
 
-export async function enqueueNexusPrompt(botId: string, prompt: string) {
+/**
+ * Queue a message. In a project's chat it goes to a conversation (spec 44): the
+ * one named, or the open one used last.
+ */
+export async function enqueueNexusPrompt(botId: string, prompt: string, opts: { conversationId?: string | null } = {}) {
   const session = await hostSession(botId);
-  const run = await prisma.botRun.create({ data: { botId, sessionId: session.id, prompt, status: "queued" } });
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { projectId: true } });
+  const conv = bot?.projectId ? await resolveConversation(botId, opts.conversationId) : null;
+  const run = await prisma.botRun.create({
+    data: { botId, sessionId: session.id, prompt, status: "queued", conversationId: conv?.id ?? null },
+  });
   await prisma.botSession.update({ where: { id: session.id }, data: { lastActivityAt: new Date() } });
-  kick(botId);
+  if (conv) await touchConversation(conv, titleFrom(prompt));
+  kick(botId, conv?.id ?? null);
   return run;
 }
 
@@ -161,6 +190,11 @@ export async function enqueueNexusPrompt(botId: string, prompt: string) {
 const stopping = new Set<string>();
 
 export function cancelNexusRun(runId: string): boolean {
+  const inSandbox = sandboxAborts.get(runId);
+  if (inSandbox) {
+    inSandbox.abort();
+    return true;
+  }
   const child = children.get(runId);
   if (!child) return false;
   stopping.add(runId);
@@ -183,14 +217,26 @@ function endChild(child: ChildProcess) {
   }, KILL_GRACE_MS).unref?.();
 }
 
-function kick(botId: string) {
+function kick(botId: string, conversationId: string | null = null) {
   // Tests queue messages but never start Claude.
   if (process.env.NEXUX_NEXUS_CHAT_RUNNER === "off") return;
-  if (workers.has(botId)) return;
-  workers.add(botId);
-  void drain(botId)
+  const key = conversationId ?? botId;
+  if (workers.has(key)) return;
+  const running = [...workers.values()].filter((b) => b === botId).length;
+  if (running >= MAX_PARALLEL) {
+    waitingQueues.set(key, botId);
+    return;
+  }
+  waitingQueues.delete(key);
+  workers.set(key, botId);
+  void drain(botId, conversationId)
     .catch((err) => console.error("[nexus] worker failed:", err))
-    .finally(() => workers.delete(botId));
+    .finally(() => {
+      workers.delete(key);
+      // A slot is free: the next conversation of this chat that was waiting goes.
+      const next = [...waitingQueues].find(([, b]) => b === botId);
+      if (next) kick(botId, next[0] === botId ? null : next[0]);
+    });
 }
 
 /** Resume what a previous process left queued. */
@@ -202,18 +248,46 @@ export async function recoverNexusChats(): Promise<void> {
     where: { sessionId: { in: host.map((h) => h.id) }, status: "running" },
     data: { status: "error", error: "Nexus restarted while this was running. Ask again.", finishedAt: now },
   });
-  for (const h of host) kick(h.botId);
+  const queued = await prisma.botRun.findMany({
+    where: { sessionId: { in: host.map((h) => h.id) }, status: "queued" },
+    distinct: ["botId", "conversationId"],
+    select: { botId: true, conversationId: true },
+  });
+  for (const q of queued) kick(q.botId, q.conversationId);
 }
 
-async function drain(botId: string): Promise<void> {
+async function drain(botId: string, conversationId: string | null): Promise<void> {
   for (;;) {
     const run = await prisma.botRun.findFirst({
-      where: { botId, status: "queued", session: { containerName: HOST_SESSION } },
+      where: { botId, conversationId, status: "queued", session: { containerName: HOST_SESSION } },
       orderBy: { createdAt: "asc" },
-      include: { session: true, bot: { include: { project: { select: { id: true, name: true } } } } },
+      include: { session: true, conversation: true, bot: { include: { project: { select: { id: true, name: true } } } } },
     });
     if (!run) return;
     await prisma.botRun.update({ where: { id: run.id }, data: { status: "running", startedAt: new Date() } });
+    // A conversation that works in a sandbox: Claude runs there, not here (spec 44).
+    if (run.conversation && usesSandbox(run.conversation.place) && run.bot.projectId) {
+      await runInSandbox({ runId: run.id, sessionId: run.session.id, prompt: run.prompt, conversation: run.conversation, projectId: run.bot.projectId });
+      continue;
+    }
+    // Its memory: the conversation's in a project's chat, the chat's otherwise.
+    let memory = run.conversation ? run.conversation.claudeSessionId : run.session.claudeSessionId;
+    const remember = async (id: string) => {
+      memory = id;
+      if (run.conversation) await prisma.botConversation.update({ where: { id: run.conversation.id }, data: { claudeSessionId: id } });
+      else await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: id } });
+    };
+    // Where it works: the checkout, or its own worktree when another conversation holds the checkout.
+    let workplace: Workplace | null = null;
+    if (run.conversation) {
+      const checkout = await projectFolder(run.bot.projectId);
+      if (checkout) {
+        workplace = await conversationWorkplace(run.conversation, checkout).catch((err: unknown) => {
+          console.warn("[nexus] no worktree, working in the checkout:", err instanceof Error ? err.message : err);
+          return null;
+        });
+      }
+    }
 
     let created: string | null = null;
     const grant = grantRun({
@@ -224,7 +298,8 @@ async function drain(botId: string): Promise<void> {
       },
       confirm: (action) => requireConfirmation(botId, action),
       // It reports on its own: steps as they happen, then ready or failed.
-      onSandboxLaunched: (sandboxId) => watchSandbox(botId, sandboxId, (p) => enqueueNexusPrompt(botId, p)),
+      onSandboxLaunched: (sandboxId) =>
+        watchSandbox(botId, sandboxId, (p) => enqueueNexusPrompt(botId, p, { conversationId: run.conversationId }), run.conversationId),
       deny: [...NEXUS_TOOL_DENY],
       botId,
     });
@@ -273,16 +348,17 @@ async function drain(botId: string): Promise<void> {
           claudeCredentialId: run.bot.claudeCredentialId,
           model: run.bot.model,
           effort: run.bot.effort,
+          workplace,
           ...o,
         });
       if (isCompactCommand(run.prompt)) {
         // "/compact" in the chat: Claude Code's own, on this chat's session.
-        outcome = run.session.claudeSessionId
-          ? await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true })
+        outcome = memory
+          ? await ask({ prompt: "/compact", resume: memory, compact: true })
           : { ok: true, result: "" };
         if (outcome.ok) outcome.result = COMPACTED_NOTE;
       } else {
-        outcome = await ask({ prompt, resume: run.session.claudeSessionId });
+        outcome = await ask({ prompt, resume: memory });
       }
       // The chat outgrew what Claude can read at once: every message after
       // would fail the same way. Compact it and ask again; if even that does
@@ -291,10 +367,10 @@ async function drain(botId: string): Promise<void> {
         !outcome.ok &&
         !outcome.canceled &&
         !isCompactCommand(run.prompt) &&
-        run.session.claudeSessionId &&
+        memory &&
         isPromptTooLong(outcome.error)
       ) {
-        const compacted = await ask({ prompt: "/compact", resume: run.session.claudeSessionId, compact: true });
+        const compacted = await ask({ prompt: "/compact", resume: memory, compact: true });
         outcome =
           compacted.ok && compacted.sessionId
             ? await ask({ prompt, resume: compacted.sessionId })
@@ -302,7 +378,7 @@ async function drain(botId: string): Promise<void> {
         // Only when it still does not fit: another failure is that message's own.
         const stillTooLong = !compacted.ok || isPromptTooLong(outcome.error);
         if (!outcome.ok && !outcome.canceled && stillTooLong) {
-          const recap = await recentExchanges(run.session.id, run.id);
+          const recap = await recentExchanges(run.session.id, run.id, run.conversationId);
           outcome = await ask({ prompt: withRecap(prompt, recap), resume: null });
         }
       }
@@ -352,7 +428,7 @@ async function drain(botId: string): Promise<void> {
     // A long task that ended: the user may want a call or a WhatsApp about it.
     announceRun(run.id);
     if (outcome.sessionId) {
-      await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: outcome.sessionId } });
+      await remember(outcome.sessionId);
       // Nearly full: compact now, before the next message no longer fits.
       if (outcome.ok && shouldCompact(outcome.context)) {
         const compacted = await runClaude({
@@ -367,9 +443,10 @@ async function drain(botId: string): Promise<void> {
           claudeCredentialId: run.bot.claudeCredentialId,
           model: run.bot.model,
           effort: run.bot.effort,
+          workplace,
         }).catch((err: unknown): RunOutcome => ({ ok: false, error: String(err) }));
         if (compacted.ok && compacted.sessionId) {
-          await prisma.botSession.update({ where: { id: run.session.id }, data: { claudeSessionId: compacted.sessionId } });
+          await remember(compacted.sessionId);
         } else if (!compacted.ok) {
           console.warn("[nexus] could not compact the chat:", compacted.error);
         }
@@ -385,8 +462,90 @@ async function drain(botId: string): Promise<void> {
         where: { id: botId },
         data: { projectId: created, role: "Project", ...(named || !project ? {} : { name: project.name }) },
       });
+      // What it said so far is its first conversation (spec 44).
+      await adoptConversation(botId, memory);
     }
   }
+}
+
+/** Runs working in a conversation's sandbox, for the stop button. */
+const sandboxAborts = new Map<string, AbortController>();
+
+/**
+ * One message of a conversation that works in a sandbox: bring its sandbox
+ * up, hand the message to the sandbox's dev console (the sanctioned way
+ * Claude runs headless, inside a sandbox) and bring the answer back. Its
+ * memory is the sandbox's own session; a new one starts with what was said.
+ */
+async function runInSandbox(o: {
+  runId: string;
+  sessionId: string;
+  prompt: string;
+  conversation: BotConversation;
+  projectId: string;
+}): Promise<void> {
+  const abort = new AbortController();
+  sandboxAborts.set(o.runId, abort);
+  const started = Date.now();
+  let taskId: string | null = null;
+  const stopTask = () => {
+    if (taskId) void Promise.all([stopDevTask(taskId), cancelDevPrompt(taskId)]).catch(() => undefined);
+  };
+  abort.signal.addEventListener("abort", stopTask);
+  let outcome: { ok: boolean; canceled?: boolean; result?: string | null; error?: string; costUsd?: number | null };
+  try {
+    // What it is doing shows in its reply's place until the answer comes.
+    const sandbox = await ensureConversationSandbox(o.conversation, o.projectId, {
+      signal: abort.signal,
+      onStatus: (text) => setRunDraft(o.runId, text),
+    });
+    const branch = o.conversation.branch ?? branchFor(o.conversation.title, o.conversation.id);
+    if (!o.conversation.branch) await prisma.botConversation.update({ where: { id: o.conversation.id }, data: { branch } });
+    let prompt = o.prompt;
+    if (!sandbox.devSessionId) {
+      const recap = (await recentExchanges(o.sessionId, o.runId, o.conversation.id)).filter((r) => !isNexusNotice(r.prompt));
+      const screen = hasScreen(o.conversation.place) ? `\n\n${renderScreenNote()}` : "";
+      prompt = `${renderSandboxBranchNote(branch)}${screen}\n\n${withRecap(prompt, recap, "This conversation goes on in a new session, in a new place.")}`;
+    }
+    if (abort.signal.aborted) throw new Error("Stopped");
+    setRunDraft(o.runId, "⏳ Working in its sandbox…");
+    const task = await enqueueDevPrompt(o.projectId, sandbox.id, prompt);
+    taskId = task.id;
+    if (abort.signal.aborted) stopTask();
+    let t = task;
+    while (!["completed", "error", "canceled"].includes(t.status)) {
+      await new Promise((r) => setTimeout(r, 3_000));
+      t = (await prisma.sandboxTask.findUnique({ where: { id: task.id } })) ?? { ...t, status: "error", error: "Its task is gone" };
+    }
+    outcome =
+      t.status === "completed"
+        ? { ok: true, result: t.result, costUsd: t.costUsd }
+        : { ok: false, canceled: t.status === "canceled", error: t.error ?? "It failed in the sandbox" };
+  } catch (err) {
+    outcome = abort.signal.aborted
+      ? { ok: false, canceled: true }
+      : { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    sandboxAborts.delete(o.runId);
+    clearRunDraft(o.runId);
+  }
+  const current = await prisma.botRun.findUnique({ where: { id: o.runId }, select: { status: true } });
+  if (current?.status !== "running") return;
+  await prisma.botRun.update({
+    where: { id: o.runId },
+    data: outcome.canceled
+      ? { status: "canceled", finishedAt: new Date() }
+      : {
+          status: outcome.ok ? "completed" : "error",
+          result: outcome.result ?? null,
+          needsInput: Boolean(outcome.ok && (detectNeedsInput(outcome.result) || parseChoices(outcome.result ?? "") !== null)),
+          error: outcome.ok ? null : (outcome.error ?? "It failed in the sandbox"),
+          costUsd: outcome.costUsd ?? null,
+          durationMs: Date.now() - started,
+          finishedAt: new Date(),
+        },
+  });
+  announceRun(o.runId);
 }
 
 /**
@@ -410,6 +569,10 @@ async function handOff(o: {
   );
   if (o.incoming?.wantsReply && hop <= MAX_HANDOFF_HOPS) {
     const shown = splitReply(o.result);
+    // Back to the conversation that asked, when the caller is a project's chat.
+    const source = o.incoming.sourceRunId
+      ? await prisma.botRun.findUnique({ where: { id: o.incoming.sourceRunId }, select: { conversationId: true } })
+      : null;
     await enqueueBotPrompt(
       o.incoming.fromId,
       renderReplyPrompt({
@@ -418,7 +581,7 @@ async function handOff(o: {
         hop,
         answer: shown.body || shown.choices?.question || "(no text)",
       }),
-      { hold: true },
+      { hold: true, conversationId: source?.conversationId ?? null },
     ).catch((err) => console.warn("[nexus] reply back failed:", err instanceof Error ? err.message : err));
   }
 }
@@ -591,6 +754,7 @@ export function renderNexusSystemPrompt(
     "3. Git repositories: nexux_clone_repositories, then check nexux_get_project until each is ready or failed, and say so.",
     "4. Recognise it: nexux_detect_stack, and tell the user in plain words what each repository is (language, package manager, how it runs, ports, services it needs).",
     "5. Ask how they want to run it, with a choices block in this order: \"Run it on this Mac (your own setup)\" first, then \"Just work on the files\", then the sandboxes from nexux_sandbox_options: \"Docker sandbox on this Mac\" (free), each Docker endpoint by name (free), \"Civo\" and \"AWS\" (they cost money). Do not drop a cloud because it has no key yet — just add \"(needs a key)\" to its option. Mention that a folder-only repository (no Git URL) can only run on this Mac. \"Run it on this Mac\" means the Run card below, not a sandbox.",
+    "   Their answer is also where the project's conversations work by default: save it right away with nexux_set_conversation_place (\"Run it on this Mac\" or \"Just work on the files\" → host; \"Docker sandbox on this Mac\" → sandbox; an endpoint → sandbox with its dockerEndpoint; Civo → civo; AWS → aws), and say in one line that new conversations will work there and that the place chip next to the message box changes it. Do not ask a separate question for it.",
     "   If they pick no sandbox: launch nothing. Say the project is ready to work on — they can ask about its code or ask for changes here (you read and edit its files), and the panel's Terminal and Files work on this Mac; to run it here they just ask — and that they can ask for a sandbox any time. Then stop; do not ask again.",
     `   If the user picks Civo or AWS and nexux_sandbox_options says it has no credential, help them add one: one line on what key that provider needs, then end your reply with this card (never ask them to type a key in the chat — the card saves it straight to their Vault):`,
     "",
@@ -773,9 +937,13 @@ export function isPromptTooLong(error: string | undefined): boolean {
 }
 
 /** The last messages of a chat, for a conversation that has to start over. */
-async function recentExchanges(sessionId: string, exceptRunId: string): Promise<{ prompt: string; result: string | null }[]> {
+async function recentExchanges(
+  sessionId: string,
+  exceptRunId: string,
+  conversationId: string | null = null,
+): Promise<{ prompt: string; result: string | null }[]> {
   const runs = await prisma.botRun.findMany({
-    where: { sessionId, id: { not: exceptRunId }, status: "completed" },
+    where: { sessionId, conversationId, id: { not: exceptRunId }, status: "completed" },
     orderBy: { createdAt: "desc" },
     take: RECAP_MESSAGES,
     select: { prompt: true, result: true },
@@ -787,11 +955,15 @@ const RECAP_MESSAGES = 12;
 const RECAP_CHARS = 1_500;
 
 /** The message, after what was said last, when the old conversation is gone. Pure, for tests. */
-export function withRecap(prompt: string, recap: { prompt: string; result: string | null }[]): string {
+export function withRecap(
+  prompt: string,
+  recap: { prompt: string; result: string | null }[],
+  why = "This chat grew too long to continue as it was, so this is a new conversation.",
+): string {
   if (recap.length === 0) return prompt;
   const cut = (t: string) => (t.length > RECAP_CHARS ? `${t.slice(0, RECAP_CHARS)}…` : t);
   return [
-    "(This chat grew too long to continue as it was, so this is a new conversation. The latest messages, for context — do not answer them again:)",
+    `(${why} The latest messages, for context — do not answer them again:)`,
     "",
     ...recap.flatMap((r) => [`User: ${cut(r.prompt)}`, `You: ${cut(r.result ?? "")}`, ""]),
     "(The user's new message:)",
@@ -813,6 +985,8 @@ async function runClaude(opts: {
   claudeCredentialId: string | null;
   model: string | null;
   effort: string | null;
+  /** A project conversation's own folder and port (spec 44); null = the project's folder. */
+  workplace?: Workplace | null;
 }): Promise<RunOutcome> {
   const claude = await resolveClaudeCodeToken(opts.claudeCredentialId);
   if (!claude) {
@@ -841,11 +1015,14 @@ async function runClaude(opts: {
     .concat(Object.keys(apps.servers).map((id) => `mcp__${id}`));
   // In the project's folder, so its commands run where its code is; a chat
   // with no project (or no folder yet) in an empty one.
-  const cwd = (await projectFolder(opts.project?.id ?? null)) ?? path.join(os.tmpdir(), "nexux-nexus-chat");
+  const cwd =
+    opts.workplace?.cwd ?? (await projectFolder(opts.project?.id ?? null)) ?? path.join(os.tmpdir(), "nexux-nexus-chat");
   fs.mkdirSync(cwd, { recursive: true });
 
   const env = nexusChatEnv(process.env, claude.token);
   env.CLAUDE_CONFIG_DIR = await nexusClaudeConfigDir();
+  // A worktree's app has a port of its own: the default belongs to the checkout's.
+  if (opts.workplace?.port) env.PORT = String(opts.workplace.port);
   // The session may have started under another config folder (Settings).
   const resume = carrySession(opts.resume, env.CLAUDE_CONFIG_DIR);
   // A local app's first `npx` downloads its server: give it time to come up.
@@ -863,6 +1040,7 @@ async function runClaude(opts: {
       renderNexusSystemPrompt(opts.project, { fnpm: Boolean(fnpmPath()), apps }),
       renderNexusTeam(opts.teammates),
       renderProjectSkills(skills),
+      opts.workplace?.note ?? null,
     ]
       .filter(Boolean)
       .join("\n\n"),
