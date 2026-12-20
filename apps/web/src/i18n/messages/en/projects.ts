@@ -66,6 +66,9 @@ export const projects = {
   folderBrowseDirectoryFailed: "Failed to browse directory",
   folderTitle: "Select Folder",
   folderNoSubdirectories: "No subdirectories",
+  folderNoMatches: 'No folder here matches "{name}"',
+  folderNoSuchFolder: "No such folder",
+  folderTypeHint: "Tab completes · ↑↓ choose",
   folderSelectThis: "Select this folder",
   // project-setup-checklist
   checklistTitle: "Setup checklist",
