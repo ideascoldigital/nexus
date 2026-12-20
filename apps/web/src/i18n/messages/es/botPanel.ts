@@ -58,6 +58,7 @@ export const botPanel: typeof en = {
   previewReload: "Recargar",
   previewOpenInBrowser: "Abrir en tu navegador",
   previewFrameTitle: "Vista previa",
+  previewRefused: "{site} no permite mostrarse dentro de otra app, así que aquí no puede abrirse. Este panel es para las apps que ejecutas; abre el sitio en tu navegador.",
   previewEmpty: "Escribe la dirección de la app (basta un puerto como <code>3000</code>) o córrela desde Procesos y aparece aquí.",
   // project-runnables
   runOnThisMac: "Correr en este Mac",

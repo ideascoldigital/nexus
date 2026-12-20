@@ -1255,6 +1255,10 @@ model Bot {
   // "New project" chat until it creates one.
   projectId          String?
   project            Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  // Set while the bot is deactivated: kept with its history and its settings,
+  // out of the inbox's way. Its routines do not fire and its computer is put to
+  // sleep; it still answers when written to. Null = active.
+  disabledAt         DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

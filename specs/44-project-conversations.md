@@ -234,6 +234,9 @@ model BotConversation {
   backfilled, and nothing is left unread. Nothing changes for the user except
   the new ▸ on the row. A "New project" chat that creates its project adopts its
   messages into a first conversation the same way (`adoptConversation`).
+- A title comes from the conversation's first visible message and from no later
+  one: an adopted or migrated conversation stays "First conversation" until it
+  is renamed by hand (D-139).
 
 ## Running in parallel
 

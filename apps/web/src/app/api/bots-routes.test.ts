@@ -215,6 +215,30 @@ test("a due routine is rescheduled when the tick fires it", async () => {
   assert.equal(untouched.lastRunAt, null);
 });
 
+test("a deactivated bot is kept, listed as off, and its routines wait until it is back", async () => {
+  const bot = await prisma.bot.create({ data: { name: "Vigía" } });
+  const past = new Date(Date.now() - 60_000);
+  const r = await prisma.botRoutine.create({
+    data: { botId: bot.id, name: "Due", prompt: "p", cron: "0 8 * * 1", nextRunAt: past },
+  });
+  const off = await (await patchBot(json(`/api/bots/${bot.id}`, "PATCH", { disabled: true }), p({ botId: bot.id }))).json();
+  assert.ok(off.disabledAt);
+  // Renaming it, or deactivating it twice, does not move the date.
+  const again = await (
+    await patchBot(json(`/api/bots/${bot.id}`, "PATCH", { name: "Vigía 2", disabled: true }), p({ botId: bot.id }))
+  ).json();
+  assert.equal(again.disabledAt, off.disabledAt);
+  assert.equal((await (await listBots()).json())[0].disabledAt, off.disabledAt);
+
+  await fireDueRoutines();
+  assert.equal((await prisma.botRoutine.findUniqueOrThrow({ where: { id: r.id } })).lastRunAt, null);
+
+  const on = await (await patchBot(json(`/api/bots/${bot.id}`, "PATCH", { disabled: false }), p({ botId: bot.id }))).json();
+  assert.equal(on.disabledAt, null);
+  await fireDueRoutines();
+  assert.ok((await prisma.botRoutine.findUniqueOrThrow({ where: { id: r.id } })).lastRunAt);
+});
+
 test("a new bot can be created straight onto an endpoint", async () => {
   const ep = await prisma.dockerEndpoint.create({
     data: { name: "omarchy", host: "ssh://omarchy", updatedAt: new Date() },
