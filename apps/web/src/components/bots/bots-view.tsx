@@ -14,12 +14,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PreviewCard } from "@base-ui/react/preview-card";
 import {
   ChevronRight,
   CirclePause,
   CirclePlay,
   Crown,
+  FolderGit2,
   GripVertical,
+  Sparkles,
+  Users,
   Settings,
   Loader2,
   MessageSquare,
@@ -95,7 +99,8 @@ import {
   rememberDockMode,
   type DockMode,
 } from "@/lib/bot-layout";
-import { groupBots, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import { botAbout } from "@/lib/bot-summary";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
 import { cn } from "@/lib/utils";
 import { hasScreen } from "@/lib/conversation-places";
@@ -443,6 +448,7 @@ export function BotsView() {
                   <InboxRow
                     key={b.id}
                     bot={b}
+                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
                     collapsed={!inboxOpen}
                     active={!narrow && b.id === selected?.id}
                     unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
@@ -459,6 +465,7 @@ export function BotsView() {
                 <div key={b.id}>
                   <InboxRow
                     bot={b}
+                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
                     collapsed={!inboxOpen}
                     active={!narrow && b.id === selected?.id && !unfolded}
                     unread={conversationsNeedYou(b.conversations, shown)}
@@ -755,7 +762,10 @@ function InboxRow({
   onRename,
   onDelete,
   fold,
+  teamName = null,
 }: {
+  /** Its team's name, for the card the pointer brings up. */
+  teamName?: string | null;
   /** A project's chat (spec 44): whether its conversations show, and its line when they do not. */
   fold?: { open: boolean; summary: string };
   bot: BotListItem;
@@ -797,20 +807,29 @@ function InboxRow({
   });
   // The team's own chat (D-127): the one you talk to about the team.
   const lead = isTeamChat(bot);
+  const about = botAbout(bot);
+  const model = [bot.model ?? t("modelDefault"), bot.effort].filter(Boolean).join(" · ");
   return (
+    // Resting the pointer on a row says what the bot is about, without opening it.
+    <PreviewCard.Root>
     <ContextMenu>
       <ContextMenuTrigger
         render={
-          <button
-            type="button"
-            onClick={onSelect}
-            title={collapsed ? bot.name : undefined}
-            className={cn(
-              "group flex w-full items-center rounded-xl text-left transition-colors",
-              collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
-              active ? "bg-accent" : "hover:bg-accent/50",
-              off && "opacity-55",
-            )}
+          <PreviewCard.Trigger
+            delay={450}
+            closeDelay={80}
+            render={
+              <button
+                type="button"
+                onClick={onSelect}
+                className={cn(
+                  "group flex w-full items-center rounded-xl text-left transition-colors",
+                  collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
+                  active ? "bg-accent" : "hover:bg-accent/50",
+                  off && "opacity-55",
+                )}
+              />
+            }
           />
         }
       >
@@ -898,6 +917,56 @@ function InboxRow({
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+      <PreviewCard.Portal>
+        <PreviewCard.Positioner side="right" align="start" sideOffset={10} className="isolate z-50">
+          <PreviewCard.Popup className="w-72 origin-(--transform-origin) rounded-lg bg-popover p-3 text-[12.5px] text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0">
+            <p className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+              <span className="truncate">{bot.name}</span>
+              {lead && <Crown className="h-3 w-3 shrink-0 text-amber-500" />}
+            </p>
+            {about && <p className="mt-1 line-clamp-5 leading-relaxed text-muted-foreground">{about}</p>}
+            <ul className="mt-2 space-y-1 text-muted-foreground [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0">
+              <li className="flex items-center gap-2">
+                {lead ? <Users /> : isProjectChat(bot) ? <FolderGit2 /> : bot.kind === "bot" ? <MonitorPlay /> : <MessageSquare />}
+                <span className="truncate">
+                  {lead
+                    ? t("aboutKindTeamChat")
+                    : isProjectChat(bot)
+                      ? t("aboutKindProject")
+                      : bot.kind === "bot"
+                        ? t("aboutKindComputer")
+                        : bot.kind === "assistant"
+                          ? t("aboutKindAssistant")
+                          : t("aboutKindSetup")}
+                </span>
+              </li>
+              {teamName && !lead && (
+                <li className="flex items-center gap-2">
+                  <Users />
+                  <span className="truncate">{teamName}</span>
+                </li>
+              )}
+              {bot.conversations && (
+                <li className="flex items-center gap-2">
+                  <MessageSquare />
+                  <span className="truncate">{conversationsSummary(bot.conversations, t)}</span>
+                </li>
+              )}
+              <li className="flex items-center gap-2">
+                <Sparkles />
+                <span className="truncate">{model}</span>
+              </li>
+              {off && (
+                <li className="flex items-center gap-2">
+                  <CirclePause />
+                  <span className="truncate">{t("aboutDeactivated")}</span>
+                </li>
+              )}
+            </ul>
+          </PreviewCard.Popup>
+        </PreviewCard.Positioner>
+      </PreviewCard.Portal>
+    </PreviewCard.Root>
   );
 }
 
