@@ -68,6 +68,9 @@ export const projects: typeof en = {
   folderBrowseDirectoryFailed: "No se pudo explorar la carpeta",
   folderTitle: "Seleccionar carpeta",
   folderNoSubdirectories: "Sin subcarpetas",
+  folderNoMatches: 'Ninguna carpeta aquí coincide con "{name}"',
+  folderNoSuchFolder: "Esa carpeta no existe",
+  folderTypeHint: "Tab completa · ↑↓ elige",
   folderSelectThis: "Seleccionar esta carpeta",
   // project-setup-checklist
   checklistTitle: "Checklist de configuración",
