@@ -29,15 +29,19 @@ import { openExternal, pageFrameable } from "@/services/updates";
 
 const LAST_KEY = "nexux:preview-last";
 
+// Only an app of this project comes back on its own. A site somebody looked
+// up once is not what the panel is for the next time it opens.
 function lastAddress(projectId: string): string {
   try {
-    return (JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>)[projectId] ?? "";
+    const last = (JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>)[projectId] ?? "";
+    return isPublicAddress(last) ? "" : last;
   } catch {
     return "";
   }
 }
 
 function rememberAddress(projectId: string, url: string) {
+  if (isPublicAddress(url)) return;
   try {
     const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
     all[projectId] = url;
