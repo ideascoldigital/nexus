@@ -116,6 +116,19 @@ fn place_of(main: &WebviewWindow, rect: Rect) -> Result<OnScreen, String> {
         .ok_or_else(|| "not a rectangle to show a page in".to_string())
 }
 
+/// Size first, then place. AppKit resizes a window about its bottom-left
+/// corner, so placed first and resized after, its top ended up wherever the
+/// old height left it — off the panel until the next call put it right.
+#[cfg(target_os = "macos")]
+fn lay(window: &WebviewWindow, position: (i32, i32), size: (u32, u32)) -> Result<(), String> {
+    window
+        .set_size(PhysicalSize::new(size.0, size.1))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_position(PhysicalPosition::new(position.0, position.1))
+        .map_err(|e| e.to_string())
+}
+
 /// Show `url` in the preview, laid over a rectangle of the main window's
 /// content (logical pixels, zoom already applied by the page). One command for
 /// "open", "go there" and "move": the page calls it whenever any of the three
@@ -189,12 +202,7 @@ pub async fn preview_show(
                     .map_err(|e| e.to_string())?
             }
         };
-        window
-            .set_position(PhysicalPosition::new(position.0, position.1))
-            .map_err(|e| e.to_string())?;
-        window
-            .set_size(PhysicalSize::new(size.0, size.1))
-            .map_err(|e| e.to_string())?;
+        lay(&window, position, size)?;
         if !before.is_some_and(|s| s.visible) {
             tie(&app, &main, &window, true)?;
         }
@@ -248,8 +256,7 @@ pub fn follow_main(app: &AppHandle) {
         return;
     };
     if let Ok((position, size)) = place_of(&main, rect) {
-        let _ = window.set_position(PhysicalPosition::new(position.0, position.1));
-        let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+        let _ = lay(&window, position, size);
     }
 }
 
