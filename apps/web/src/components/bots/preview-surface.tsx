@@ -6,7 +6,7 @@
 // is the browser running inside it (spec 23), where `localhost` is the
 // sandbox's own: no public tunnel has to be up for it to work.
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Laptop, Play, RotateCw } from "lucide-react";
 
@@ -14,6 +14,15 @@ import { useLocalProcesses } from "@/components/bots/local-processes-strip";
 import { SandboxBrowserPanel } from "@/components/projects/sandbox-browser";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n/provider";
+import {
+  hasNativePreview,
+  hideNativePreview,
+  onNativePreviewNavigated,
+  openNativePreview,
+  placeNativePreview,
+  reloadNativePreview,
+  visiblePanelRect,
+} from "@/lib/native-preview";
 import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
 import { cn } from "@/lib/utils";
 import type { SandboxSummary } from "@/services/sandbox";
@@ -121,15 +130,28 @@ function LocalPreview({
   const url = chosen || apps[0]?.url || "";
   const [typed, setTyped] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
-  // A site that forbids framing leaves the frame blank without a word: ask
-  // before showing it, so the panel can say why and offer the way out.
+  // The desktop app shows a site in a webview of its own (D-140), which no
+  // site can refuse — until the shell says it cannot, and the frame takes over.
+  const [native, setNative] = useState(() => hasNativePreview());
+  const site = Boolean(url) && isPublicAddress(url);
+  // Anywhere else a site that forbids framing leaves the frame blank without
+  // a word: ask before showing it, so the panel can say why and offer the way out.
   const refused =
     useQuery({
       queryKey: ["preview-frameable", url],
       queryFn: () => pageFrameable(url),
-      enabled: Boolean(url) && isPublicAddress(url),
+      enabled: site && !native,
       staleTime: 5 * 60_000,
     }).data === false;
+  // A redirect, or a link followed in the webview: the address bar follows.
+  const navigated = useCallback(
+    (next: string) => {
+      setTyped(null);
+      setChosen(next);
+      rememberAddress(projectId, next);
+    },
+    [projectId],
+  );
 
   const go = (raw: string) => {
     const next = previewAddress(raw);
@@ -185,7 +207,9 @@ function LocalPreview({
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        {url && refused ? (
+        {site && native ? (
+          <NativePage url={url} reloads={reloads} onNavigated={navigated} onUnavailable={() => setNative(false)} />
+        ) : url && refused ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
             <p className="max-w-80">{t("previewRefused", { site: new URL(url).hostname })}</p>
             <Button size="sm" variant="outline" onClick={() => void openExternal(url)}>
@@ -213,4 +237,72 @@ function LocalPreview({
       </div>
     </div>
   );
+}
+
+/**
+ * A site in the shell's own webview: this is only the space it takes. The
+ * window is laid over it, follows it as the panel moves or resizes, and leaves
+ * whenever the panel is hidden or something of the page is drawn over it.
+ */
+function NativePage({
+  url,
+  reloads,
+  onNavigated,
+  onUnavailable,
+}: {
+  url: string;
+  reloads: number;
+  onNavigated: (url: string) => void;
+  /** The shell would not open it: fall back to the frame and its notice. */
+  onUnavailable: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const unavailable = useRef(onUnavailable);
+  useEffect(() => {
+    unavailable.current = onUnavailable;
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    openNativePreview(url).then(
+      () => !cancelled && setOpen(true),
+      () => !cancelled && unavailable.current(),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  const seen = useRef(reloads);
+  useEffect(() => {
+    if (reloads === seen.current) return;
+    seen.current = reloads;
+    void reloadNativePreview();
+  }, [reloads]);
+
+  useEffect(() => onNativePreviewNavigated(onNavigated), [onNavigated]);
+
+  useEffect(() => {
+    if (!open) return;
+    let last = "";
+    // Polled: nothing tells a page that a menu opened over one of its boxes,
+    // or that a panel beside it was dragged wider.
+    const sync = () => {
+      const rect = ref.current ? visiblePanelRect(ref.current) : null;
+      const key = rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : "";
+      if (key === last) return;
+      last = key;
+      if (rect) placeNativePreview(rect).catch(() => (last = ""));
+      else void hideNativePreview();
+    };
+    sync();
+    const timer = setInterval(sync, 120);
+    return () => {
+      clearInterval(timer);
+      void hideNativePreview();
+    };
+  }, [open]);
+
+  return <div ref={ref} className="h-full w-full bg-background" />;
 }

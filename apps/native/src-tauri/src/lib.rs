@@ -9,6 +9,7 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 mod native_config;
+mod preview;
 
 /// Holds the spawned sidecar process so it can be killed on app exit.
 /// Without this, the node sidecar outlives the app holding the database's
@@ -280,7 +281,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![set_zoom])
+        .manage(preview::PreviewState::default())
+        .invoke_handler(tauri::generate_handler![
+            set_zoom,
+            preview::preview_open,
+            preview::preview_place,
+            preview::preview_hide,
+            preview::preview_reload
+        ])
         .setup(|app| {
             // View menu with webview zoom, appended to the default menu so the
             // standard Edit/Window items (copy, paste, minimize) stay intact.

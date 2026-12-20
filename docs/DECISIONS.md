@@ -1481,3 +1481,14 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 - **Preview asks before it frames a public page** (`POST /api/preview/frameable`, `lib/preview-frame`): the server reads the page's `X-Frame-Options` and `frame-ancestors`, which a page cannot read across origins, and the panel says the site refuses and offers the system browser. It answers one boolean, for public addresses only, behind `localRequestRejection`. A site typed bare now goes over https.
 
 **Consequences:** the panel still cannot show a site that forbids framing — that takes a webview of its own in the desktop shell, not a frame. A routine missed while its bot was deactivated fires once when it is activated, as one missed while Nexus was off does. Conversations already named after a button keep that name until renamed.
+
+## D-140 — Preview shows a site in a window of the shell's, laid over the panel (2026-12-19)
+
+**Context:** Preview is a frame in the page, and a frame cannot show a site that forbids framing (D-139 made the panel say so). Showing it takes a webview the shell owns.
+**Decision:** in the desktop app on macOS, a public address opens in a borderless window (`preview`, `apps/native/src-tauri/src/preview.rs`) that belongs to the main one and is laid exactly over the panel. Local addresses keep the frame, which already works for them. The page owns the placement (`lib/native-preview.ts`): every 120 ms it reports the panel's rectangle, times the zoom, and hides the window when the panel is hidden or when anything of the page — a menu, a dialog, a toast — lies over it, found with `elementFromPoint` at five points, because a window is always above the page. The shell tells the page where the visitor navigated (`window.__nexuxPreviewAt`) so the address bar follows. Four commands, each with its own permission, granted to the app's own origin in `sidecar.json`.
+
+- **A window, not a second webview in the main window.** `Window::add_child` needs tauri's `unstable` feature, which also turns the app's own webview into a child of its window on every platform. A feature of one panel should not change how the whole app is hosted.
+- **No IPC for the site.** Every capability names the `main` window; the preview's label is `preview`, so a page in it can call nothing. It may only navigate to http, https, about, blob and data.
+- **macOS only.** A child window follows its parent there. On Windows it does not, and Wayland places no window at all; those keep D-139's notice.
+
+**Consequences:** the window shares the app's cookie store, so a sign-in made in Preview lasts. While a menu of Nexus covers any part of the panel the site is not shown. A page that changes its address without loading (a single-page app) does not move the address bar. Not exercised by any test beyond the pure rules (`screen_rect`, `site_url`, `panelRect`): it has to be looked at in `pnpm dev:native`.
