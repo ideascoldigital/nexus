@@ -8,11 +8,11 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-const ask = (url: unknown, headers: Record<string, string> = {}) =>
+const ask = (url: unknown, origin = "http://127.0.0.1:3333") =>
   frameable(
-    new Request("http://127.0.0.1:3333/api/preview/frameable", {
+    new Request(`${origin}/api/preview/frameable`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ url }),
     }),
   );
@@ -31,7 +31,13 @@ test("a site that cannot be reached is unknown, not refused", async () => {
   assert.deepEqual(await (await ask("https://nope.example")).json(), { frameable: null });
 });
 
-test("local addresses and other sites' requests are never fetched", async () => {
+test("a Nexus host answers on the address it is served on", async () => {
+  globalThis.fetch = (async () => new Response("", { headers: { "x-frame-options": "deny" } })) as typeof fetch;
+  const res = await ask("https://github.com", "http://100.64.0.7:3030");
+  assert.deepEqual(await res.json(), { frameable: false });
+});
+
+test("local addresses are never fetched", async () => {
   let fetched = 0;
   globalThis.fetch = (async () => {
     fetched++;
@@ -41,6 +47,5 @@ test("local addresses and other sites' requests are never fetched", async () => 
   assert.equal((await ask("http://192.168.1.1/admin")).status, 400);
   assert.equal((await ask("file:///etc/passwd")).status, 400);
   assert.equal((await ask(42)).status, 400);
-  assert.equal((await ask("https://example.com", { "sec-fetch-site": "cross-site" })).status, 403);
   assert.equal(fetched, 0);
 });

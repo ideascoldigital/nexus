@@ -25,6 +25,7 @@
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "dragDropEnabled": false,
+        "acceptFirstMouse": true,
         "trafficLightPosition": {
           "x": 20,
           "y": 21
