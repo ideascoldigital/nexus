@@ -256,10 +256,21 @@ export async function deleteConversationRow(conv: BotConversation): Promise<void
   await prisma.botConversation.delete({ where: { id: conv.id } });
 }
 
-/** A new message: the conversation is the latest used, and a first message names it. */
+/**
+ * A new message: the conversation is the latest used, and its first message
+ * names it. Only the first one the user can see: a chat adopted with its
+ * history (the one that created the project, a migrated one) is not renamed
+ * by whatever is said next — it read as a second conversation split off the
+ * first, named after a button.
+ */
 export async function touchConversation(conv: BotConversation, title: string | null): Promise<void> {
+  // The message being sent is already queued, so one visible run means it is the first.
+  const names =
+    !conv.title &&
+    title &&
+    (await prisma.botRun.count({ where: { conversationId: conv.id, NOT: { prompt: { startsWith: "[" } } } })) <= 1;
   await prisma.botConversation.update({
     where: { id: conv.id },
-    data: { lastActivityAt: new Date(), settledAt: null, ...(conv.title || !title ? {} : { title }) },
+    data: { lastActivityAt: new Date(), settledAt: null, ...(names ? { title } : {}) },
   });
 }

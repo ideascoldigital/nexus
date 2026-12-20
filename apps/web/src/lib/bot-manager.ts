@@ -1276,11 +1276,12 @@ export async function deliverHandoffs(opts: {
  * Fire routines whose time has come: queue their prompt (waking the computer)
  * and schedule the next one. A routine still queued or running from its last
  * firing is skipped, so a slow one never piles up. A firing missed while
- * Nexux was off happens once, at the next tick.
+ * Nexux was off, or while its bot was deactivated, happens once, at the next tick.
  */
 export async function fireDueRoutines(now = new Date()): Promise<number> {
   const due = await prisma.botRoutine.findMany({
-    where: { enabled: true, nextRunAt: { lte: now } },
+    // A deactivated bot's routines wait: the one it missed fires once when it is back.
+    where: { enabled: true, nextRunAt: { lte: now }, bot: { disabledAt: null } },
   });
   let fired = 0;
   for (const r of due) {

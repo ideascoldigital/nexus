@@ -26,6 +26,8 @@ export const BOTS_KEYS = {
   conversationGroupsClosed: "nexux:bots-conversation-groups-closed",
   /** The order the viewer dragged the teams into, by id. */
   teamOrder: "nexux:bots-team-order",
+  /** Whether the Deactivated section at the foot of the inbox is unfolded. */
+  disabledOpen: "nexux:bots-disabled-open",
   /** Where each bot keeps its computer anchored, if anywhere. */
   dock: "nexux:bots-dock",
   /** How wide that anchored computer is, in CSS pixels. */

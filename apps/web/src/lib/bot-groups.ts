@@ -10,7 +10,7 @@
 //
 // Pure and client-safe.
 
-export type HasSet = { teamId?: string | null };
+export type HasSet = { teamId?: string | null; kind?: string; projectId?: string | null };
 
 export type BotSection<T> = {
   /** null for the bots that belong to no team. */
@@ -41,13 +41,15 @@ export function groupCount(bots: readonly HasSet[]): number {
  *
  * Order: the loose bots first, with no heading, then each team in the order its
  * first bot appears — the caller has already sorted by recency, so the team that
- * just did something stays near the top.
+ * just did something stays near the top. Inside a team its own chat comes first,
+ * whatever moved last: it is the one you talk to about the team, and a row that
+ * changes place with every routine is not found twice in the same spot.
  */
 export function groupBots<T extends HasSet>(
   bots: readonly T[],
   setNames: ReadonlyMap<string, string> = new Map(),
 ): GroupedBots<T> {
-  if (groupCount(bots) < 2) return { grouped: false, bots: [...bots] };
+  if (groupCount(bots) < 2) return { grouped: false, bots: leadFirst(bots) };
 
   const loose: T[] = [];
   const bySet = new Map<string, T[]>();
@@ -63,7 +65,7 @@ export function groupBots<T extends HasSet>(
   const sections: BotSection<T>[] = [];
   if (loose.length) sections.push({ teamId: null, label: null, bots: loose });
   for (const [teamId, list] of bySet) {
-    sections.push({ teamId, label: setNames.get(teamId) ?? teamId, bots: list });
+    sections.push({ teamId, label: setNames.get(teamId) ?? teamId, bots: leadFirst(list) });
   }
   return { grouped: true, sections };
 }
@@ -115,6 +117,20 @@ type ChatShape = { kind: string; teamId?: string | null; projectId?: string | nu
  */
 export function isTeamChat(b: ChatShape): boolean {
   return b.kind === "nexus" && Boolean(b.teamId) && !b.projectId;
+}
+
+/** The team's own chat first, the rest in the order they came. */
+export function leadFirst<T extends HasSet>(bots: readonly T[]): T[] {
+  const lead = (b: T) => isTeamChat({ kind: b.kind ?? "", teamId: b.teamId, projectId: b.projectId });
+  return [...bots.filter(lead), ...bots.filter((b) => !lead(b))];
+}
+
+/**
+ * Deactivated bots apart from the rest: they are kept, not shown among the
+ * ones at work, and never decide how the inbox groups.
+ */
+export function splitDisabled<T extends { disabledAt?: unknown }>(bots: readonly T[]): { active: T[]; disabled: T[] } {
+  return { active: bots.filter((b) => !b.disabledAt), disabled: bots.filter((b) => b.disabledAt) };
 }
 
 /** A project's chat (spec 39). */

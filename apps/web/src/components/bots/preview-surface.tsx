@@ -7,25 +7,17 @@
 // sandbox's own: no public tunnel has to be up for it to work.
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Laptop, Play, RotateCw } from "lucide-react";
 
 import { useLocalProcesses } from "@/components/bots/local-processes-strip";
 import { SandboxBrowserPanel } from "@/components/projects/sandbox-browser";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n/provider";
+import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
 import { cn } from "@/lib/utils";
 import type { SandboxSummary } from "@/services/sandbox";
-import { openExternal } from "@/services/updates";
-
-/** What was typed, as a URL: a bare port or host is a local http address. Pure. */
-export function previewAddress(raw: string): string | null {
-  const v = raw.trim();
-  if (!v) return null;
-  if (/^\d{2,5}$/.test(v)) return `http://localhost:${v}`;
-  if (/^:\d{2,5}(\/.*)?$/.test(v)) return `http://localhost${v}`;
-  if (/^https?:\/\//i.test(v)) return v;
-  return `http://${v}`;
-}
+import { openExternal, pageFrameable } from "@/services/updates";
 
 const LAST_KEY = "nexux:preview-last";
 
@@ -129,6 +121,15 @@ function LocalPreview({
   const url = chosen || apps[0]?.url || "";
   const [typed, setTyped] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
+  // A site that forbids framing leaves the frame blank without a word: ask
+  // before showing it, so the panel can say why and offer the way out.
+  const refused =
+    useQuery({
+      queryKey: ["preview-frameable", url],
+      queryFn: () => pageFrameable(url),
+      enabled: Boolean(url) && isPublicAddress(url),
+      staleTime: 5 * 60_000,
+    }).data === false;
 
   const go = (raw: string) => {
     const next = previewAddress(raw);
@@ -184,7 +185,14 @@ function LocalPreview({
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        {url ? (
+        {url && refused ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
+            <p className="max-w-80">{t("previewRefused", { site: new URL(url).hostname })}</p>
+            <Button size="sm" variant="outline" onClick={() => void openExternal(url)}>
+              <ExternalLink className="h-3.5 w-3.5" /> {t("previewOpenInBrowser")}
+            </Button>
+          </div>
+        ) : url ? (
           <iframe
             key={`${url}#${reloads}`}
             src={url}

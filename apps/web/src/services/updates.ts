@@ -88,3 +88,21 @@ export async function openExternal(url: string): Promise<void> {
   }
   window.open(url, "_blank", "noreferrer");
 }
+
+/**
+ * Can the Preview panel frame this public page? `null` when nobody could tell
+ * (the site did not answer, or this is not the machine Nexus runs on).
+ */
+export async function pageFrameable(url: string): Promise<boolean | null> {
+  try {
+    const res = await fetch("/api/preview/frameable", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (!res.ok) return null;
+    return ((await res.json()) as { frameable: boolean | null }).frameable;
+  } catch {
+    return null;
+  }
+}

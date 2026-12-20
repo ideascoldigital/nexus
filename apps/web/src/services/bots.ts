@@ -36,6 +36,8 @@ export type Bot = {
   teamId: string | null;
   /** The project a Nexus chat belongs to; null on the "New project" chat. */
   projectId: string | null;
+  /** Since when it is deactivated: kept, out of the inbox, routines paused. Null = active. */
+  disabledAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -205,7 +207,7 @@ export const getBots = () => call<BotListItem[]>("/api/bots");
 export const createBot = (input: Partial<BotInput> & { kind?: "bot" | "nexus"; intent?: "project" | "team" }) =>
   call<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) });
 
-export const updateBot = (id: string, input: Partial<BotInput>) =>
+export const updateBot = (id: string, input: Partial<BotInput> & { disabled?: boolean }) =>
   call<Bot>(`/api/bots/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 
 export const deleteBot = (id: string) => call<{ ok: true }>(`/api/bots/${id}`, { method: "DELETE" });

@@ -14,9 +14,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PreviewCard } from "@base-ui/react/preview-card";
 import {
   ChevronRight,
+  CirclePause,
+  CirclePlay,
+  Crown,
+  FolderGit2,
   GripVertical,
+  Sparkles,
+  Users,
   Settings,
   Loader2,
   MessageSquare,
@@ -92,7 +99,8 @@ import {
   rememberDockMode,
   type DockMode,
 } from "@/lib/bot-layout";
-import { groupBots, moveTeam, orderTeams } from "@/lib/bot-groups";
+import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import { botAbout } from "@/lib/bot-summary";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
 import { cn } from "@/lib/utils";
 import { hasScreen } from "@/lib/conversation-places";
@@ -230,6 +238,8 @@ export function BotsView() {
   const [draggingTeam, setDraggingTeam] = useState<string | null>(null);
   /** Which team's shared settings are open, from its heading. */
   const [sheetTeam, setSheetTeam] = useState<string | null>(null);
+  // Deactivated bots wait in a section of their own at the foot, folded.
+  const [disabledOpen, setDisabledOpen] = useStored(BOTS_KEYS.disabledOpen, false);
   const toggleTeam = (id: string) => {
     const next = closedTeams.includes(id) ? closedTeams.filter((x) => x !== id) : [...closedTeams, id];
     setClosedTeams(next);
@@ -318,7 +328,9 @@ export function BotsView() {
     if (unnamedTeam) void qc.invalidateQueries({ queryKey: ["teams"] });
   }, [unnamedTeam, qc]);
 
-  const selected = bots?.find((b) => b.id === selectedId) ?? bots?.[0] ?? null;
+  const { active: activeBots, disabled: disabledBots } = splitDisabled(bots ?? []);
+  // Nothing picked yet: the first bot at work, not one that was put away.
+  const selected = bots?.find((b) => b.id === selectedId) ?? activeBots[0] ?? bots?.[0] ?? null;
   const showChat = !narrow || mobileChat;
   // A phone has no room for the folded rail or a dragged width.
   const inboxOpen = storedInboxOpen || narrow;
@@ -436,6 +448,7 @@ export function BotsView() {
                   <InboxRow
                     key={b.id}
                     bot={b}
+                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
                     collapsed={!inboxOpen}
                     active={!narrow && b.id === selected?.id}
                     unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
@@ -452,6 +465,7 @@ export function BotsView() {
                 <div key={b.id}>
                   <InboxRow
                     bot={b}
+                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
                     collapsed={!inboxOpen}
                     active={!narrow && b.id === selected?.id && !unfolded}
                     unread={conversationsNeedYou(b.conversations, shown)}
@@ -480,11 +494,35 @@ export function BotsView() {
             };
             // Grouped only when there are two groups or more (spec 43): with no
             // team, or with one that holds every bot, a heading says nothing.
-            const grouped = groupBots(bots ?? [], teamNames);
-            if (!grouped.grouped) return grouped.bots.map(row);
+            const grouped = groupBots(activeBots, teamNames);
+            // Kept, not in the way: one folded heading under everything else.
+            // The rail has no room for a heading, so there they are left out.
+            const put = disabledBots.length > 0 && inboxOpen && (
+              <div key="disabled" className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisabledOpen(!disabledOpen);
+                    writeJson(BOTS_KEYS.disabledOpen, !disabledOpen);
+                  }}
+                  title={disabledOpen ? t("inboxTeamFold") : t("inboxTeamShow")}
+                  className="flex w-full items-center gap-1 rounded px-2 pb-1 pt-1 text-left"
+                >
+                  <ChevronRight
+                    className={cn("h-3 w-3 shrink-0 text-muted-foreground transition-transform", disabledOpen && "rotate-90")}
+                  />
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                    {t("inboxDisabled")}
+                  </span>
+                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{disabledBots.length}</span>
+                </button>
+                {disabledOpen && disabledBots.map(row)}
+              </div>
+            );
+            if (!grouped.grouped) return [...grouped.bots.map(row), put];
             const sections = orderTeams(grouped.sections, teamOrder);
             const visible = sections.flatMap((x) => (x.teamId ? [x.teamId] : []));
-            return sections.map((section, i) => {
+            const teams = sections.map((section, i) => {
               const id = section.teamId;
               const closed = Boolean(id && closedTeams.includes(id));
               return (
@@ -558,6 +596,7 @@ export function BotsView() {
                 </div>
               );
             });
+            return [...teams, put];
           })()}
         </nav>
 
@@ -723,7 +762,10 @@ function InboxRow({
   onRename,
   onDelete,
   fold,
+  teamName = null,
 }: {
+  /** Its team's name, for the card the pointer brings up. */
+  teamName?: string | null;
   /** A project's chat (spec 44): whether its conversations show, and its line when they do not. */
   fold?: { open: boolean; summary: string };
   bot: BotListItem;
@@ -753,19 +795,41 @@ function InboxRow({
     onSuccess: refresh,
     onError: failed(t("computerSleepFailed")),
   });
+  const off = Boolean(bot.disabledAt);
+  const setDisabled = useMutation({
+    mutationFn: (disabled: boolean) => updateBot(bot.id, { disabled }),
+    onSuccess: (_bot, disabled) => {
+      void refresh();
+      // It leaves the list: say where it went, or it reads as deleted.
+      if (disabled) toast({ title: t("inboxDeactivated", { name: bot.name }), description: t("inboxDeactivatedHint") });
+    },
+    onError: failed(t("inboxDisableFailed")),
+  });
+  // The team's own chat (D-127): the one you talk to about the team.
+  const lead = isTeamChat(bot);
+  const about = botAbout(bot);
+  const model = [bot.model ?? t("modelDefault"), bot.effort].filter(Boolean).join(" · ");
   return (
+    // Resting the pointer on a row says what the bot is about, without opening it.
+    <PreviewCard.Root>
     <ContextMenu>
       <ContextMenuTrigger
         render={
-          <button
-            type="button"
-            onClick={onSelect}
-            title={collapsed ? bot.name : undefined}
-            className={cn(
-              "group flex w-full items-center rounded-xl text-left transition-colors",
-              collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
-              active ? "bg-accent" : "hover:bg-accent/50",
-            )}
+          <PreviewCard.Trigger
+            delay={450}
+            closeDelay={80}
+            render={
+              <button
+                type="button"
+                onClick={onSelect}
+                className={cn(
+                  "group flex w-full items-center rounded-xl text-left transition-colors",
+                  collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
+                  active ? "bg-accent" : "hover:bg-accent/50",
+                  off && "opacity-55",
+                )}
+              />
+            }
           />
         }
       >
@@ -777,7 +841,15 @@ function InboxRow({
             sleeping={asleep}
             looking={active}
           />
-          {collapsed && unread && (
+          {collapsed && lead && (
+            <span
+              className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sidebar text-amber-500"
+              aria-label={t("inboxTeamLead")}
+            >
+              <Crown className="h-2.5 w-2.5" />
+            </span>
+          )}
+          {collapsed && unread && !off && (
             <span
               className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-sidebar"
               aria-label={t("inboxUnread")}
@@ -794,7 +866,12 @@ function InboxRow({
                     aria-label={fold.open ? t("conversationsFold") : t("conversationsUnfold")}
                   />
                 )}
-                <span className="truncate">{bot.name}</span>
+                <span className={cn("truncate", lead && "font-semibold")}>{bot.name}</span>
+                {lead && (
+                  <span className="shrink-0 text-amber-500" title={t("inboxTeamLead")} aria-label={t("inboxTeamLead")}>
+                    <Crown className="h-3 w-3" />
+                  </span>
+                )}
               </span>
               {fold ? (
                 !fold.open && <span className="block truncate text-[12px] text-muted-foreground">{fold.summary}</span>
@@ -804,7 +881,7 @@ function InboxRow({
               </span>
               )}
             </span>
-            {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label={t("inboxUnread")} />}
+            {unread && !off && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label={t("inboxUnread")} />}
           </>
         )}
       </ContextMenuTrigger>
@@ -830,12 +907,66 @@ function InboxRow({
           <Pencil />
           {t("inboxRename")}
         </ContextMenuItem>
+        <ContextMenuItem disabled={setDisabled.isPending} onClick={() => setDisabled.mutate(!off)}>
+          {off ? <CirclePlay /> : <CirclePause />}
+          {off ? t("inboxActivate") : t("inboxDeactivate")}
+        </ContextMenuItem>
         <ContextMenuItem variant="destructive" onClick={onDelete}>
           <Trash2 />
           {t("panelDeleteBot")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+      <PreviewCard.Portal>
+        <PreviewCard.Positioner side="right" align="start" sideOffset={10} className="isolate z-50">
+          <PreviewCard.Popup className="w-72 origin-(--transform-origin) rounded-lg bg-popover p-3 text-[12.5px] text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0">
+            <p className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+              <span className="truncate">{bot.name}</span>
+              {lead && <Crown className="h-3 w-3 shrink-0 text-amber-500" />}
+            </p>
+            {about && <p className="mt-1 line-clamp-5 leading-relaxed text-muted-foreground">{about}</p>}
+            <ul className="mt-2 space-y-1 text-muted-foreground [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0">
+              <li className="flex items-center gap-2">
+                {lead ? <Users /> : isProjectChat(bot) ? <FolderGit2 /> : bot.kind === "bot" ? <MonitorPlay /> : <MessageSquare />}
+                <span className="truncate">
+                  {lead
+                    ? t("aboutKindTeamChat")
+                    : isProjectChat(bot)
+                      ? t("aboutKindProject")
+                      : bot.kind === "bot"
+                        ? t("aboutKindComputer")
+                        : bot.kind === "assistant"
+                          ? t("aboutKindAssistant")
+                          : t("aboutKindSetup")}
+                </span>
+              </li>
+              {teamName && !lead && (
+                <li className="flex items-center gap-2">
+                  <Users />
+                  <span className="truncate">{teamName}</span>
+                </li>
+              )}
+              {bot.conversations && (
+                <li className="flex items-center gap-2">
+                  <MessageSquare />
+                  <span className="truncate">{conversationsSummary(bot.conversations, t)}</span>
+                </li>
+              )}
+              <li className="flex items-center gap-2">
+                <Sparkles />
+                <span className="truncate">{model}</span>
+              </li>
+              {off && (
+                <li className="flex items-center gap-2">
+                  <CirclePause />
+                  <span className="truncate">{t("aboutDeactivated")}</span>
+                </li>
+              )}
+            </ul>
+          </PreviewCard.Popup>
+        </PreviewCard.Positioner>
+      </PreviewCard.Portal>
+    </PreviewCard.Root>
   );
 }
 
