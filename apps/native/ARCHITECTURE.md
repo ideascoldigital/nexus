@@ -16,7 +16,7 @@
 | File | Role |
 |---|---|
 | `src-tauri/src/lib.rs` | Sidecar lifecycle, port wait, zoom menu, clean shutdown |
-| `src-tauri/src/preview.rs` | The Preview panel's own window (D-140): a borderless child laid over the panel, macOS only; `preview_open/place/hide/reload` |
+| `src-tauri/src/preview.rs` | The Preview panel's own window (D-140): a borderless window tied to the main one through AppKit and laid over the panel, macOS only; `preview_show/hide/reload` |
 | `src-tauri/tauri.conf.json` | Window, sidecar binaries/resources, `devUrl` :3100, bundle `targets: all` |
 | `scripts/build-sidecar.ts` | Builds + **slims** the sidecar bundle (see below) |
 | `tests/parity.test.ts` | Native ↔ web drift guards |
@@ -39,7 +39,7 @@ The native app mirrors web config through duplicated literals that no compiler c
 
 ## State & data
 
-No native state beyond three mutexes (`SidecarChild`, `ZoomLevel`, `PreviewState`: the address Preview asked for last). All data lives in the web app's SQLite at `~/.nexux/nexux.db`. Webview ↔ sidecar via HTTP/WS on localhost; the IPC is `set_zoom` and the four `preview_*` commands.
+No native state beyond three mutexes (`SidecarChild`, `ZoomLevel`, `PreviewState`: the address and rectangle Preview asked for last). All data lives in the web app's SQLite at `~/.nexux/nexux.db`. Webview ↔ sidecar via HTTP/WS on localhost; the IPC is `set_zoom` and the three `preview_*` commands.
 
 ## Commands
 

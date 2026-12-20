@@ -284,8 +284,7 @@ pub fn run() {
         .manage(preview::PreviewState::default())
         .invoke_handler(tauri::generate_handler![
             set_zoom,
-            preview::preview_open,
-            preview::preview_place,
+            preview::preview_show,
             preview::preview_hide,
             preview::preview_reload
         ])
@@ -612,6 +611,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            if let RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_),
+                ..
+            } = &event
+            {
+                if label == "main" {
+                    preview::follow_main(app_handle);
+                }
+            }
             if let RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<SidecarChild>() {
                     if let Some(child) = state.0.lock().unwrap().take() {

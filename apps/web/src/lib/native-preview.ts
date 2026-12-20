@@ -61,13 +61,22 @@ export function visiblePanelRect(el: HTMLElement): PanelRect | null {
   return rect;
 }
 
-const call = (cmd: string, args?: Record<string, unknown>) => {
-  const s = shell();
-  return s ? s.invoke(cmd, args) : Promise.reject(new Error("not in the desktop app"));
-};
+// One call at a time, in the order asked — across mounts too: a panel that
+// leaves and comes back (or React mounting twice in development) must not
+// have its goodbye land after the next hello.
+let queue: Promise<unknown> = Promise.resolve();
+function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  const run = () => {
+    const s = shell();
+    return s ? s.invoke(cmd, args) : Promise.reject(new Error("not in the desktop app"));
+  };
+  const result = queue.then(run, run);
+  queue = result.catch(() => undefined);
+  return result;
+}
 
-export const openNativePreview = (url: string) => call("preview_open", { url });
-export const placeNativePreview = (rect: PanelRect) => call("preview_place", rect);
+/** Open it, send it somewhere else, or move it: whichever of the three changed. */
+export const showNativePreview = (url: string, rect: PanelRect) => call("preview_show", { url, ...rect });
 export const hideNativePreview = () => call("preview_hide").catch(() => undefined);
 export const reloadNativePreview = () => call("preview_reload").catch(() => undefined);
 

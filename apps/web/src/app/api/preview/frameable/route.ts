@@ -8,18 +8,19 @@
  *
  * It answers one boolean, for public addresses only: asked about a local one
  * it would be a way to probe this machine's network from a web page.
+ *
+ * Nothing here acts on the machine, so it is not held to this machine's own
+ * requests: on a Nexus host the page is served on a tailnet address, and the
+ * guard in front of every `/api` route (proxy.ts) is the one that applies.
  */
 
 import { NextResponse } from "next/server";
 
-import { localRequestRejection } from "@/lib/local-request";
 import { isPublicAddress, refusesFraming } from "@/lib/preview-frame";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const refused = localRequestRejection(req);
-  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   const body = (await req.json().catch(() => ({}))) as { url?: unknown };
   if (typeof body.url !== "string" || !isPublicAddress(body.url)) {
     return NextResponse.json({ error: "url must be a public http(s) address" }, { status: 400 });

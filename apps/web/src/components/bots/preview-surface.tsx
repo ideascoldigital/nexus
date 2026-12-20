@@ -18,9 +18,8 @@ import {
   hasNativePreview,
   hideNativePreview,
   onNativePreviewNavigated,
-  openNativePreview,
-  placeNativePreview,
   reloadNativePreview,
+  showNativePreview,
   visiblePanelRect,
 } from "@/lib/native-preview";
 import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
@@ -257,22 +256,10 @@ function NativePage({
   onUnavailable: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const unavailable = useRef(onUnavailable);
   useEffect(() => {
     unavailable.current = onUnavailable;
   });
-
-  useEffect(() => {
-    let cancelled = false;
-    openNativePreview(url).then(
-      () => !cancelled && setOpen(true),
-      () => !cancelled && unavailable.current(),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [url]);
 
   const seen = useRef(reloads);
   useEffect(() => {
@@ -284,8 +271,9 @@ function NativePage({
   useEffect(() => onNativePreviewNavigated(onNavigated), [onNavigated]);
 
   useEffect(() => {
-    if (!open) return;
-    let last = "";
+    let last: string | null = null;
+    let shown = false;
+    let stopped = false;
     // Polled: nothing tells a page that a menu opened over one of its boxes,
     // or that a panel beside it was dragged wider.
     const sync = () => {
@@ -293,16 +281,30 @@ function NativePage({
       const key = rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : "";
       if (key === last) return;
       last = key;
-      if (rect) placeNativePreview(rect).catch(() => (last = ""));
-      else void hideNativePreview();
+      if (!rect) return void hideNativePreview();
+      showNativePreview(url, rect).then(
+        () => {
+          shown = true;
+        },
+        () => {
+          // Refused before it ever showed: this shell has no such window.
+          if (shown || stopped) last = null;
+          else unavailable.current();
+        },
+      );
     };
     sync();
     const timer = setInterval(sync, 120);
     return () => {
+      stopped = true;
       clearInterval(timer);
       void hideNativePreview();
     };
-  }, [open]);
+  }, [url]);
 
-  return <div ref={ref} className="h-full w-full bg-background" />;
+  // Pinned to the panel's box rather than sized in percent: the window goes
+  // exactly where this is. Clear of the left edge, where the panel's resize
+  // handle lies: under a window it could not be grabbed, and it would read as
+  // something of the page drawn over the panel.
+  return <div ref={ref} className="absolute inset-y-0 right-0 left-3 bg-background" />;
 }
