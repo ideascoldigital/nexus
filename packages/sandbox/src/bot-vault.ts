@@ -96,7 +96,9 @@ export function renderVaultTypeScript(): string {
 // Input on stdin: { text, password, hosts, https }. The value is never printed.
 const fs = require("fs");
 const PROBE = "(() => { const a = document.activeElement; const ok = a && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['button','submit','checkbox','radio','file','hidden','image','reset','range','color'].includes((a.type || '').toLowerCase()))); return JSON.stringify({ focused: document.hasFocus(), editable: !!ok, type: a && a.tagName === 'INPUT' ? (a.type || 'text').toLowerCase() : (a ? a.tagName.toLowerCase() : ''), url: location.href }); })()";
-const hostOk = (hosts, url) => { let h; try { h = new URL(url).hostname.toLowerCase().replace(/^www\\./, ""); } catch { return false; } return hosts.some((s) => h === s || h.endsWith("." + s)); };
+// Same rule as hostMatches in the app's vault-items.ts: a site saved with a port matches that port only, an IP only itself.
+const isIp = (h) => /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(h) || h.startsWith("[");
+const hostOk = (hosts, url) => { let u; try { u = new URL(url); } catch { return false; } const h = u.hostname.toLowerCase().replace(/^www\\./, ""); const port = u.port || (u.protocol === "http:" ? "80" : "443"); return hosts.some((s) => { let w; try { w = new URL("https://" + s); } catch { return false; } if (w.port && w.port !== port) return false; return h === w.hostname || (!isIp(w.hostname) && h.endsWith("." + w.hostname)); }); };
 (async () => {
   const req = JSON.parse(fs.readFileSync(0, "utf8"));
   const v = await (await fetch("http://127.0.0.1:${BOT_CDP_PORT}/json/version")).json();
@@ -117,7 +119,7 @@ const hostOk = (hosts, url) => { let h; try { h = new URL(url).hostname.toLowerC
   const pick = found.find((f) => f.focused && f.editable) || found.find((f) => f.editable);
   const out = (o) => { process.stdout.write(JSON.stringify(o)); ws.close(); process.exit(0); };
   if (!pick) return out({ ok: false, reason: "No field is focused in the browser. Click the field first." });
-  let host = ""; try { host = new URL(pick.url).hostname; } catch {}
+  let host = ""; try { host = new URL(pick.url).host; } catch {}
   if (req.password && pick.type !== "password") return out({ ok: false, reason: "The focused field is not a password field.", host });
   if (req.hosts && req.hosts.length && !hostOk(req.hosts, pick.url)) return out({ ok: false, reason: "This page (" + host + ") is not one of the entry's websites.", host });
   if (req.https && !pick.url.startsWith("https:")) return out({ ok: false, reason: "Card details are only typed on https pages.", host });

@@ -78,30 +78,47 @@ export function toPublicItem(row: VaultItemRow): PublicVaultItem {
 
 // ---- Input -------------------------------------------------------------------
 
-/** "https://www.Facebook.com/login" → "facebook.com". Empty when it isn't a host. */
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const isIp = (host: string) => IPV4.test(host) || host.startsWith("[");
+
+/**
+ * "https://www.Facebook.com/login" → "facebook.com". A machine on the user's
+ * network counts too, with its port when it has one: "https://192.168.0.139:8006"
+ * → "192.168.0.139:8006". Empty when it isn't a host.
+ */
 export function normalizeHost(input: string): string {
   let s = input.trim().toLowerCase();
   if (!s) return "";
   if (!/^[a-z]+:\/\//.test(s)) s = `https://${s}`;
   try {
-    const host = new URL(s).hostname.replace(/^www\./, "");
-    return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || host === "localhost" ? host : "";
+    const url = new URL(s);
+    const host = url.hostname.replace(/^www\./, "");
+    if (!(/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || host === "localhost" || isIp(host))) return "";
+    return url.port ? `${host}:${url.port}` : host;
   } catch {
     return "";
   }
 }
 
-/** A page URL is on one of the login's websites (the site or a subdomain of it). */
+/**
+ * A page URL is on one of the login's websites: the site or a subdomain of it,
+ * an IP only as itself. A site saved with a port matches that port only.
+ */
 export function hostMatches(websites: string[], pageUrl: string): boolean {
-  let host: string;
+  let page: URL;
   try {
-    host = new URL(pageUrl).hostname.toLowerCase().replace(/^www\./, "");
+    page = new URL(pageUrl);
   } catch {
     return false;
   }
+  const host = page.hostname.toLowerCase().replace(/^www\./, "");
+  const port = page.port || (page.protocol === "http:" ? "80" : "443");
   return websites.some((w) => {
-    const site = normalizeHost(w);
-    return Boolean(site) && (host === site || host.endsWith(`.${site}`));
+    const normalized = normalizeHost(w);
+    if (!normalized) return false;
+    const site = new URL(`https://${normalized}`);
+    if (site.port && site.port !== port) return false;
+    return host === site.hostname || (!isIp(site.hostname) && host.endsWith(`.${site.hostname}`));
   });
 }
 
