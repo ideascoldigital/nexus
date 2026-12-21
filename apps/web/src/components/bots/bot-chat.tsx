@@ -75,6 +75,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { WithChatLinks } from "@/components/ui/chat-link";
 import { ImageLightbox, MarkdownReport } from "@/components/ui/markdown-report";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
@@ -1555,7 +1556,7 @@ const RunMessages = memo(function RunMessages({
                 />
               }
             >
-              {ownText}
+              <WithChatLinks text={ownText} className="underline underline-offset-2" />
             </ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem onClick={() => copyToClipboard(ownText)}>

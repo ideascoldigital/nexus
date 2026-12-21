@@ -176,7 +176,9 @@ export function findTeammate<B extends { id: string; name: string }>(team: B[], 
 export type BotLink = { botId: string; conversationId: string | null };
 
 const ID = /^[\w-]{1,64}$/;
-const LINK = /\bhttps?:\/\/[^\s<>()[\]"'`]+\/bots\?[^\s<>()[\]"'`]+/g;
+/** A link to a chat as it appears in text; parseBotLink tells whether it is one. */
+export const BOT_LINK_SOURCE = String.raw`\bhttps?:\/\/[^\s<>()[\]"'\x60]+\/bots\?[^\s<>()[\]"'\x60]+`;
+const LINK = new RegExp(BOT_LINK_SOURCE, "g");
 
 export function botLink(origin: string, botId: string, conversationId?: string | null): string {
   const q = new URLSearchParams({ bot: botId });

@@ -72,6 +72,7 @@ import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-
 import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
+import { OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   ContextMenu,
@@ -100,6 +101,7 @@ import {
   type DockMode,
 } from "@/lib/bot-layout";
 import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import type { BotLink } from "@/lib/bot-handoffs";
 import { botAbout } from "@/lib/bot-summary";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
 import { cn } from "@/lib/utils";
@@ -290,6 +292,17 @@ export function BotsView() {
     setProjectOpen(botId, true);
     openBot(botId);
   };
+  // A chat link clicked in a message (ChatLink): shown here, without a reload.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const { botId, conversationId } = (e as CustomEvent<BotLink>).detail;
+      e.preventDefault();
+      if (conversationId) pickConversation(botId, conversationId);
+      else openBot(botId);
+    };
+    window.addEventListener(OPEN_CHAT_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
+  });
   const dropTeam = (visible: string[], fromId: string, toId: string) => {
     const next = moveTeam(visible, fromId, toId);
     setTeamOrder(next);

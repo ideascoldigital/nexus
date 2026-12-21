@@ -256,7 +256,9 @@ with "Waiting for another conversation to finish". Stop, queued prompts and
   opened (it is matched by its handoff id), not to a new one.
 - **A conversation's link.** *Copy link* (⋯) gives
   `<origin>/bots?bot=<id>&conversation=<id>`. Opened, it shows that
-  conversation. Pasted into any chat, the message gets a note on how to write
+  conversation; clicked in a message, it opens in the same window by its ids
+  alone, since the desktop app binds a new port each launch and a link copied
+  before a restart names a dead origin. Pasted into any chat, the message gets a note on how to write
   to it, and a handoff with the link in `"to"` lands in that conversation
   (`parseBotLink`, `deliverHandoffs`) — from another bot, or from another
   conversation of the same project, never from itself. Only the path and the

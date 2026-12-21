@@ -6,10 +6,12 @@ import remarkGfm from "remark-gfm";
 import { ChevronLeft, ChevronRight, Download, FileWarning, ImageIcon } from "lucide-react";
 
 import { BotFileChip, BotFileSaveButton } from "@/components/ui/bot-file-chip";
+import { ChatLink } from "@/components/ui/chat-link";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
+import { parseBotLink } from "@/lib/bot-handoffs";
 import { parseLocalFileLink } from "@/lib/local-file-link";
 import { cn } from "@/lib/utils";
 
@@ -426,6 +428,11 @@ export const MarkdownReport = memo(function MarkdownReport({
             ) : href && BOT_FILE.test(href) ? (
               // A file a bot handed over: viewed here, opened or saved by Nexus.
               <BotFileChip href={href}>{children}</BotFileChip>
+            ) : href && parseBotLink(href) ? (
+              // A chat or one of its conversations: shown here, whatever port the link was copied on.
+              <ChatLink href={href} className={linkClass}>
+                {children}
+              </ChatLink>
             ) : parseLocalFileLink(href) ? (
               // A path on this Mac (a file the chat read or changed): the editor.
               <LocalFileAnchor href={href!} className={linkClass}>
