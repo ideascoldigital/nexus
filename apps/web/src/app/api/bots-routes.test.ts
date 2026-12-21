@@ -23,6 +23,7 @@ import { applyRoutineSpecs } from "@/lib/bot-routine-store";
 import { GET as botFile, POST as botFileAction } from "./bots/[botId]/files/[runId]/[name]/route";
 import { botFilesDir } from "@/lib/bot-files";
 import { chainForBot } from "@/services/teams";
+import { botLink } from "@/lib/bot-handoffs";
 import { deliverHandoffs, deliverHeldRuns, enqueueBotPrompt, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots, startBotSession } from "@/lib/bot-manager";
 
 after(async () => {
@@ -419,6 +420,21 @@ test("handoffs go to named teammates only, and chains stop", async () => {
   assert.equal(await prisma.botRun.count(), 0);
   // A real teammate gets it, even while its computer cannot start (no Docker or no Claude token in tests).
   assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg("creative designer") }), 1);
+});
+
+test("a handoff addressed with a link goes to the chat it names, in the sender's workspace", async () => {
+  const from = await prisma.bot.create({ data: { name: "Marketero" } });
+  const designer = await prisma.bot.create({ data: { name: "Creative Designer" } });
+  const elsewhere = await prisma.bot.create({ data: { name: "Ajeno", workspaceId: ALT_WORKSPACE } });
+  const msg = (to: string) => "ok\n```handoff\n" + JSON.stringify({ to, message: "haz el banner" }) + "\n```";
+  const link = (botId: string, conversationId?: string) => botLink("http://host.docker.internal:3000", botId, conversationId);
+  // Another workspace's chat, the sender itself, a conversation that is not that chat's: nothing queued.
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(elsewhere.id)) }), 0);
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(from.id)) }), 0);
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(designer.id, "nope")) }), 0);
+  assert.equal(await prisma.botRun.count(), 0);
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(designer.id)) }), 1);
+  assert.equal(await prisma.botRun.count({ where: { botId: designer.id } }), 1);
 });
 
 test("a message whose computer cannot start is held, says why, and goes out in order when it can", async () => {

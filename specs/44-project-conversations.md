@@ -254,6 +254,15 @@ with "Waiting for another conversation to finish". Stop, queued prompts and
   caller. A reply goes back to the caller's chat as today. A follow-up from the
   same caller about the same piece of work goes to the conversation that call
   opened (it is matched by its handoff id), not to a new one.
+- **A conversation's link.** *Copy link* (⋯) gives
+  `<origin>/bots?bot=<id>&conversation=<id>`. Opened, it shows that
+  conversation. Pasted into any chat, the message gets a note on how to write
+  to it, and a handoff with the link in `"to"` lands in that conversation
+  (`parseBotLink`, `deliverHandoffs`) — from another bot, or from another
+  conversation of the same project, never from itself. Only the path and the
+  ids count, so the host a bot's computer rewrites it to does not matter. An
+  answer asked for with `"reply": true` goes back to the conversation that
+  asked, from a computer bot too.
 - **Routines** on a project chat run in a new conversation each time, marked
   done automatically when they finish without asking anything. That keeps a
   nightly routine from piling up history.

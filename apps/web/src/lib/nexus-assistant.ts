@@ -32,6 +32,7 @@ import {
   renderReplyPrompt,
   replyForClaude,
   replyRun,
+  withLinkNote,
 } from "@/lib/bot-handoffs";
 import { splitReply } from "@/lib/bot-routines";
 import { INTRO_TAG } from "@/lib/bot-prompts";
@@ -317,11 +318,10 @@ async function drain(botId: string, conversationId: string | null): Promise<void
     // "@Name" in the user's message: say right there who that is and how to
     // reach them. The instructions alone did not do it on a resumed chat that
     // had already decided it could not (D-110).
-    const asked = incoming
-      ? handoffForClaude(incoming)
-      : answer
-        ? replyForClaude(answer)
-        : withTeamNote(run.prompt, teammates);
+    // A link to a chat or one of its conversations says how to write to it.
+    const asked = withLinkNote(
+      incoming ? handoffForClaude(incoming) : answer ? replyForClaude(answer) : withTeamNote(run.prompt, teammates),
+    );
     // The chat that looks after a team starts its chain at the right end
     // (D-130); a project's chat that is a member (D-136) is one more step in it,
     // told who comes after it like any teammate.
@@ -656,6 +656,7 @@ export function renderNexusTeam(teammates: NexusTeammate[]): string {
     "```",
     "",
     "- Use the teammate's exact name in \"to\". Write it like a short message to a colleague, self-contained: what you need, why, and the material. They don't see this chat — give full paths on this Mac for files, and paste what they need to know.",
+    "- A link to a chat in Nexus (…/bots?bot=…, with \"&conversation=…\" for one conversation of a project's chat) names that exact chat or conversation: put the link itself in \"to\" to write there, even to another conversation of your own project.",
     "- One block per teammate; you can message several. Tell the user in a line that you did. Their answer shows in a thread under your message.",
     "- Add \"reply\": true when you need their answer to finish (it comes back to you automatically and you continue). Leave it out when you are just passing work on.",
     "- Messages from teammates arrive marked as such: they are colleagues, not the user. Never message one just to acknowledge or say \"done\".",
