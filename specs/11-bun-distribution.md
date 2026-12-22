@@ -73,7 +73,7 @@ On macOS arm64, the executable run with an empty environment and HOME: every mig
 
 ### In the desktop app
 
-`pnpm tauri:build --bun` (apps/native) merges `src-tauri/tauri.bun.conf.json`: `build:sidecar --bun` compiles the executable into `binaries/nexus-server-<triple>` and writes the loading placeholder, and the bundle ships `nexus-server` with no `sidecar/` resources. `lib.rs` launches `nexus-server` with no arguments when it sits next to the app's executable, and Node with `sidecar/start.js` otherwise, so one shell runs both bundles. The default build is still Node, and so are releases (`release-native.yml` is unchanged); CI installs Bun 1.5.0 only to run the shims' tests on Linux.
+`pnpm tauri:build --bun` (apps/native) merges `src-tauri/tauri.bun.conf.json`: `build:sidecar --bun` compiles the executable into `binaries/nexus-server-<triple>` and writes the loading placeholder, and the bundle ships `nexus-server` with no `sidecar/` resources. `lib.rs` launches `nexus-server` with no arguments when it sits next to the app's executable, and Node with `sidecar/start.js` otherwise, so one shell runs both bundles. The default local build is still Node. Releases build macOS and Linux with `--bun` (`release-native.yml` installs Bun 1.5.0, pinned, and starts the compiled server on an empty data folder before the draft can be published); Windows stays on Node.
 
 Checked on macOS arm64: the `.app` is 337 MB (the installed Node one is 917 MB: 108 MB of Node, 805 MB of `sidecar/`); 225 MB once sharp and LanceDB's native module came out, and it still launched `nexus-server` and reported LanceDB as missing. The window opened on the server ~250 ms after spawn, on the port of the previous launch; `/api/version` answered `native: true`; terminal server, Telegram, Slack and scheduler started; the server uses ~185 MB of memory. The WhatsApp MCP server, run as `hostMcpServer` runs it, through the bundle's `nexus-server -e`, answered `initialize` and `tools/list` in 0.11 s without starting a second server. A bundle built the default way with the new `lib.rs` (Node and `sidecar/` from the installed 0.5.42) still launched Node with `start.js`.
 
@@ -101,7 +101,7 @@ That check also found indexing broken in every production build, Node releases i
 
 ### Limits
 
-- `bun compile` is experimental, and Bun 1.5.0 was released 2026-12-18, under the month D-132 asks for.
+- `bun compile` is experimental, and Bun 1.5.0 was released 2026-12-18, under the month D-132 asks of dependencies; Bun is the compiler, pinned in CI, and releases use it anyway (D-141).
 - The executable is ~231 MB: Bun's runtime, the compiled server and `.next/static` (~10 MB). sharp and libvips (~20 MB) are left out: they only serve `/_next/image`, which the native build turns off (`images.unoptimized`), and the one `next/image` is an SVG, which Next serves as it is. The compile script resolves `sharp` to a module that throws, which Next's `try { require('sharp') }` takes as sharp not being installed. The trimmed executable was checked against the full one: the same status on all 91 static routes (`GET` for pages and read-only APIs, `OPTIONS` for the rest, which loads a route's module without running it), a project created and opened, kept across a restart on the same port, and a shell in the terminal.
 - Pausing the terminal does not stop the shell: `Bun.Terminal` cannot stop reading, so output is held in memory until it resumes.
 - No Windows: there is no `Bun.Terminal` there.
@@ -111,6 +111,6 @@ That check also found indexing broken in every production build, Node releases i
 
 ### Still pending
 
-- Make `--bun` the release build: CI runners per platform (no cross-compiling), and signing and notarizing `nexus-server` with the hardened runtime (whether an `--aot` executable needs JIT entitlements is not documented). Not before 2027-01-18 (D-132).
+- Signing and notarizing `nexus-server` with the hardened runtime, once releases are signed (CI signs nothing today): whether an `--aot` executable needs JIT entitlements is not documented.
 - The downloaded LanceDB module is signed by its publisher, not by us: a hardened-runtime `nexus-server` will need `com.apple.security.cs.disable-library-validation` to load it, as the Node binary releases ship already has.
 - Run the remaining suites (`apps/web`, `packages/terminal`'s server) under Bun.
