@@ -168,37 +168,46 @@ export function findTeammate<B extends { id: string; name: string }>(team: B[], 
 
 // ---- Links to a chat, or to one conversation of a project's chat -------------
 //
-// "Copy link" on a conversation gives <origin>/bots?bot=<id>&conversation=<id>.
-// Opened, it shows that conversation; pasted into a message, it names it, and a
-// handoff with the link in "to" lands in that conversation and no other. Only
-// the path and the ids count: inside a bot's computer the host is rewritten.
+// "Copy link" on a conversation gives nexus://chat/<bot>/<conversation>: no host
+// or port (the desktop app binds a new one each launch) and nothing a browser
+// opens. A chat shows it as the names it points to; pasted into a message it
+// names that conversation, and a handoff with the link in "to" lands there and
+// nowhere else. The older <origin>/bots?bot=…&conversation=… form still counts,
+// by its path and ids only: inside a bot's computer its host is rewritten.
 
 export type BotLink = { botId: string; conversationId: string | null };
 
 const ID = /^[\w-]{1,64}$/;
 /** A link to a chat as it appears in text; parseBotLink tells whether it is one. */
-export const BOT_LINK_SOURCE = String.raw`\bhttps?:\/\/[^\s<>()[\]"'\x60]+\/bots\?[^\s<>()[\]"'\x60]+`;
+export const BOT_LINK_SOURCE = String.raw`(?:\bnexus:\/\/chat\/[\w/-]+|\bhttps?:\/\/[^\s<>()[\]"'\x60]+\/bots\?[^\s<>()[\]"'\x60]+)`;
 const LINK = new RegExp(BOT_LINK_SOURCE, "g");
 
-export function botLink(origin: string, botId: string, conversationId?: string | null): string {
+export function botLink(botId: string, conversationId?: string | null): string {
+  return `nexus://chat/${botId}${conversationId ? `/${conversationId}` : ""}`;
+}
+
+/** Where the bots screen shows a link's chat, in this window. */
+export function botPath({ botId, conversationId }: BotLink): string {
   const q = new URLSearchParams({ bot: botId });
   if (conversationId) q.set("conversation", conversationId);
-  return `${origin.replace(/\/+$/, "")}/bots?${q}`;
+  return `/bots?${q}`;
 }
 
 /** The chat (and conversation) a link names, or null when it is not one of ours. */
 export function parseBotLink(text: string): BotLink | null {
+  const s = text.trim().replace(/[.,;:!?]+$/, "");
+  const ids = (botId: string | null, conversationId: string | null): BotLink | null =>
+    botId && ID.test(botId) && (!conversationId || ID.test(conversationId)) ? { botId, conversationId: conversationId || null } : null;
+  const app = s.match(/^nexus:\/\/chat\/([^/]+)(?:\/([^/]+))?\/?$/);
+  if (app) return ids(app[1], app[2] ?? null);
   let url: URL;
   try {
-    url = new URL(text.trim().replace(/[.,;:!?]+$/, ""));
+    url = new URL(s);
   } catch {
     return null;
   }
   if (!/^https?:$/.test(url.protocol) || !/\/bots\/?$/.test(url.pathname)) return null;
-  const botId = url.searchParams.get("bot");
-  const conversationId = url.searchParams.get("conversation");
-  if (!botId || !ID.test(botId) || (conversationId && !ID.test(conversationId))) return null;
-  return { botId, conversationId: conversationId || null };
+  return ids(url.searchParams.get("bot"), url.searchParams.get("conversation"));
 }
 
 /** The chat links in a message, each once. */
@@ -212,7 +221,7 @@ export function linkNote(text: string): string | null {
   const links = botLinksIn(text);
   if (links.length === 0) return null;
   return [
-    `(Nexus: ${links.join(", ")} ${links.length === 1 ? "is a link" : "are links"} to a chat in Nexus — to one conversation of it when the link has "conversation=". To write to it, end your reply with this block, with the link itself in "to" (add "reply": true when you need its answer back to continue):`,
+    `(Nexus: ${links.join(", ")} ${links.length === 1 ? "is a link" : "are links"} to a chat in Nexus, or to one conversation of it. To write to it, end your reply with this block, with the link itself in "to" (add "reply": true when you need its answer back to continue):`,
     "```" + HANDOFF_FENCE,
     JSON.stringify({ to: links[0], message: "<what it must do or know, self-contained>" }),
     "```",

@@ -23,6 +23,7 @@ _Last updated: 2026-12-19._
 
 ## Milestones (timeline by PR)
 
+- **2026-12-22** — A conversation's link is `nexus://chat/<bot>/<conversation>`, without the desktop app's changing port, and a chat shows it as a chip with the bot's and the conversation's names (spec 44); older `…/bots?bot=…` links still work and show the same way.
 - **2026-12-21** — A conversation can be named by its link (spec 44): *Copy link* in its ⋯ menu, the link opens it, and a bot writes to that exact conversation with the link in a handoff's `"to"` (also between conversations of one project); a computer bot's answer now goes back to the conversation that asked. The vault takes machines on the user's network as a login's website (`192.168.0.139:8006`), matched by IP and port.
 - **2026-12-20** — The folder picker helps while a path is typed (`lib/path-suggest.ts`): the list narrows to the folders the name could become, Tab completes it, the arrows choose and Enter opens.
 - **2026-12-19** — Preview opens public sites in the desktop app on macOS (D-140): a borderless window of the shell's laid over the panel (`preview.rs`, `lib/native-preview.ts`), since a frame cannot show a site that forbids framing. Looked at in `pnpm dev:native`: GitHub loads over the panel, follows the window when it moves or is resized, steps aside for the page's own menus and for another tab, and one click acts on either side. On a Nexus host the panel's notice now shows too: `/api/preview/frameable` no longer asks for a loopback Host.

@@ -427,7 +427,7 @@ test("a handoff addressed with a link goes to the chat it names, in the sender's
   const designer = await prisma.bot.create({ data: { name: "Creative Designer" } });
   const elsewhere = await prisma.bot.create({ data: { name: "Ajeno", workspaceId: ALT_WORKSPACE } });
   const msg = (to: string) => "ok\n```handoff\n" + JSON.stringify({ to, message: "haz el banner" }) + "\n```";
-  const link = (botId: string, conversationId?: string) => botLink("http://host.docker.internal:3000", botId, conversationId);
+  const link = (botId: string, conversationId?: string) => botLink(botId, conversationId);
   // Another workspace's chat, the sender itself, a conversation that is not that chat's: nothing queued.
   assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(elsewhere.id)) }), 0);
   assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(from.id)) }), 0);
