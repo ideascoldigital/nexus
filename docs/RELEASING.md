@@ -116,7 +116,8 @@ image move knowingly.
 | Symptom | Where to look |
 | --- | --- |
 | No draft appeared | **Release native app** → the `verify` job. Parity tests gate the builds. |
-| Draft is missing the dmg | The macOS job. The sidecar embeds the build host's own `node`, so there is no cross-compilation and no second macOS arch — arm64 only, by design. |
+| Draft is missing the dmg | The macOS job. The server is compiled on the build host (`bun compile --aot`, D-141), so each macOS arch has its own job and nothing cross-compiles. |
+| Draft is there but a macOS or Linux job failed at the end | **Smoke-test the compiled server**: the server compiled with Bun did not start on an empty data folder. Do not publish; its log is in that step. |
 | Release published, cask still old | **Bump Homebrew tap** in this repo. A 401 there means `HOMEBREW_TAP_TOKEN` expired (see below). |
 | Bump ran green, cask still old | The tap's **bump** run. The guard logs `already at <version>; nothing to bump` when the dmg's version already matches. |
 | Cask points at a version that 404s | The dmg name must match `Nexus_<version>_aarch64.dmg`. A renamed bundle breaks the cask's url template. |

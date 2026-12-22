@@ -4,10 +4,12 @@ name: Release native app
 # release tag (v*) is pushed. Tag builds attach the bundles to a draft GitHub
 # release; manual builds upload them as workflow artifacts.
 #
-# One job per target (macOS arm64, macOS x86_64, Linux x86_64, Windows x86_64):
-# the sidecar bundles the build host's own `node` binary (build-sidecar.ts
-# copyNodeBinary), so cross-compilation is not possible — Intel Macs get their
-# own job on an Intel runner (macos-15-intel).
+# One job per target (macOS arm64, macOS x86_64, Linux x86_64, Windows x86_64).
+# macOS and Linux ship the server compiled into one executable with Bun
+# (`tauri:build --bun`, D-141); Windows ships the build host's own `node` and
+# the deployed tree (build-sidecar.ts), since Bun has no terminal there.
+# Neither cross-compiles (`bun compile --aot` builds for the platform it runs
+# on), so Intel Macs get their own job on an Intel runner (macos-15-intel).
 
 on:
   workflow_dispatch:
@@ -112,6 +114,13 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # Compiles the server on macOS and Linux (D-141). Pinned: the executable
+      # carries Bun's runtime, so a new Bun is a deliberate bump.
+      - uses: oven-sh/setup-bun@v2
+        if: runner.os != 'Windows'
+        with:
+          bun-version: 1.5.0
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: swatinem/rust-cache@v2
@@ -180,13 +189,37 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Nexus {0}', github.ref_name) || '' }}
           releaseDraft: true
-          # macOS builds go through scripts/build-app.ts, which finishes the
-          # dmg itself when bundle_dmg.sh gives up unmounting it.
-          tauriScript: ${{ runner.os == 'macOS' && 'pnpm tauri:build' || '' }}
+          # macOS and Linux go through scripts/build-app.ts: its --bun merges
+          # tauri.bun.conf.json (the Bun-compiled server instead of Node), and
+          # on macOS it finishes the dmg itself when bundle_dmg.sh gives up
+          # unmounting it.
+          tauriScript: ${{ runner.os != 'Windows' && 'pnpm tauri:build' || '' }}
           # Verbose where a bundler fails opaquely: Linux's AppImage step
           # ("failed to run linuxdeploy") and the Intel Mac's dmg step
           # ("failed to run bundle_dmg.sh") print no stderr otherwise.
-          args: ${{ (matrix.key == 'linux' || matrix.label == 'macos-x64') && '--verbose' || '' }}
+          args: ${{ format('{0}{1}', runner.os != 'Windows' && '--bun ' || '', (matrix.key == 'linux' || matrix.label == 'macos-x64') && '--verbose' || '') }}
+
+      # Before anyone publishes the draft: the compiled server has to start
+      # on an empty data folder, migrate it and answer, as an installed app's
+      # first launch would. A tag build has attached its bundles by now, so a
+      # failure here is the signal not to publish them.
+      - name: Smoke-test the compiled server
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          bin=$(ls apps/native/src-tauri/binaries/nexus-server-*)
+          data=$(mktemp -d)
+          NEXUX_DATA_DIR="$data" NEXUX_VAULT_KEY_FILE="$data/vault.key" PORT=0 NEXUX_TERMINAL_PORT=0 \
+            "$bin" > "$data/server.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 60); do grep -q "\[nexux\] listening on" "$data/server.log" && break; sleep 1; done
+          grep -v '^\[migrate\]' "$data/server.log" | head -40
+          port=$(grep -o "\[nexux\] listening on [0-9]*" "$data/server.log" | awk '{print $4}')
+          test -n "$port"
+          curl -fsS "http://127.0.0.1:$port/api/version"; echo
+          curl -fsS -o /dev/null -w "/bots %{http_code}\n" "http://127.0.0.1:$port/bots"
+          curl -fsS "http://127.0.0.1:$port/api/embeddings/health"; echo
+          kill "$pid"
 
       - name: Upload bundles as artifacts (manual runs)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
