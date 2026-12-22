@@ -20,6 +20,7 @@ import { describeSimilarity } from "@/lib/embedding-test";
 import {
   getEmbedderHealth,
   installEmbeddingModel,
+  installSearchEngine,
   testEmbeddings,
   type EmbedderHealth,
   type InstallProgress,
@@ -79,6 +80,14 @@ export function EmbeddingsSection() {
       void qc.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
+  const [engineProgress, setEngineProgress] = useState<InstallProgress | null>(null);
+  const engine = useMutation({
+    mutationFn: () => installSearchEngine(setEngineProgress),
+    onSettled: () => {
+      setEngineProgress(null);
+      void qc.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
   const run = useMutation({
     mutationFn: () => testEmbeddings([a, b].map((t) => t.trim()).filter(Boolean)),
   });
@@ -87,6 +96,10 @@ export function EmbeddingsSection() {
   const ready = Boolean(h?.ollamaReachable && h?.modelPresent);
   const pct =
     progress?.total && progress.completed ? Math.round((progress.completed / progress.total) * 100) : null;
+  const enginePct =
+    engineProgress?.total && engineProgress.completed
+      ? Math.round((engineProgress.completed / engineProgress.total) * 100)
+      : null;
 
   return (
     <Card>
@@ -111,6 +124,11 @@ export function EmbeddingsSection() {
               <Badge variant="outline" className={h?.modelPresent ? "text-emerald-400" : "text-amber-400"}>
                 {h?.modelPresent ? t("embeddingsModelInstalled") : t("embeddingsModelMissing")}
               </Badge>
+              {h?.lance && h.lance !== "bundled" && (
+                <Badge variant="outline" className={h.lance === "installed" ? "text-emerald-400" : "text-amber-400"}>
+                  {h.lance === "installed" ? t("embeddingsEngineInstalled") : t("embeddingsEngineMissing")}
+                </Badge>
+              )}
               <code className="text-muted-foreground">{h?.host}</code>
               <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => health.refetch()}>
                 {t("embeddingsCheckAgain")}
@@ -140,6 +158,26 @@ export function EmbeddingsSection() {
         )}
         {install.isError && (
           <p className="text-xs text-destructive">{(install.error as Error).message}</p>
+        )}
+        {h?.lance === "missing" && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">{t("embeddingsEngineHint")}</p>
+            <Button size="sm" onClick={() => engine.mutate()} disabled={engine.isPending}>
+              {engine.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {engine.isPending
+                ? enginePct !== null
+                  ? t("embeddingsEngineDownloadingPct", { pct: enginePct })
+                  : t("embeddingsEngineDownloading")
+                : t("embeddingsEngineDownload")}
+            </Button>
+          </div>
+        )}
+        {engine.isError && (
+          <p className="text-xs text-destructive">{(engine.error as Error).message}</p>
         )}
 
         <div className="space-y-2 rounded-md border border-border/50 p-3">

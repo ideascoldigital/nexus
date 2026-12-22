@@ -36,7 +36,7 @@ src/
 
 - `projects/[id]/…` — bulk of it: `sandboxes` (dev/health/preview/vscode/password/bootstrap-log), `tasks` (+screenshots), `features`, `roadmap` (generate/apply), `dev-phases`, `document/sections/…/revisions`, `stack` (detect/compose/up/down/status/logs/assistant), `orchestration`, `brain`, `index`, `search`, `skills`, `agents`, `repositories`, `env-vars`, `schedules`, `definer/init`
 - `assistant/chat` — 5 flow types: agent / skill / code single-agent, project-definer orchestrator+specialists, stack-assistant tool-calling
-- `agents`, `skills` (+sync), `conversations`, `credentials`, `github`, `gitlab` (accounts/projects/groups/epics/resolve/sync/issues — one entry per instance, gitlab.com or self-hosted; import scoped by project, group or epic), `telegram/bot`, `embeddings` (health/install-model/test), `settings`, `terminal/info`, `health`
+- `agents`, `skills` (+sync), `conversations`, `credentials`, `github`, `gitlab` (accounts/projects/groups/epics/resolve/sync/issues — one entry per instance, gitlab.com or self-hosted; import scoped by project, group or epic), `telegram/bot`, `embeddings` (health/install-model/install-lance/test), `settings`, `terminal/info`, `health`
 
 ## Startup
 

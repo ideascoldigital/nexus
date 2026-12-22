@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./embedder": "./src/embedder.ts",
     "./store": "./src/store.ts",
+    "./lance-native": "./src/lance-native.ts",
     "./chunker": "./src/chunker.ts",
     "./scan": "./src/scan.ts",
     "./register-tool": "./src/register-tool.ts"

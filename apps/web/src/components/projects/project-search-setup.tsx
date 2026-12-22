@@ -24,6 +24,7 @@ import { useT } from "@/i18n/provider";
 import {
   getEmbedderHealth,
   installEmbeddingModel,
+  installSearchEngine,
   getIndexStatus,
   runIndex,
   dropIndex,
@@ -57,6 +58,18 @@ export function ProjectSearchSetup({ projectId }: Props) {
       setInstallProgress({ status: "starting" });
       await installEmbeddingModel((p) => setInstallProgress(p));
       setInstallProgress({ done: true, status: "complete" });
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["embedder-health"] });
+    },
+  });
+
+  const [engineProgress, setEngineProgress] = useState<InstallProgress | null>(null);
+  const engineMutation = useMutation({
+    mutationFn: async () => {
+      setEngineProgress({ status: "starting" });
+      await installSearchEngine((p) => setEngineProgress(p));
+      setEngineProgress({ done: true, status: "complete" });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["embedder-health"] });
@@ -99,7 +112,9 @@ export function ProjectSearchSetup({ projectId }: Props) {
   const ollamaOk = health.data?.ollamaReachable === true;
   const modelOk = health.data?.modelPresent === true;
   const indexedCount = status.data?.total ?? 0;
-  const ready = ollamaOk && modelOk;
+  const lance = health.data?.lance;
+  const engineOk = lance !== "missing";
+  const ready = ollamaOk && modelOk && engineOk;
 
   return (
     <div className="mt-4 space-y-4">
@@ -124,6 +139,14 @@ export function ProjectSearchSetup({ projectId }: Props) {
               label={t("searchModel")}
               detail={health.data?.modelName ?? "nomic-embed-text"}
             />
+            {lance && lance !== "bundled" && (
+              <StatusPill
+                ok={engineOk}
+                loading={health.isLoading}
+                label={t("searchEngine")}
+                detail="LanceDB"
+              />
+            )}
             <StatusPill
               ok={indexedCount > 0}
               loading={status.isLoading}
@@ -175,6 +198,26 @@ export function ProjectSearchSetup({ projectId }: Props) {
               </Button>
               {installProgress && (
                 <InstallProgressBar progress={installProgress} pulling={t("searchPulling")} />
+              )}
+            </div>
+          )}
+
+          {!engineOk && (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">{t("searchEngineMissing")}</p>
+              <Button
+                size="sm"
+                onClick={() => engineMutation.mutate()}
+                disabled={engineMutation.isPending}
+              >
+                {engineMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
+                {t("searchEngineDownload")}
+              </Button>
+              {engineProgress && (
+                <InstallProgressBar progress={engineProgress} pulling={t("searchPulling")} />
+              )}
+              {engineMutation.error && (
+                <p className="text-xs text-destructive">{(engineMutation.error as Error).message}</p>
               )}
             </div>
           )}

@@ -23,6 +23,13 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # Only for the tests of the shims the Bun-compiled server uses (D-141):
+      # @nexux/db and @nexux/terminal run them under Bun and skip them when
+      # there is no Bun >= 1.5. Pinned exactly; nothing ships with it.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -565,7 +565,27 @@ function copyNodeBinary() {
   chmodSync(dest, mode | 0o111);
 }
 
+// `--bun` (tauri.bun.conf.json, D-141): the server as one executable compiled
+// with Bun (apps/web/scripts/compile-bun.ts, which also runs `next build`)
+// instead of Node and a deployed tree. Needs Bun >= 1.5: `bun` on PATH, or
+// NEXUX_BUN. No Windows: the terminal's pty there has no Bun equivalent.
+function compileBunServer() {
+  if (os.platform() === "win32") throw new Error("--bun builds macOS and Linux only");
+  const dest = join(BIN_OUT, `nexus-server-${rustTargetTriple()}`);
+  const bun = process.env.NEXUX_BUN || "bun";
+  log(`Compiling the server with ${bun} → ${dest}`);
+  execFileSync(bun, [join(WEB_DIR, "scripts", "compile-bun.ts"), "--out", dest], { cwd: WEB_DIR, stdio: "inherit" });
+}
+
 async function main() {
+  if (process.argv.includes("--bun")) {
+    clean();
+    purgeNextCaches();
+    compileBunServer();
+    makeStaticPlaceholder();
+    log("Sidecar bundle complete (Bun)");
+    return;
+  }
   clean();
   process.env.NEXUX_BUILD_TARGET = "native";
   buildWeb();

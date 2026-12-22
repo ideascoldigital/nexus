@@ -453,3 +453,66 @@ test("node-pty's spawn-helper keeps its exec bit, or every terminal dies with po
   assert.ok(/"prebuilds", arch, "spawn-helper"/.test(sidecarScript));
 });
 
+
+// --- the server compiled with Bun (D-141) ------------------------------------
+
+test("the compiled sidecar has one name across tauri.bun.conf.json, build-sidecar.ts and lib.rs", () => {
+  const conf = readJson("apps/native/src-tauri/tauri.bun.conf.json");
+  const libRs = read("apps/native/src-tauri/src/lib.rs");
+  const sidecarScript = read("apps/native/scripts/build-sidecar.ts");
+  const name = libRs.match(/const COMPILED_SIDECAR: &str = "([^"]+)";/)?.[1];
+  assert.ok(name, "lib.rs no longer names the compiled sidecar");
+  assert.deepEqual(conf.bundle.externalBin, [`binaries/${name}`], "tauri.bun.conf.json bundles a different sidecar than lib.rs looks for");
+  assert.ok(sidecarScript.includes(`\`${name}-\${rustTargetTriple()}\``), "build-sidecar.ts --bun writes a different file than the config bundles");
+  assert.ok(conf.build.beforeBuildCommand.endsWith("build:sidecar --bun"), "tauri.bun.conf.json builds the Node sidecar");
+});
+
+test("the compiled server speaks start.js's contract with the shell", () => {
+  const entry = read("apps/web/scripts/compile-bun.ts");
+  const libRs = read("apps/native/src-tauri/src/lib.rs");
+  // The same wire format and port rules as start.js (tests above): the shell
+  // cannot tell which of the two it launched.
+  assert.ok(entry.includes("[nexux] listening on "), "the compiled server no longer announces the port it bound");
+  assert.ok(entry.includes("process.env.PORT = String(boundPort)"), "the compiled server no longer publishes its port");
+  assert.ok(entry.includes('"sidecar-port"'), "the compiled server no longer remembers its port");
+  assert.ok(entry.includes("listen(server, preferred).catch(() => listen(server, 0))"), "the compiled server refuses to start when its last port is taken");
+  // start.js sets NEXUX_NATIVE unconditionally; the executable also runs on
+  // its own, so it waits for the shell to say so.
+  assert.ok(libRs.includes('.env("NEXUX_SHELL", "native")'));
+  assert.ok(entry.includes('if (process.env.NEXUX_SHELL === "native") process.env.NEXUX_NATIVE = "1"'));
+  assert.ok(entry.includes("process.env.NEXUX_VERSION = buildInfo.version"), "an inherited NEXUX_VERSION would win again");
+});
+
+test("the compiled server runs the scripts Nexus runs on its own runtime", () => {
+  const entry = read("apps/web/scripts/compile-bun.ts");
+  const apps = read("apps/web/src/lib/nexus-apps.ts");
+  // hostMcpServer runs `process.execPath -e <launcher>`; in the compiled
+  // server process.execPath is the server itself.
+  assert.ok(apps.includes('args: ["-e", CLEAN_ENV_LAUNCHER'), "hostMcpServer changed how it runs scripts; check the compiled server's -e mode");
+  assert.ok(entry.includes('if (process.argv[2] === "-e")'), "the compiled server no longer runs -e scripts");
+  // Its launcher spawns the server's command; a builtin only it loads would
+  // not be compiled in.
+  assert.ok(apps.includes('require("node:child_process")') && entry.includes('require("node:child_process");'));
+});
+
+test("the compiled server describes the LanceDB it leaves out the way lance-native reads it", () => {
+  const entry = read("apps/web/scripts/compile-bun.ts");
+  const native = read("packages/embeddings/src/lance-native.ts");
+  const store = read("packages/embeddings/src/store.ts");
+  // The entry writes NEXUX_LANCEDB_NATIVE; lance-native parses it and the
+  // plugin's loader dlopens its `file`.
+  assert.ok(entry.includes("process.env.NEXUX_LANCEDB_NATIVE = JSON.stringify({ ...spec, file:"));
+  assert.ok(entry.includes("process.dlopen(module, JSON.parse(process.env.NEXUX_LANCEDB_NATIVE).file)"));
+  assert.ok(native.includes("env.NEXUX_LANCEDB_NATIVE"));
+  assert.ok(
+    entry.includes("return { package: name, version: native[1], integrity: native[2], binary:"),
+    "the build no longer pins the package, version and integrity from the lockfile",
+  );
+  for (const field of ["package", "version", "integrity", "file"]) {
+    assert.ok(native.includes(`spec.${field}`), `lance-native no longer reads ${field}`);
+  }
+  // A bundle keeps a module whose first evaluation threw: LanceDB must not be
+  // imported before its native module is there.
+  const gate = store.indexOf('lanceNativeState() === "missing"');
+  assert.ok(gate > 0 && gate < store.indexOf('import("@lancedb/lancedb")'), "loadLance imports LanceDB before checking it is downloaded");
+});

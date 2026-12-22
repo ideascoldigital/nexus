@@ -9,6 +9,12 @@ import type * as lancedb from "@lancedb/lancedb";
  */
 let lanceModule: Promise<typeof lancedb> | null = null;
 export function loadLance(): Promise<typeof lancedb> {
+  // Checked before the import, not after it fails: a bundle keeps a module
+  // whose first evaluation threw, so importing it before the download would
+  // leave LanceDB broken until a restart.
+  if (lanceNativeState() === "missing") {
+    return Promise.reject(new LanceNotInstalledError());
+  }
   lanceModule ??= import("@lancedb/lancedb").catch((err: unknown) => {
     lanceModule = null;
     if (process.platform === "darwin" && process.arch === "x64") {
@@ -24,6 +30,16 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { getConfig } from "@nexux/config";
+
+import { lanceNativeState } from "./lance-native";
+
+/** LanceDB's native module was left out of this build and not downloaded yet. */
+export class LanceNotInstalledError extends Error {
+  constructor() {
+    super("The semantic search engine (LanceDB) isn't downloaded yet: download it in Settings → Semantic search.");
+    this.name = "LanceNotInstalledError";
+  }
+}
 
 const TABLE_NAME = "chunks";
 const INDEXES_ROOT = path.join(getConfig().dataDir, "indexes");

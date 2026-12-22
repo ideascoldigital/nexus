@@ -44,6 +44,7 @@ ADR-lite log. One entry per decision: context → decision → consequences. App
 **Context:** spec 11-bun-distribution evaluated compiling everything with Bun.
 **Decision:** Bun cannot produce a working single binary for Next (SSR/RSC/middleware). We bundle Node + the built Next server as a Tauri sidecar (:3030), DB in `~/.nexux/nexux.db`, process killed on exit.
 **Consequences:** the native bundle is larger; native dev uses :3100 with no sidecar.
+**Update (2026-12-21):** Bun 1.5 compiles Next's standalone server into one executable; see D-141. The sidecar stays Node until that is decided.
 
 ## D-08 — Telegram via long-polling, no webhook
 
@@ -1495,3 +1496,17 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 - **macOS only, and only in the desktop app.** A child window follows its parent there. On Windows it does not, and Wayland places no window at all; those, and Nexus opened in a browser — which is how a Nexus host is used — keep D-139's notice. That notice asks `/api/preview/frameable`, which was held to loopback requests and so answered 403 on a host; it acts on nothing of the machine, and the guard in front of every `/api` route is enough for it.
 
 **Consequences:** the window shares the app's cookie store, so a sign-in made in Preview lasts. A public site is not remembered as the panel's page: the next time Preview opens it starts from the project's running app, or empty. While a menu of Nexus covers any part of the panel the site is not shown. A page that changes its address without loading (a single-page app) does not move the address bar. No test exercises it beyond the pure rules (`screen_rect`, `site_url`, `panelRect`); it was looked at in `pnpm dev:native` on macOS at zoom 1.
+
+## D-141 — The dashboard compiles into one executable with Bun 1.5, through two shims (2026-12-21)
+
+**Context:** D-07 chose a Node sidecar because Bun could not make a working single binary of Next. Bun 1.5.0 added an ahead-of-time compiler (`bun compile`, experimental) that takes Next's standalone server; what still failed were two native modules: better-sqlite3 does not load in Bun (oven-sh/bun#4290), and node-pty loads but an interactive shell's output never arrives.
+**Decision:** `apps/web/scripts/compile-bun.ts` (`pnpm compile:bun`) builds the standalone server, copies it with `.next/static`, `public` and the migrations to a temporary folder, and compiles it with those embedded. A Bun plugin resolves `better-sqlite3` to `packages/db/src/better-sqlite3-bun.ts` (over `bun:sqlite`) and `node-pty` to `packages/terminal/src/node-pty-bun.ts` (over `Bun.Terminal`). See spec 11.
+
+- **Shims, not new dependencies.** Each covers only what its caller uses: the Prisma adapter and `migrate.ts` for sqlite, `terminal-server.ts` for the pty. Swapping Prisma's adapter for a Bun one would change every build to fix one.
+- **Only in the Bun build.** Node, `next dev` and the Tauri sidecar keep the real modules; nothing imports the shims but the plugin and their tests.
+- **The sqlite shim sets better-sqlite3's compiled-in defaults** (`foreign_keys = ON`, `busy_timeout` 5000, `cache_size = -16000`): without foreign keys Prisma's cascades silently stop deleting.
+- **Compiled from a copy that is then deleted**, so the executable cannot lean on the build tree — and without `NODE_PATH`, which pnpm sets to the workspace's store and Bun's resolver follows.
+- **An opt-in bundle, one shell.** `pnpm tauri:build --bun` merges `tauri.bun.conf.json` (sidecar `nexus-server`, no `sidecar/` resources); `lib.rs` launches `nexus-server` when the bundle has it and `node sidecar/start.js` otherwise. The default build, and so CI and releases, stay on Node.
+- **The executable stands in for `node -e`.** Nexus runs scripts on `process.execPath` (the MCP launcher, the WhatsApp server); an `--aot` executable has no Bun command line, so the entry evaluates `-e <code>` itself through `vm`.
+
+**Consequences:** releases still ship Node; a `--bun` bundle is 225 MB against 917 MB, and its entry speaks `start.js`'s contract (`PORT=0`, `[nexux] listening on <port>`, `NEXUX_NATIVE`), pinned by `apps/native/tests/parity.test.ts`. `--aot` does not cross-compile, so each platform builds its own. `bun compile` is experimental and Bun 1.5.0 is younger than D-132's month, so it stays out of CI and releases until 2027-01-18 at the earliest. The executable is ~231 MB: sharp and libvips are left out (the native build sets `images.unoptimized`), and so is LanceDB's native module, which Settings downloads on demand from npm, checked against the lockfile's integrity (spec 11). It is macOS/Linux only, and a paused terminal buffers in memory instead of stopping the shell. The shims' tests run under Bun from the Node suite and skip without Bun >= 1.5.0; CI installs Bun 1.5.0, pinned, for them alone (`oven-sh/setup-bun`), so they also run on Linux.

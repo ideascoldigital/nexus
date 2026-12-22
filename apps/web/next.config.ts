@@ -7,6 +7,9 @@ const workspaceRoot = path.resolve(__dirname, "../..");
 const nextConfig: NextConfig = {
   output: isStandalone ? "standalone" : undefined,
   outputFileTracingRoot: isStandalone ? workspaceRoot : undefined,
+  // The desktop app serves images from localhost, where resizing buys
+  // nothing, and the Bun-compiled server leaves sharp out.
+  images: { unoptimized: isStandalone },
   outputFileTracingIncludes: isStandalone
     ? {
         "*": [
