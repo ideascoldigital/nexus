@@ -56,6 +56,20 @@ fn page_zoom(app: &AppHandle, dir: &str) {
 const SIDECAR_HOST: &str = "127.0.0.1";
 const SIDECAR_READY_TIMEOUT_SECS: u64 = 30;
 
+/// The server compiled into one executable with Bun (D-141), shipped by
+/// `tauri:build --bun` (tauri.bun.conf.json) in place of Node and
+/// `sidecar/start.js`. A bundle has one or the other.
+const COMPILED_SIDECAR: &str = "nexus-server";
+
+/// Tauri puts a bundle's sidecars next to the app's own executable.
+fn has_compiled_sidecar() -> bool {
+    let name = format!("{COMPILED_SIDECAR}{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(&name)))
+        .is_some_and(|path| path.exists())
+}
+
 /// Append a line to the on-disk native log. GUI apps on Windows discard
 /// stdout/stderr, so a file in the data dir is the only way to see why the
 /// sidecar (and thus the whole app) failed to come up. Best-effort: never
@@ -430,8 +444,12 @@ pub fn run() {
             let sidecar_path_value = sidecar_path(&log_file);
             log_line(&log_file, &format!("[native] PATH={sidecar_path_value}"));
 
-            let sidecar = match handle.shell().sidecar("node") {
-                Ok(s) => s,
+            let compiled = has_compiled_sidecar();
+            let program = if compiled { COMPILED_SIDECAR } else { "node" };
+            log_line(&log_file, &format!("[native] sidecar={program}"));
+            let sidecar = match handle.shell().sidecar(program) {
+                Ok(s) if compiled => s,
+                Ok(s) => s.args([server_js.to_string_lossy().to_string()]),
                 Err(e) => {
                     log_line(&log_file, &format!("[native] sidecar setup error: {e}"));
                     return Ok(());
@@ -439,7 +457,6 @@ pub fn run() {
             };
 
             let spawned = sidecar
-                .args([server_js.to_string_lossy().to_string()])
                 // 0 = let the OS pick, atomically. Each server reports the
                 // port it got: the web one on stdout (parsed below), the
                 // terminal one through /api/terminal/info, which is how the

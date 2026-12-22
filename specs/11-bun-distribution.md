@@ -40,6 +40,55 @@ Alternative: Tauri if a native desktop app is required.
 
 ## Pending
 
-- Decide the path: standalone vs Tauri.
-- Test `bun .next/standalone/server.js` with the current stack (Prisma, terminal, MCP).
-- Verify native binaries (Prisma engine) in distribution.
+- ~~Decide the path: standalone vs Tauri.~~ Tauri with a Node sidecar (D-07).
+- ~~Test `bun .next/standalone/server.js` with the current stack (Prisma, terminal, MCP).~~ See the update below.
+- ~~Verify native binaries (Prisma engine) in distribution.~~ Prisma 7 runs through a driver adapter; the native modules that matter are better-sqlite3 and node-pty.
+
+## Update 2026-12-21: a single binary with Bun 1.5 (D-141)
+
+Bun 1.5.0 added an ahead-of-time compiler (`bun compile`, the same as `bun build --compile --aot`, experimental) that takes Next's standalone server. Option 4 no longer needs Tauri or a rewrite: `pnpm --filter web compile:bun` (`apps/web/scripts/compile-bun.ts`) produces one executable.
+
+### How it is built
+
+1. `next build --webpack` with `NEXUX_BUILD_TARGET=native` (standalone output, as for the Tauri sidecar).
+2. The standalone tree, `.next/static`, `public` and `packages/db/prisma/migrations` are copied to a temporary folder, which is deleted afterwards: an executable that still read the build tree would pass here and fail on another machine.
+3. `Bun.build` with `compile: { aot: true, assets: [...] }`: `public`, the migrations and `.next` less the `*.nft.json` traces (read only by `next build`, ~30 MB) and the server chunks already compiled in (~17 MB). The `*manifest.js` chunks stay as files: Next reads them off disk and evaluates them in a `vm` context, and without the client reference manifests every page fails with "The manifests singleton was not initialized". An entry that defaults `DATABASE_URL` to `~/.nexux/nexux.db` (or `NEXUX_DATA_DIR`), `NEXUX_MIGRATIONS_DIR` to the embedded migrations, and `127.0.0.1:3030`, and every chunk under `.next/server` as an entrypoint.
+4. A plugin resolves two native modules to shims, only in this build. Node, `next dev` and the Node sidecar keep the real modules.
+5. Without `NODE_PATH`: pnpm's scripts point it at the workspace's whole store and Bun's resolver follows it, so the executable picked up modules the standalone copy had left out (443 MB instead of 401). Bun reads it at startup, so the script runs itself again without it.
+
+The entry speaks `start.js`'s contract with the desktop shell (`PORT=0` binds the last port or a free one, `[nexux] listening on <port>`, `NEXUX_NATIVE` when `NEXUX_SHELL=native`, the bundle's own version and release flag), and falls back to its embedded migrations when `NEXUX_MIGRATIONS_DIR` does not exist. It also runs `<executable> -e <code> [args]` as `node -e` would: `lib/nexus-apps.ts` runs the clean-environment MCP launcher and the WhatsApp MCP server on `process.execPath`, which here is the executable, and an `--aot` executable has no Bun command line (`BUN_BE_BUN=1` fails: "doesn't include the Bun command line"). The code runs through `vm`, which `--aot` supports, and can only load what is compiled in (`node:child_process` is named in the entry for that).
+
+| Module | Under Bun 1.5.0 | Shim |
+|---|---|---|
+| `better-sqlite3` | does not load ("not yet supported", oven-sh/bun#4290) | `packages/db/src/better-sqlite3-bun.ts` over `bun:sqlite` |
+| `node-pty` | loads, but an interactive shell's output never reaches `onData` | `packages/terminal/src/node-pty-bun.ts` over `Bun.Terminal` |
+| `@lancedb/lancedb` | works | — |
+
+The sqlite shim covers what `@prisma/adapter-better-sqlite3` and `migrate.ts` call (`prepare`/`bind`/`reader`/`columns`/`raw`/`safeIntegers`, `exec`, `pragma`, `transaction`), and turns on what better-sqlite3 compiles in and Bun's SQLite does not: `foreign_keys = ON` (Prisma's cascades depend on it), `busy_timeout` 5000 (or the `timeout` option) and `cache_size = -16000`. The pty shim covers what `terminal-server.ts` calls.
+
+### Checked
+
+On macOS arm64, the executable run with an empty environment and HOME: every migration applied, `/bots`, `/api/version`, `/api/projects` and the static chunks answered 200, a project created over the API was there after a restart, the terminal's websocket opened a shell that answered, and Telegram, Slack and the scheduler started. Tests: the shims' specs run under Bun (`better-sqlite3-bun.spec.ts`, `node-pty-bun.spec.ts`), and `packages/db`'s Prisma suites (client, migrate, vault) run under Bun on the shim; the sibling `*.test.ts` launch them from the normal suite and skip without Bun >= 1.5.0 (on `PATH` or `NEXUX_BUN`).
+
+### In the desktop app
+
+`pnpm tauri:build --bun` (apps/native) merges `src-tauri/tauri.bun.conf.json`: `build:sidecar --bun` compiles the executable into `binaries/nexus-server-<triple>` and writes the loading placeholder, and the bundle ships `nexus-server` with no `sidecar/` resources. `lib.rs` launches `nexus-server` with no arguments when it sits next to the app's executable, and Node with `sidecar/start.js` otherwise, so one shell runs both bundles. The default build is still Node: nothing in CI changes.
+
+Checked on macOS arm64: the `.app` is 387 MB (the installed Node one is 917 MB: 108 MB of Node, 805 MB of `sidecar/`). The window opened on the server ~250 ms after spawn, on the port of the previous launch; `/api/version` answered `native: true`; terminal server, Telegram, Slack and scheduler started; the server uses ~185 MB of memory. The WhatsApp MCP server, run as `hostMcpServer` runs it, through the bundle's `nexus-server -e`, answered `initialize` and `tools/list` in 0.11 s without starting a second server. A bundle built the default way with the new `lib.rs` (Node and `sidecar/` from the installed 0.5.42) still launched Node with `start.js`.
+
+### Limits
+
+- `bun compile` is experimental, and Bun 1.5.0 was released 2026-12-18, under the month D-132 asks for.
+- The executable is ~401 MB: Bun's runtime (~139 MB), LanceDB's native module (~98 MB, only for embeddings), the compiled server, Prisma/Next/React, libvips (~17 MB, only for `next/image`) and `.next/static` (~10 MB). LanceDB and libvips are the next things to trim. The trimmed executable was checked against the full one: the same status on all 91 static routes (`GET` for pages and read-only APIs, `OPTIONS` for the rest, which loads a route's module without running it), a project created and opened, kept across a restart on the same port, and a shell in the terminal.
+- Pausing the terminal does not stop the shell: `Bun.Terminal` cannot stop reading, so output is held in memory until it resumes.
+- No Windows: there is no `Bun.Terminal` there.
+- `--aot` does not cross-compile ("`bun compile` only builds for the platform it runs on"): each target (macOS arm64 and x64, Linux) needs a build on that platform.
+- Native addons (LanceDB) are written to the temp folder before they load, on every start (`BUN_TMPDIR` moves it).
+- Scripts run with `-e` load only modules compiled into the executable; a script that needs another builtin has to be named in the entry.
+- Next logs "Failed to install `Date` class extension" at start; harmless while `cacheComponents` is off.
+
+### Still pending
+
+- Make `--bun` the release build: CI runners per platform (no cross-compiling), and signing and notarizing `nexus-server` with the hardened runtime (whether an `--aot` executable needs JIT entitlements is not documented). Not before 2027-01-18 (D-132).
+- Trim LanceDB (~98 MB) and libvips (~17 MB, unused: the one `next/image` is an SVG, which Next serves as it is).
+- Run the remaining suites (`apps/web`, `packages/terminal`'s server) under Bun.

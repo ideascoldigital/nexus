@@ -6,6 +6,7 @@
 
 - **Window:** single `main` window ("Nexux", 1400×900, min 900×600) + native View menu with webview zoom (`Cmd+=/-/0`, clamped 0.5–3.0).
 - **Sidecar (production):** spawns bundled Node (`externalBin: binaries/node`) running `sidecar/start.js` on port **3030** (terminal **3032**). Env: `NEXUX_MODE=local`, `DATABASE_URL=file:$HOME/.nexux/nexux.db`, `NEXUX_DATA_DIR`, `NEXUX_MIGRATIONS_DIR` (Prisma migrations from `sidecar/prisma/migrations`).
+- **Sidecar compiled with Bun (opt-in, D-141):** `pnpm tauri:build --bun` merges `src-tauri/tauri.bun.conf.json`, which bundles `binaries/nexus-server` (the whole server in one executable, `apps/web/scripts/compile-bun.ts`) and no `sidecar/` resources. `lib.rs` launches `nexus-server` with no arguments when it sits next to the app's executable, and Node with `sidecar/start.js` otherwise; the env, the `[nexux] listening on <port>` line and the kill on exit are the same. macOS and Linux only.
 - **Startup:** the window opens on the bundled placeholder (`frontendDist`), *not* on the sidecar. `lib.rs` refuses to spawn if 3030 is already taken — the readiness probe only knows "something answers", so on a busy port it would render whoever owns it (a second install, an orphaned sidecar). It then polls the port off the main thread while watching for the child dying, and navigates to `http://127.0.0.1:3030` once ready. Every failure path — port taken, sidecar exited, timeout — writes to `~/.nexux/native.log` *and* onto the placeholder via `window.__nexuxStatus`.
 - **Shutdown:** `SidecarChild` kills the Node process on `RunEvent::Exit`. On Windows the child is *also* assigned to a `KILL_ON_JOB_CLOSE` job object, because no handler runs on `TerminateProcess` (Task Manager, crash, installer) and a surviving sidecar holds port 3030 plus a file lock on its own `node_modules` — which makes the next install fail mid-copy (D-40).
 - **Dev mode:** no sidecar; `beforeDevCommand` runs `@nexux/web dev:native` on :3100 (terminal :3102) — the dev server itself, so it shares `pnpm dev`'s database and hot-reloads. It cannot run alongside `pnpm dev`: Next refuses a second dev server in one directory, and the instance lock would refuse a second server on one database anyway.
@@ -18,6 +19,7 @@
 | `src-tauri/src/lib.rs` | Sidecar lifecycle, port wait, zoom menu, clean shutdown |
 | `src-tauri/src/preview.rs` | The Preview panel's own window (D-140): a borderless window tied to the main one through AppKit and laid over the panel, macOS only; `preview_show/hide/reload` |
 | `src-tauri/tauri.conf.json` | Window, sidecar binaries/resources, `devUrl` :3100, bundle `targets: all` |
+| `src-tauri/tauri.bun.conf.json` | Merged by `tauri:build --bun`: the compiled `nexus-server` sidecar instead of Node and `sidecar/` |
 | `scripts/build-sidecar.ts` | Builds + **slims** the sidecar bundle (see below) |
 | `tests/parity.test.ts` | Native ↔ web drift guards |
 
@@ -32,6 +34,8 @@
 - Strips `.env*` from the deployed sidecar. `pnpm deploy` copies `apps/web/.env`, so a locally produced installer would otherwise ship the build machine's secrets — and *use* them, since `@next/env` only skips keys already in `process.env` and `lib.rs` passes only `PORT`, `HOSTNAME`, `NEXUX_*` and `DATABASE_URL`. All runtime configuration comes from the environment `lib.rs` hands the process.
 - Sets `NEXUX_BUILD_TARGET` so `apps/web/next.config.ts` enables standalone output.
 - Asserts the Next that built `.next/` is the Next in `sidecar/node_modules`. They can differ: `pnpm deploy --legacy` re-resolves ranges and ignores the lockfile, so a `^` on `next` ships a runtime newer than the bundle it serves. `next` is pinned exactly in `apps/web/package.json`; this fails the build if that ever stops holding (D-39).
+
+With `--bun` it does none of that: it cleans, runs `apps/web/scripts/compile-bun.ts` (which runs `next build` itself) into `binaries/nexus-server-<triple>`, and writes the placeholder. Bun >= 1.5 has to be on `PATH`, or named by `NEXUX_BUN`.
 
 ## Parity guards
 
@@ -48,6 +52,7 @@ No native state beyond three mutexes (`SidecarChild`, `ZoomLevel`, `PreviewState
   `tauri build` (runs sidecar build first) and finishes a DMG that
   `bundle_dmg.sh` abandoned while unmounting. `tauri:build:raw` skips the
   wrapper; `tauri:build --finish-dmg` only recovers, without rebuilding.
+  `tauri:build --bun` ships the server compiled with Bun instead of Node.
 
 ## Updates
 

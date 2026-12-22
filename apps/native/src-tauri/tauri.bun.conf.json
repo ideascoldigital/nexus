@@ -1,0 +1,9 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm --filter @nexux/native build:sidecar --bun"
+  },
+  "bundle": {
+    "externalBin": ["binaries/nexus-server"],
+    "resources": null
+  }
+}

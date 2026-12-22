@@ -10,6 +10,7 @@
     "dev:terminal": "pnpm --filter @nexux/terminal dev:terminal",
     "dev:server": "pnpm --filter @nexux/terminal dev:server",
     "build": "next build",
+    "compile:bun": "bun scripts/compile-bun.ts",
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
