@@ -216,7 +216,7 @@ export function ConversationList({
   const actions = useConversationActions(bot, onPick);
   // Pasted into any chat, it names this conversation: a bot can write to it (bot-handoffs.ts).
   const copyLink = (c: BotConversation) =>
-    copyText(botLink(window.location.origin, bot.id, c.id)).then(
+    copyText(botLink(bot.id, c.id)).then(
       () => toast({ title: t("conversationsLinkCopied"), description: t("conversationsLinkCopiedBody") }),
       (err) => toast({ title: t("conversationsFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
     );

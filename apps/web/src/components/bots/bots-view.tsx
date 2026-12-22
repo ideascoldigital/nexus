@@ -72,7 +72,7 @@ import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-
 import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
-import { OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
+import { ChatLinkNames, OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   ContextMenu,
@@ -357,6 +357,16 @@ export function BotsView() {
     if (unnamedTeam) void qc.invalidateQueries({ queryKey: ["teams"] });
   }, [unnamedTeam, qc]);
 
+  // A link to a chat shows as "Bot · Conversation" (ChatLink).
+  const chatLinkName = useCallback(
+    ({ botId, conversationId }: BotLink) => {
+      const to = bots?.find((b) => b.id === botId);
+      if (!to) return null;
+      const conversation = conversationId ? to.conversations?.find((c) => c.id === conversationId) : undefined;
+      return conversation?.title ? `${to.name} · ${conversation.title}` : to.name;
+    },
+    [bots],
+  );
   const { active: activeBots, disabled: disabledBots } = splitDisabled(bots ?? []);
   // Nothing picked yet: the first bot at work, not one that was put away.
   const selected = bots?.find((b) => b.id === selectedId) ?? activeBots[0] ?? bots?.[0] ?? null;
@@ -665,23 +675,25 @@ export function BotsView() {
       </aside>
 
       {!showChat ? null : selected ? (
-        <BotWorkspace
-          key={`${selected.id}:${activeConversation(selected) ?? ""}`}
-          bot={selected}
-          conversationId={selected.conversations ? activeConversation(selected) : null}
-          onPickConversation={(id) => pickConversation(selected.id, id)}
-          seenAt={seen[selected.id] ?? null}
-          onSeen={(at) => markSeen(selected.id, at)}
-          onDeleted={() => {
-            setSelectedId(null);
-            setMobileChat(false);
-          }}
-          team={bots ?? []}
-          onOpenBot={openBot}
-          narrow={narrow}
-          onBack={narrow ? () => setMobileChat(false) : undefined}
-          onOpenSettings={(tab) => setPanel({ kind: "settings", tab })}
-        />
+        <ChatLinkNames.Provider value={chatLinkName}>
+          <BotWorkspace
+            key={`${selected.id}:${activeConversation(selected) ?? ""}`}
+            bot={selected}
+            conversationId={selected.conversations ? activeConversation(selected) : null}
+            onPickConversation={(id) => pickConversation(selected.id, id)}
+            seenAt={seen[selected.id] ?? null}
+            onSeen={(at) => markSeen(selected.id, at)}
+            onDeleted={() => {
+              setSelectedId(null);
+              setMobileChat(false);
+            }}
+            team={bots ?? []}
+            onOpenBot={openBot}
+            narrow={narrow}
+            onBack={narrow ? () => setMobileChat(false) : undefined}
+            onOpenSettings={(tab) => setPanel({ kind: "settings", tab })}
+          />
+        </ChatLinkNames.Provider>
       ) : (
         !isLoading && <EmptyTeam onCreate={() => setCreating(true)} />
       )}

@@ -1,12 +1,12 @@
 "use client";
 
 import { memo, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ChevronLeft, ChevronRight, Download, FileWarning, ImageIcon } from "lucide-react";
 
 import { BotFileChip, BotFileSaveButton } from "@/components/ui/bot-file-chip";
-import { ChatLink } from "@/components/ui/chat-link";
+import { ChatLink, remarkChatLinks } from "@/components/ui/chat-link";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -349,7 +349,9 @@ export const MarkdownReport = memo(function MarkdownReport({
   return (
     <div className={cn("min-w-0", chat ? "text-[13.5px] leading-[1.65] text-foreground/90" : "text-xs leading-relaxed", className)}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkChatLinks]}
+        // nexus://chat/… is ours (botLink); every other link as react-markdown allows it.
+        urlTransform={(url) => (parseBotLink(url) ? url : defaultUrlTransform(url))}
         components={{
           h1: ({ children }) => (
             <h1 className={cn("mt-4 mb-2 font-semibold first:mt-0", chat ? "text-[16px] text-foreground" : "text-sm")}>
@@ -429,10 +431,8 @@ export const MarkdownReport = memo(function MarkdownReport({
               // A file a bot handed over: viewed here, opened or saved by Nexus.
               <BotFileChip href={href}>{children}</BotFileChip>
             ) : href && parseBotLink(href) ? (
-              // A chat or one of its conversations: shown here, whatever port the link was copied on.
-              <ChatLink href={href} className={linkClass}>
-                {children}
-              </ChatLink>
+              // A chat or one of its conversations: by its names, shown here.
+              <ChatLink href={href} className="text-violet-300 hover:text-violet-200" />
             ) : parseLocalFileLink(href) ? (
               // A path on this Mac (a file the chat read or changed): the editor.
               <LocalFileAnchor href={href!} className={linkClass}>

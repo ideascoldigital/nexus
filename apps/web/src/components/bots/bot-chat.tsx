@@ -1556,7 +1556,7 @@ const RunMessages = memo(function RunMessages({
                 />
               }
             >
-              <WithChatLinks text={ownText} className="underline underline-offset-2" />
+              <WithChatLinks text={ownText} />
             </ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem onClick={() => copyToClipboard(ownText)}>

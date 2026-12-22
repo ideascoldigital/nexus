@@ -255,16 +255,18 @@ with "Waiting for another conversation to finish". Stop, queued prompts and
   same caller about the same piece of work goes to the conversation that call
   opened (it is matched by its handoff id), not to a new one.
 - **A conversation's link.** *Copy link* (⋯) gives
-  `<origin>/bots?bot=<id>&conversation=<id>`. Opened, it shows that
-  conversation; clicked in a message, it opens in the same window by its ids
-  alone, since the desktop app binds a new port each launch and a link copied
-  before a restart names a dead origin. Pasted into any chat, the message gets a note on how to write
-  to it, and a handoff with the link in `"to"` lands in that conversation
-  (`parseBotLink`, `deliverHandoffs`) — from another bot, or from another
-  conversation of the same project, never from itself. Only the path and the
-  ids count, so the host a bot's computer rewrites it to does not matter. An
-  answer asked for with `"reply": true` goes back to the conversation that
-  asked, from a computer bot too.
+  `nexus://chat/<bot>/<conversation>` (`nexus://chat/<bot>` for a whole chat).
+  It carries no host or port — the desktop app binds a new port each launch —
+  and a browser has nothing to open, so nobody is tempted to try. In a chat it
+  shows as a chip with the names it points to ("Dev · Login", `ChatLink`), and
+  clicked it opens that conversation in the same window. Pasted into any chat,
+  the message gets a note on how to write to it, and a handoff with the link in
+  `"to"` lands in that conversation (`parseBotLink`, `deliverHandoffs`) — from
+  another bot, or from another conversation of the same project, never from
+  itself. Links copied before, `<origin>/bots?bot=<id>&conversation=<id>`, still
+  work and show the same way, by their path and ids alone. An answer asked for
+  with `"reply": true` goes back to the conversation that asked, from a
+  computer bot too.
 - **Routines** on a project chat run in a new conversation each time, marked
   done automatically when they finish without asking anything. That keeps a
   nightly routine from piling up history.
