@@ -67,11 +67,14 @@ import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot
 import { seedComputer, shareFromComputer } from "@/lib/shared-cookies";
 import { drivingPageMove, startPageWatch, type PageMove } from "@/lib/bot-page-watch";
 import {
+  type BotLink,
   findTeammate,
   handoffForClaude,
   handoffRun,
+  linkNote,
   MAX_HANDOFF_HOPS,
   owedReply,
+  parseBotLink,
   parseHandoffBlocks,
   renderHandoffPrompt,
   renderReplyPrompt,
@@ -952,6 +955,9 @@ async function drain(sessionId: string): Promise<void> {
     const chain = mail || touch ? null : await chainForBot(session.botId).catch(() => null);
     const pass = chain && chainNote(chain, session.bot.name);
     if (pass) prompt = `${prompt}\n\n${pass}`;
+    // A link to a chat or one of its conversations: how to write to it.
+    const linked = mail || touch ? null : linkNote(run.prompt);
+    if (linked) prompt = `${prompt}\n\n${linked}`;
     // Links to the user's machine, reachable from the container.
     prompt = absolutizeNexusLinks(toContainerUrls(prompt, nexusUrl), nexusUrl);
 
@@ -1091,6 +1097,10 @@ async function drain(sessionId: string): Promise<void> {
         const replyHop = owed ? owed.hop + 1 : 0;
         if (owed && replyHop <= MAX_HANDOFF_HOPS) {
           const shown = splitReply(result.result);
+          // Back to the conversation that asked, when the caller is a project's chat.
+          const source = owed.sourceRunId
+            ? await prisma.botRun.findUnique({ where: { id: owed.sourceRunId }, select: { conversationId: true } })
+            : null;
           await enqueueBotPrompt(
             owed.fromId,
             renderReplyPrompt({
@@ -1099,7 +1109,7 @@ async function drain(sessionId: string): Promise<void> {
               hop: replyHop,
               answer: shown.body || "(no text)",
             }),
-            { hold: true },
+            { hold: true, conversationId: source?.conversationId ?? null },
           ).catch((err) => console.warn("[bots] reply back failed:", err instanceof Error ? err.message : err));
         }
         // A computer it asked to restart — but not one it asked for in answer
@@ -1243,9 +1253,11 @@ export async function deliverHandoffs(opts: {
   const chain = (await chainForBot(opts.fromId)) ?? [];
   let sent = 0;
   for (const h of handoffs) {
-    const to = findTeammate(team, h.to);
-    if (!to) {
-      console.warn(`[bots] ${opts.fromName}: no teammate named "${h.to}"`);
+    const link = parseBotLink(h.to);
+    const target = link ? await linkedChat(link, opts, everyone) : { to: findTeammate(team, h.to), conversationId: null, fromName: opts.fromName };
+    const to = target?.to;
+    if (!target || !to) {
+      if (!link) console.warn(`[bots] ${opts.fromName}: no teammate named "${h.to}"`);
       continue;
     }
     const hop = handoffHop(opts.hop, chain, opts.fromName, to.name);
@@ -1257,17 +1269,49 @@ export async function deliverHandoffs(opts: {
       to.id,
       renderHandoffPrompt({
         fromId: opts.fromId,
-        fromName: opts.fromName,
+        fromName: target.fromName,
         hop,
         sourceRunId: opts.sourceRunId,
         wantsReply: h.reply,
         message: h.message,
       }),
-      { hold: true },
+      { hold: true, conversationId: target.conversationId },
     );
     sent++;
   }
   return sent;
+}
+
+/**
+ * A handoff addressed with a link (botLink): the chat it names, in the
+ * sender's workspace, and the conversation when it names one. A project chat
+ * may write to another of its own conversations, never to the one writing.
+ */
+async function linkedChat(
+  link: BotLink,
+  from: { fromId: string; fromName: string; sourceRunId?: string },
+  workspace: Array<{ id: string; name: string }>,
+): Promise<{ to: { id: string; name: string }; conversationId: string | null; fromName: string } | null> {
+  const self = link.botId === from.fromId;
+  const to = self ? { id: from.fromId, name: from.fromName } : workspace.find((b) => b.id === link.botId);
+  if (!to) {
+    console.warn(`[bots] ${from.fromName}: the link names no chat of this workspace (${link.botId})`);
+    return null;
+  }
+  if (!link.conversationId) return self ? null : { to, conversationId: null, fromName: from.fromName };
+  const conversation = await prisma.botConversation.findFirst({ where: { id: link.conversationId, botId: to.id }, select: { id: true } });
+  if (!conversation) {
+    console.warn(`[bots] ${from.fromName}: ${to.name} has no conversation ${link.conversationId}`);
+    return null;
+  }
+  if (!self) return { to, conversationId: conversation.id, fromName: from.fromName };
+  const source = from.sourceRunId
+    ? await prisma.botRun.findUnique({ where: { id: from.sourceRunId }, select: { conversation: { select: { id: true, title: true } } } })
+    : null;
+  if (source?.conversation?.id === conversation.id) return null;
+  // From itself: name the conversation, so the message doesn't read as its own.
+  const title = source?.conversation?.title?.trim();
+  return { to, conversationId: conversation.id, fromName: title ? `${from.fromName} · ${title}` : from.fromName };
 }
 
 // ---- Routines ------------------------------------------------------------------------

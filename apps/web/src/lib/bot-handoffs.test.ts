@@ -5,11 +5,15 @@ import { renderBotSystemPrompt } from "@nexux/sandbox";
 
 import {
   HANDOFF_FENCE,
+  botLink,
+  botLinksIn,
   findTeammate,
   handoffForClaude,
   handoffRun,
+  parseBotLink,
   parseHandoffBlocks,
   renderHandoffPrompt,
+  withLinkNote,
 } from "./bot-handoffs";
 import { promptLabel, splitReply } from "./bot-routines";
 import { botPreview, withEarlierContext } from "./bot-view";
@@ -147,4 +151,29 @@ test("the answer goes back to the teammate once it is an answer, not while it wa
   assert.equal(owedReply({ prompt: wake, result: "Hecho." }, stale, asked, now), null);
   // The user's own message after an answered request is not the teammate's business.
   assert.equal(owedReply({ prompt: "otra cosa", result: "Claro." }, [{ prompt: request, result: "Encontré X.", createdAt: ago(3) }], asked, now), null);
+});
+
+test("a conversation's link names it, whatever host it is reached on", () => {
+  const link = botLink("http://localhost:3100/", "cmbot1", "cmconv1");
+  assert.equal(link, "http://localhost:3100/bots?bot=cmbot1&conversation=cmconv1");
+  assert.deepEqual(parseBotLink(link), { botId: "cmbot1", conversationId: "cmconv1" });
+  // Inside a bot's computer the host is rewritten; the ids are what count.
+  assert.deepEqual(parseBotLink("http://host.docker.internal:3100/bots?bot=cmbot1&conversation=cmconv1."), { botId: "cmbot1", conversationId: "cmconv1" });
+  assert.deepEqual(parseBotLink("http://localhost:3100/bots?bot=cmbot1"), { botId: "cmbot1", conversationId: null });
+  assert.equal(parseBotLink("Creative Designer"), null);
+  assert.equal(parseBotLink("http://localhost:3100/settings?bot=cmbot1"), null);
+  assert.equal(parseBotLink("http://localhost:3100/bots?bot=a%20b"), null);
+  assert.equal(parseBotLink("javascript:alert(1)//bots?bot=x"), null);
+});
+
+test("a message with a conversation's link says how to write to it; a long link survives the handoff block", () => {
+  const link = botLink("http://host.docker.internal:3100", "cmbot1aaaaaaaaaaaaaaaaaaaa", "cmconv1aaaaaaaaaaaaaaaaaaa");
+  const prompt = `Avisa a (${link}) cuando termines.`;
+  assert.deepEqual(botLinksIn(prompt), [link]);
+  assert.equal(withLinkNote("sin enlaces"), "sin enlaces");
+  const noted = withLinkNote(prompt);
+  assert.ok(noted.startsWith(prompt));
+  assert.ok(noted.includes("```" + HANDOFF_FENCE));
+  const { handoffs } = parseHandoffBlocks(block({ to: link, message: "listo" }));
+  assert.equal(handoffs[0]?.to, link);
 });

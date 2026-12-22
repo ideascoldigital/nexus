@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Box, Check, CheckCheck, Cloud, Laptop, MonitorPlay, ChevronDown, ChevronRight, FolderInput, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Box, Check, CheckCheck, Cloud, Laptop, Link2, MonitorPlay, ChevronDown, ChevronRight, FolderInput, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -27,6 +27,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
 import type { ConversationState } from "@/lib/bot-conversations";
+import { botLink } from "@/lib/bot-handoffs";
+import { copyText } from "@/lib/clipboard";
 import { isPlaceKind, samePlace, type Place, type PlaceOption, type Unavailable } from "@/lib/conversation-places";
 import { cn } from "@/lib/utils";
 import {
@@ -210,7 +212,14 @@ export function ConversationList({
   onToggleGroup: (key: string) => void;
 }) {
   const t = useT("bots");
+  const { toast } = useToast();
   const actions = useConversationActions(bot, onPick);
+  // Pasted into any chat, it names this conversation: a bot can write to it (bot-handoffs.ts).
+  const copyLink = (c: BotConversation) =>
+    copyText(botLink(window.location.origin, bot.id, c.id)).then(
+      () => toast({ title: t("conversationsLinkCopied"), description: t("conversationsLinkCopiedBody") }),
+      (err) => toast({ title: t("conversationsFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    );
   const [renaming, setRenaming] = useState<BotConversation | null>(null);
   const [grouping, setGrouping] = useState<BotConversation | null>(null);
   const [deleting, setDeleting] = useState<BotConversation | null>(null);
@@ -267,6 +276,10 @@ export function ConversationList({
             <DropdownMenuItem onClick={() => setRenaming(c)}>
               <Pencil />
               {t("conversationsRename")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void copyLink(c)}>
+              <Link2 />
+              {t("conversationsCopyLink")}
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>

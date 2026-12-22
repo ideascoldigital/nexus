@@ -1635,6 +1635,7 @@ export function renderBotSystemPrompt(bot: {
     "```",
     "",
     "- Use the teammate's exact name in \"to\". Write the message like a short chat message to a colleague (the chat shows it as \"@Name …\", so don't repeat their name at the start). Make it self-contained: what you need, why, by when, and the material (files go in your outbox and are referenced like in your replies — the teammate can download them).",
+    "- A link to a chat in Nexus (…/bots?bot=…, with \"&conversation=…\" for one conversation of a project's chat) names that exact chat or conversation: put the link itself in \"to\" to write there. Don't open it in the browser.",
     "- One block per teammate; you can message several. Tell the user in plain words that you did.",
     "- Add \"reply\": true when you need their answer to finish your task (e.g. you'll pick the best option, combine it, publish it): when they are done, their answer comes back to you automatically and you continue. Leave it out when you are just passing work on.",
     "- Once you hand something off, its answer shows up in a thread under your message, where the user reads it. So in that same reply, don't ask the user about the handed-off part — at most one question, and only for a decision you need now.",

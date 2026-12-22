@@ -14,7 +14,11 @@ export const HANDOFF_FENCE = "handoff";
 /** Longest chain of bot→bot messages started by one human request. */
 export const MAX_HANDOFF_HOPS = 4;
 
-/** `reply`: the sender needs the answer to continue — Nexus brings it back when the teammate is done. */
+/**
+ * `to` is a teammate's name or a link to a chat or one of its conversations
+ * (botLink). `reply`: the sender needs the answer to continue — Nexus brings it
+ * back when the teammate is done.
+ */
 export type HandoffSpec = { to: string; message: string; reply?: boolean };
 
 const BLOCK = new RegExp("```" + HANDOFF_FENCE + "[ \\t]*\\n([\\s\\S]*?)\\n?```", "g");
@@ -28,7 +32,8 @@ export function parseHandoffBlocks(text: string | null | undefined): { body: str
       const d = JSON.parse(json.trim()) as Record<string, unknown>;
       if (typeof d.to === "string" && d.to.trim() && typeof d.message === "string" && d.message.trim()) {
         handoffs.push({
-          to: d.to.trim().slice(0, 120),
+          // Room for a link to a conversation (botLink), not only a name.
+          to: d.to.trim().slice(0, 400),
           message: d.message.trim().slice(0, 20_000),
           ...(d.reply === true ? { reply: true } : {}),
         });
@@ -159,4 +164,64 @@ export function findTeammate<B extends { id: string; name: string }>(team: B[], 
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   const want = norm(to);
   return team.find((b) => norm(b.name) === want) ?? null;
+}
+
+// ---- Links to a chat, or to one conversation of a project's chat -------------
+//
+// "Copy link" on a conversation gives <origin>/bots?bot=<id>&conversation=<id>.
+// Opened, it shows that conversation; pasted into a message, it names it, and a
+// handoff with the link in "to" lands in that conversation and no other. Only
+// the path and the ids count: inside a bot's computer the host is rewritten.
+
+export type BotLink = { botId: string; conversationId: string | null };
+
+const ID = /^[\w-]{1,64}$/;
+/** A link to a chat as it appears in text; parseBotLink tells whether it is one. */
+export const BOT_LINK_SOURCE = String.raw`\bhttps?:\/\/[^\s<>()[\]"'\x60]+\/bots\?[^\s<>()[\]"'\x60]+`;
+const LINK = new RegExp(BOT_LINK_SOURCE, "g");
+
+export function botLink(origin: string, botId: string, conversationId?: string | null): string {
+  const q = new URLSearchParams({ bot: botId });
+  if (conversationId) q.set("conversation", conversationId);
+  return `${origin.replace(/\/+$/, "")}/bots?${q}`;
+}
+
+/** The chat (and conversation) a link names, or null when it is not one of ours. */
+export function parseBotLink(text: string): BotLink | null {
+  let url: URL;
+  try {
+    url = new URL(text.trim().replace(/[.,;:!?]+$/, ""));
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || !/\/bots\/?$/.test(url.pathname)) return null;
+  const botId = url.searchParams.get("bot");
+  const conversationId = url.searchParams.get("conversation");
+  if (!botId || !ID.test(botId) || (conversationId && !ID.test(conversationId))) return null;
+  return { botId, conversationId: conversationId || null };
+}
+
+/** The chat links in a message, each once. */
+export function botLinksIn(text: string): string[] {
+  const found = (text.match(LINK) ?? []).map((l) => l.replace(/[.,;:!?]+$/, "")).filter((l) => parseBotLink(l));
+  return [...new Set(found)];
+}
+
+/** How to write to the chats a message links to, or null when it links to none. Pure, for tests. */
+export function linkNote(text: string): string | null {
+  const links = botLinksIn(text);
+  if (links.length === 0) return null;
+  return [
+    `(Nexus: ${links.join(", ")} ${links.length === 1 ? "is a link" : "are links"} to a chat in Nexus — to one conversation of it when the link has "conversation=". To write to it, end your reply with this block, with the link itself in "to" (add "reply": true when you need its answer back to continue):`,
+    "```" + HANDOFF_FENCE,
+    JSON.stringify({ to: links[0], message: "<what it must do or know, self-contained>" }),
+    "```",
+    "Nexus delivers it to that exact conversation when your reply ends. Don't open the link in a browser or look for it with tools.)",
+  ].join("\n");
+}
+
+/** A message plus linkNote, when it links to a chat. */
+export function withLinkNote(prompt: string): string {
+  const note = linkNote(prompt);
+  return note ? `${prompt}\n\n${note}` : prompt;
 }

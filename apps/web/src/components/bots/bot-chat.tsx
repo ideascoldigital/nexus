@@ -75,6 +75,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { WithChatLinks } from "@/components/ui/chat-link";
 import { ImageLightbox, MarkdownReport } from "@/components/ui/markdown-report";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
@@ -101,7 +102,7 @@ import { CredentialCard } from "@/components/bots/credential-card";
 import { ConnectAppCard } from "@/components/bots/connect-app-card";
 import { ConfirmCard } from "@/components/bots/confirm-card";
 import { ProjectSourceCard } from "@/components/bots/project-source-card";
-import { findTeammate, handoffRun, replyRun } from "@/lib/bot-handoffs";
+import { findTeammate, handoffRun, parseBotLink, replyRun } from "@/lib/bot-handoffs";
 import { mailRun, parseMailState } from "@/lib/bot-mail";
 import { type DockMode } from "@/lib/bot-layout";
 import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
@@ -1362,14 +1363,17 @@ const RunMessages = memo(function RunMessages({
   // Messages to teammates (with their threads) read right after the bot's
   // own words and before any question it asks you — the order things happened.
   const posts = reply?.handoffs.map((h, i) => {
-    const to = findTeammate(team, h.to);
+    // Addressed by name, or by a link to a chat and one of its conversations.
+    const link = parseBotLink(h.to);
+    const to = link ? (team.find((b) => b.id === link.botId) ?? null) : findTeammate(team, h.to);
+    const conversation = link?.conversationId ? to?.conversations?.find((c) => c.id === link.conversationId) : undefined;
     return (
       <BotPost
         key={`h${i}`}
         author={bot}
         authorName={bot.name}
         time={run.finishedAt ?? run.createdAt}
-        mention={to?.name ?? h.to}
+        mention={to ? (conversation?.title ? `${to.name} · ${conversation.title}` : to.name) : h.to}
         message={h.message}
         hideImages={Boolean(reply.body)}
         onOpenBot={onOpenBot}
@@ -1552,7 +1556,7 @@ const RunMessages = memo(function RunMessages({
                 />
               }
             >
-              {ownText}
+              <WithChatLinks text={ownText} className="underline underline-offset-2" />
             </ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem onClick={() => copyToClipboard(ownText)}>

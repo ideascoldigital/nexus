@@ -21,6 +21,25 @@ test("websites normalize to a bare host", () => {
   assert.equal(normalizeHost(""), "");
 });
 
+test("a machine on the user's network is a website too, with its port", () => {
+  assert.equal(normalizeHost("https://192.168.0.139:8006"), "192.168.0.139:8006");
+  assert.equal(normalizeHost("192.168.0.139:8006/#v1:0:18"), "192.168.0.139:8006");
+  assert.equal(normalizeHost("10.0.0.5"), "10.0.0.5");
+  assert.equal(normalizeHost("nas.local:5001"), "nas.local:5001");
+  assert.equal(normalizeHost("http://[::1]:8080"), "[::1]:8080");
+  assert.equal(normalizeHost("https://facebook.com:443"), "facebook.com");
+});
+
+test("a site saved with a port matches that port only, an IP only itself", () => {
+  const sites = ["192.168.0.139:8006"];
+  assert.equal(hostMatches(sites, "https://192.168.0.139:8006/#v1:0:18"), true);
+  assert.equal(hostMatches(sites, "https://192.168.0.139/"), false);
+  assert.equal(hostMatches(sites, "https://192.168.0.139:8007/"), false);
+  assert.equal(hostMatches(["192.168.0.139"], "http://192.168.0.139:3000/"), true);
+  assert.equal(hostMatches(["router.lan:8443"], "https://router.lan:8443/login"), true);
+  assert.equal(hostMatches(["example.com:80"], "http://example.com/"), true);
+});
+
 test("a login's fields only go to its own sites", () => {
   const sites = ["facebook.com"];
   assert.equal(hostMatches(sites, "https://www.facebook.com/login"), true);

@@ -72,6 +72,7 @@ import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-
 import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
+import { OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   ContextMenu,
@@ -100,6 +101,7 @@ import {
   type DockMode,
 } from "@/lib/bot-layout";
 import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import type { BotLink } from "@/lib/bot-handoffs";
 import { botAbout } from "@/lib/bot-summary";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
 import { cn } from "@/lib/utils";
@@ -182,13 +184,28 @@ function isUnread(bot: BotListItem, seenAt: string | undefined): boolean {
 
 // ---- Page ---------------------------------------------------------------------
 
+/**
+ * Show this conversation when its chat opens, its project unfolded. Written to
+ * storage before the stored choices load (useStored), so they pick it up.
+ */
+function rememberConversation(botId: string, conversationId: string) {
+  writeJson(BOTS_KEYS.conversationOf, { ...readJson<Record<string, string>>(BOTS_KEYS.conversationOf, {}), [botId]: conversationId });
+  const open = readJson<string[]>(BOTS_KEYS.projectsOpen, []);
+  if (!open.includes(botId)) writeJson(BOTS_KEYS.projectsOpen, [...open, botId]);
+}
+
 export function BotsView() {
   const t = useT("bots");
   const tc = useT("common");
-  // ⌘K from the dashboard links here with ?bot=<id>.
+  // ⌘K from the dashboard links here with ?bot=<id>; a conversation's link
+  // (botLink) adds &conversation=<id>.
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
-    return new URLSearchParams(window.location.search).get("bot");
+    const params = new URLSearchParams(window.location.search);
+    const bot = params.get("bot");
+    const conversation = params.get("conversation");
+    if (bot && conversation) rememberConversation(bot, conversation);
+    return bot;
   });
   // On a phone (below md) the inbox and the chat take turns at full width, like
   // a messaging app: picking a bot opens its chat, Back returns to the list.
@@ -200,8 +217,9 @@ export function BotsView() {
   };
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("bot")) return;
+    if (!url.searchParams.has("bot") && !url.searchParams.has("conversation")) return;
     url.searchParams.delete("bot");
+    url.searchParams.delete("conversation");
     window.history.replaceState(window.history.state, "", url.toString());
   }, []);
   const [creating, setCreating] = useState(false);
@@ -274,6 +292,17 @@ export function BotsView() {
     setProjectOpen(botId, true);
     openBot(botId);
   };
+  // A chat link clicked in a message (ChatLink): shown here, without a reload.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const { botId, conversationId } = (e as CustomEvent<BotLink>).detail;
+      e.preventDefault();
+      if (conversationId) pickConversation(botId, conversationId);
+      else openBot(botId);
+    };
+    window.addEventListener(OPEN_CHAT_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
+  });
   const dropTeam = (visible: string[], fromId: string, toId: string) => {
     const next = moveTeam(visible, fromId, toId);
     setTeamOrder(next);

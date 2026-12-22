@@ -91,6 +91,9 @@ What the user keeps for bots, in Settings → Vault and the bots view:
   stdin). Claude never sees the value, and neither does the run log. Guards:
   a password only goes into an `<input type=password>`; a login's fields only
   on a page whose host matches one of its websites; a card's only on https.
+  A website can be a machine on the user's network (`192.168.0.139:8006`,
+  `nas.local:5001`): one saved with a port matches that port only, and an IP
+  matches only itself, never as a parent domain.
 
 ## Out of scope (v1)
 
