@@ -54,7 +54,8 @@ Bun 1.5.0 added an ahead-of-time compiler (`bun compile`, the same as `bun build
 2. The standalone tree, `.next/static`, `public` and `packages/db/prisma/migrations` are copied to a temporary folder, which is deleted afterwards: an executable that still read the build tree would pass here and fail on another machine.
 3. `Bun.build` with `compile: { aot: true, assets: [...] }`: `public`, the migrations and `.next` less the `*.nft.json` traces (read only by `next build`, ~30 MB) and the server chunks already compiled in (~17 MB). The `*manifest.js` chunks stay as files: Next reads them off disk and evaluates them in a `vm` context, and without the client reference manifests every page fails with "The manifests singleton was not initialized". An entry that defaults `DATABASE_URL` to `~/.nexux/nexux.db` (or `NEXUX_DATA_DIR`), `NEXUX_MIGRATIONS_DIR` to the embedded migrations, and `127.0.0.1:3030`, and every chunk under `.next/server` as an entrypoint.
 4. A plugin resolves two native modules to shims, only in this build. Node, `next dev` and the Node sidecar keep the real modules.
-5. Without `NODE_PATH`: pnpm's scripts point it at the workspace's whole store and Bun's resolver follows it, so the executable picked up modules the standalone copy had left out (443 MB instead of 401). Bun reads it at startup, so the script runs itself again without it.
+5. Without function source (`compile.functionSource: false`): `fn.toString()` returns `[native code]`, which nothing in the server relies on, for 52 MB less.
+6. Without `NODE_PATH`: pnpm's scripts point it at the workspace's whole store and Bun's resolver follows it, so the executable picked up modules the standalone copy had left out (443 MB instead of 401). Bun reads it at startup, so the script runs itself again without it.
 
 The entry speaks `start.js`'s contract with the desktop shell (`PORT=0` binds the last port or a free one, `[nexux] listening on <port>`, `NEXUX_NATIVE` when `NEXUX_SHELL=native`, the bundle's own version and release flag), and falls back to its embedded migrations when `NEXUX_MIGRATIONS_DIR` does not exist. It also runs `<executable> -e <code> [args]` as `node -e` would: `lib/nexus-apps.ts` runs the clean-environment MCP launcher and the WhatsApp MCP server on `process.execPath`, which here is the executable, and an `--aot` executable has no Bun command line (`BUN_BE_BUN=1` fails: "doesn't include the Bun command line"). The code runs through `vm`, which `--aot` supports, and can only load what is compiled in (`node:child_process` is named in the entry for that).
 
@@ -74,12 +75,25 @@ On macOS arm64, the executable run with an empty environment and HOME: every mig
 
 `pnpm tauri:build --bun` (apps/native) merges `src-tauri/tauri.bun.conf.json`: `build:sidecar --bun` compiles the executable into `binaries/nexus-server-<triple>` and writes the loading placeholder, and the bundle ships `nexus-server` with no `sidecar/` resources. `lib.rs` launches `nexus-server` with no arguments when it sits next to the app's executable, and Node with `sidecar/start.js` otherwise, so one shell runs both bundles. The default build is still Node: nothing in CI changes.
 
-Checked on macOS arm64: the `.app` is 387 MB (the installed Node one is 917 MB: 108 MB of Node, 805 MB of `sidecar/`). The window opened on the server ~250 ms after spawn, on the port of the previous launch; `/api/version` answered `native: true`; terminal server, Telegram, Slack and scheduler started; the server uses ~185 MB of memory. The WhatsApp MCP server, run as `hostMcpServer` runs it, through the bundle's `nexus-server -e`, answered `initialize` and `tools/list` in 0.11 s without starting a second server. A bundle built the default way with the new `lib.rs` (Node and `sidecar/` from the installed 0.5.42) still launched Node with `start.js`.
+Checked on macOS arm64: the `.app` is 337 MB (the installed Node one is 917 MB: 108 MB of Node, 805 MB of `sidecar/`). The window opened on the server ~250 ms after spawn, on the port of the previous launch; `/api/version` answered `native: true`; terminal server, Telegram, Slack and scheduler started; the server uses ~185 MB of memory. The WhatsApp MCP server, run as `hostMcpServer` runs it, through the bundle's `nexus-server -e`, answered `initialize` and `tools/list` in 0.11 s without starting a second server. A bundle built the default way with the new `lib.rs` (Node and `sidecar/` from the installed 0.5.42) still launched Node with `start.js`.
+
+### Optimizations tried (compiler docs: /docs/compiler/executables, /docs/compiler/size)
+
+Each built from the same `next build` and measured three times from a migrated database (macOS arm64): time until `[nexux] listening`, first `/bots`, memory after it.
+
+| Variant | Size | Listening | First `/bots` | Memory |
+|---|---|---|---|---|
+| `--aot` | 401 MB | ~92 ms | ~58 ms | 147 MB |
+| `--aot`, `functionSource: false` (adopted) | 349 MB | ~99 ms | ~55 ms | 147 MB |
+| `--aot`, `minify: true` | 401 MB | ~88 ms | ~68 ms | 148 MB |
+| `--no-aot` (JIT), with or without `--bytecode` | does not build | | | |
+
+The first run of each new executable took 3–4 s: macOS checking a file it has not seen, not the server. `--bytecode` feeds the JIT, so it does nothing for an `--aot` executable; `--no-aot` would bring it, `BUN_BE_BUN` and cross-compiling back, but the bundler then wants every `require` resolved (Next names a dozen modules only `next dev` loads, which `--aot` leaves alone) and, once those are external, refuses `.next/static` because two assets flatten to one name (`naming.asset` with `[dir]` does not change it). Not tried: `--trim` (Next's manifests run through `node:vm`, a `runtime-code` blocker, and a removed feature throws `ERR_FEATURE_REMOVED`), `--trim-locales` (no effect on macOS) and `--aot-order` (records on Linux only).
 
 ### Limits
 
 - `bun compile` is experimental, and Bun 1.5.0 was released 2026-12-18, under the month D-132 asks for.
-- The executable is ~401 MB: Bun's runtime (~139 MB), LanceDB's native module (~98 MB, only for embeddings), the compiled server, Prisma/Next/React, libvips (~17 MB, only for `next/image`) and `.next/static` (~10 MB). LanceDB and libvips are the next things to trim. The trimmed executable was checked against the full one: the same status on all 91 static routes (`GET` for pages and read-only APIs, `OPTIONS` for the rest, which loads a route's module without running it), a project created and opened, kept across a restart on the same port, and a shell in the terminal.
+- The executable is ~349 MB: Bun's runtime, LanceDB's native module (~98 MB, only for embeddings), the compiled server, libvips (~17 MB, only for `next/image`) and `.next/static` (~10 MB). LanceDB and libvips are the next things to trim. The trimmed executable was checked against the full one: the same status on all 91 static routes (`GET` for pages and read-only APIs, `OPTIONS` for the rest, which loads a route's module without running it), a project created and opened, kept across a restart on the same port, and a shell in the terminal.
 - Pausing the terminal does not stop the shell: `Bun.Terminal` cannot stop reading, so output is held in memory until it resumes.
 - No Windows: there is no `Bun.Terminal` there.
 - `--aot` does not cross-compile ("`bun compile` only builds for the platform it runs on"): each target (macOS arm64 and x64, Linux) needs a build on that platform.

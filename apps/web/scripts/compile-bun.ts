@@ -32,7 +32,7 @@ declare const Bun: {
   Glob: new (pattern: string) => { scanSync(options: { cwd: string }): Iterable<string> };
   build(config: {
     entrypoints: string[];
-    compile: { outfile: string; aot: boolean; assets: string[] };
+    compile: { outfile: string; aot: boolean; functionSource: boolean; assets: string[] };
     plugins: { name: string; setup(build: BunPluginBuild): void }[];
   }): Promise<{ success: boolean; logs: { level: string }[] }>;
 };
@@ -208,7 +208,12 @@ function listen(server, p) {
   process.chdir(app);
   const result = await Bun.build({
     entrypoints: ["./entry.cjs", ...chunks.map((c) => `./${c}`)],
-    compile: { outfile, aot: true, assets: [...nextFiles, "public", "migrations"] },
+    // Without every function's source text: 52 MB less, and fn.toString()
+    // returns "[native code]", which nothing in the server relies on (all
+    // routes, the terminal and the -e scripts checked). Startup and memory
+    // are the same. --bytecode does not apply: it feeds the JIT, which an
+    // --aot executable does not have.
+    compile: { outfile, aot: true, functionSource: false, assets: [...nextFiles, "public", "migrations"] },
     plugins: [
       {
         name: "nexux-bun-shims",
