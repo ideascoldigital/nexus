@@ -494,3 +494,25 @@ test("the compiled server runs the scripts Nexus runs on its own runtime", () =>
   // not be compiled in.
   assert.ok(apps.includes('require("node:child_process")') && entry.includes('require("node:child_process");'));
 });
+
+test("the compiled server describes the LanceDB it leaves out the way lance-native reads it", () => {
+  const entry = read("apps/web/scripts/compile-bun.ts");
+  const native = read("packages/embeddings/src/lance-native.ts");
+  const store = read("packages/embeddings/src/store.ts");
+  // The entry writes NEXUX_LANCEDB_NATIVE; lance-native parses it and the
+  // plugin's loader dlopens its `file`.
+  assert.ok(entry.includes("process.env.NEXUX_LANCEDB_NATIVE = JSON.stringify({ ...spec, file:"));
+  assert.ok(entry.includes("process.dlopen(module, JSON.parse(process.env.NEXUX_LANCEDB_NATIVE).file)"));
+  assert.ok(native.includes("env.NEXUX_LANCEDB_NATIVE"));
+  assert.ok(
+    entry.includes("return { package: name, version: native[1], integrity: native[2], binary:"),
+    "the build no longer pins the package, version and integrity from the lockfile",
+  );
+  for (const field of ["package", "version", "integrity", "file"]) {
+    assert.ok(native.includes(`spec.${field}`), `lance-native no longer reads ${field}`);
+  }
+  // A bundle keeps a module whose first evaluation threw: LanceDB must not be
+  // imported before its native module is there.
+  const gate = store.indexOf('lanceNativeState() === "missing"');
+  assert.ok(gate > 0 && gate < store.indexOf('import("@lancedb/lancedb")'), "loadLance imports LanceDB before checking it is downloaded");
+});

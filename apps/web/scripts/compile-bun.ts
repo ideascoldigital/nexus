@@ -24,7 +24,14 @@ import path from "node:path";
 
 // What this script uses of Bun, so it typechecks with the app (no @types/bun).
 interface BunPluginBuild {
-  onResolve(options: { filter: RegExp }, callback: (args: { path: string }) => { path: string }): void;
+  onResolve(
+    options: { filter: RegExp },
+    callback: (args: { path: string }) => { path: string; namespace?: string },
+  ): void;
+  onLoad(
+    options: { filter: RegExp; namespace: string },
+    callback: (args: { path: string }) => { contents: string; loader: "js" },
+  ): void;
 }
 declare const Bun: {
   version: string;
@@ -44,6 +51,26 @@ const SHIMS: Record<string, string> = {
   "better-sqlite3": path.join(WORKSPACE_ROOT, "packages/db/src/better-sqlite3-bun.ts"),
   "node-pty": path.join(WORKSPACE_ROOT, "packages/terminal/src/node-pty-bun.ts"),
 };
+
+/**
+ * LanceDB's native module for this platform (~93 MB, only the semantic index
+ * uses it) stays out of the executable, which downloads it on demand
+ * (packages/embeddings/src/lance-native.ts). The lockfile pins the version
+ * and the integrity the download is checked against. Null where the lockfile
+ * has no build for this platform (Intel Macs): the module is then left as the
+ * bundler finds it.
+ */
+function lanceNativePackage() {
+  const suffix = process.platform === "linux" ? `linux-${process.arch}-gnu` : `${process.platform}-${process.arch}`;
+  const name = `@lancedb/lancedb-${suffix}`;
+  const lock = readFileSync(path.join(WORKSPACE_ROOT, "pnpm-lock.yaml"), "utf8");
+  const entry = (pkg: string) =>
+    lock.match(new RegExp(`^  '${pkg}@([^']+)':\\n    resolution: \\{integrity: (sha512-[^}]+)\\}`, "m"));
+  const native = entry(name);
+  const main = entry("@lancedb/lancedb");
+  if (!native || native[1] !== main?.[1]) return null;
+  return { package: name, version: native[1], integrity: native[2], binary: `lancedb.${suffix}.node` };
+}
 
 const args = process.argv.slice(2);
 const skipBuild = args.includes("--skip-build");
@@ -93,6 +120,8 @@ try {
   // "[nexux] listening on <port>".
   // As build-sidecar.ts's build-info.json: CI's tag builds pass NEXUX_VERSION,
   // and only those are releases, which update themselves.
+  const lance = lanceNativePackage();
+  if (!lance) console.warn("no LanceDB build for this platform in the lockfile: the semantic index stays as bundled");
   const buildInfo = {
     version:
       process.env.NEXUX_VERSION?.replace(/^v/, "") ||
@@ -128,11 +157,20 @@ const os = require("os");
 const http = require("http");
 const requiredServerFiles = require("./.next/required-server-files.json");
 const buildInfo = ${JSON.stringify(buildInfo)};
+const lance = ${JSON.stringify(lance)};
 
 if (!process.env.DATABASE_URL) {
   const dataDir = process.env.NEXUX_DATA_DIR || path.join(os.homedir(), ".nexux");
   fs.mkdirSync(dataDir, { recursive: true });
   process.env.DATABASE_URL = "file:" + path.join(dataDir, "nexux.db");
+}
+// Where LanceDB's native module is downloaded to and loaded from, as the
+// build pinned it (packages/embeddings/src/lance-native.ts).
+if (lance) {
+  const dataDir = process.env.NEXUX_DATA_DIR || path.join(os.homedir(), ".nexux");
+  const { binary, ...spec } = lance;
+  const folder = spec.package.replace("@lancedb/", "") + "-" + spec.version;
+  process.env.NEXUX_LANCEDB_NATIVE = JSON.stringify({ ...spec, file: path.join(dataDir, "modules", folder, binary) });
 }
 if (!process.env.NEXUX_MIGRATIONS_DIR || !fs.existsSync(process.env.NEXUX_MIGRATIONS_DIR)) {
   process.env.NEXUX_MIGRATIONS_DIR = path.join(__dirname, "migrations");
@@ -220,6 +258,24 @@ function listen(server, p) {
         setup(build) {
           build.onResolve({ filter: /^(better-sqlite3|node-pty)$/ }, ({ path: name }) => ({
             path: SHIMS[name],
+          }));
+          // sharp (with libvips, ~17 MB) only serves /_next/image, which the
+          // native build turns off (images.unoptimized). Next requires it in a
+          // try, so a module that throws is the same as sharp not installed.
+          // Loaded from the download instead of compiled in. Only evaluated
+          // once the file is there: loadLance() checks first.
+          if (lance) {
+            const pkg = new RegExp(`^${lance.package.replace(/[/.-]/g, "\\$&")}$`);
+            build.onResolve({ filter: pkg }, ({ path: name }) => ({ path: name, namespace: "nexux-lancedb" }));
+            build.onLoad({ filter: /.*/, namespace: "nexux-lancedb" }, () => ({
+              contents: "process.dlopen(module, JSON.parse(process.env.NEXUX_LANCEDB_NATIVE).file);",
+              loader: "js",
+            }));
+          }
+          build.onResolve({ filter: /^sharp$/ }, ({ path: name }) => ({ path: name, namespace: "nexux-absent" }));
+          build.onLoad({ filter: /.*/, namespace: "nexux-absent" }, ({ path: name }) => ({
+            contents: `throw new Error(${JSON.stringify(`${name} is not in this executable`)});`,
+            loader: "js",
           }));
         },
       },
