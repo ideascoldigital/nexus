@@ -17,6 +17,15 @@
 //! What it shows is somebody else's site. Its label is `preview`, and every
 //! capability names the `main` window, so nothing of the IPC reaches it.
 //!
+//! Profiles and remote control (D-142). A profile is a cookie store of its own
+//! (`data_store_identifier`, macOS 14+): sign-ins of one do not reach another.
+//! The empty profile is the app's own store (D-140's behaviour); `incognito` is
+//! a store that lives only as long as its window. Each profile has a window of
+//! its own, kept loaded while hidden; switching shows one and hides the rest.
+//! `preview_eval` runs a script in the page and gets its answer back by
+//! navigating to `nexuxctl://…`, which `on_navigation` takes and cancels — a
+//! webview's `eval` returns nothing, and the site has no IPC to answer with.
+//!
 //! macOS only for now: a child window follows its parent there. On Windows and
 //! Linux it does not (and Wayland places no window at all), so those keep the
 //! panel's notice and the system browser.
@@ -24,14 +33,18 @@
 use tauri::{AppHandle, Url};
 
 #[cfg(target_os = "macos")]
-use std::sync::Mutex;
+use std::{collections::HashMap, sync::Mutex};
 #[cfg(target_os = "macos")]
 use tauri::{
     webview::PageLoadEvent, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
 };
 
+/// Every window of the preview starts with this; none is `main`, so no
+/// capability reaches any of them.
 pub const LABEL: &str = "preview";
+const INCOGNITO: &str = "incognito";
+const CTL_SCHEME: &str = "nexuxctl";
 #[cfg(not(target_os = "macos"))]
 const UNSUPPORTED: &str = "the preview window is not available on this system";
 
@@ -51,11 +64,22 @@ struct Shown {
     url: Url,
     rect: Rect,
     visible: bool,
+    /// Which profile's window is on the panel ("" the app's own, "incognito", or a name).
+    profile: String,
 }
 
 #[cfg(target_os = "macos")]
 #[derive(Default)]
-pub struct PreviewState(Mutex<Option<Shown>>);
+struct Inner {
+    shown: Option<Shown>,
+    /// profile → the label of its window.
+    windows: HashMap<String, String>,
+    made: u32,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub struct PreviewState(Mutex<Inner>);
 
 #[cfg(not(target_os = "macos"))]
 #[derive(Default)]
@@ -74,6 +98,64 @@ pub fn site_url(raw: &str) -> Result<Url, String> {
 #[cfg(any(target_os = "macos", test))]
 fn may_navigate(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "about" | "blob" | "data")
+}
+
+/// A profile's name as the page may send it: short, plain, never empty by accident.
+#[cfg(any(target_os = "macos", test))]
+fn clean_profile(raw: Option<String>) -> String {
+    let name: String = raw
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        .take(40)
+        .collect();
+    name
+}
+
+/// A name as the 16 bytes a cookie store is identified by: the same name, the
+/// same store, every launch. Two FNV-1a passes, the second seeded differently.
+#[cfg(any(target_os = "macos", test))]
+fn store_id(name: &str) -> [u8; 16] {
+    let pass = |seed: u64| {
+        let mut h = seed;
+        for b in name.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h.to_be_bytes()
+    };
+    let (a, b) = (pass(0xcbf29ce484222325), pass(0x9e3779b97f4a7c15));
+    let mut id = [0u8; 16];
+    id[..8].copy_from_slice(&a);
+    id[8..].copy_from_slice(&b);
+    id
+}
+
+/// What a script sent back: `nexuxctl://r/<id>?d=<json>` → (id, json).
+#[cfg(any(target_os = "macos", test))]
+fn ctl_answer(url: &Url) -> Option<(String, String)> {
+    if url.scheme() != CTL_SCHEME {
+        return None;
+    }
+    let id = url.path().trim_start_matches('/').to_string();
+    let data = url.query_pairs().find(|(k, _)| k == "d").map(|(_, v)| v.into_owned())?;
+    Some((id, data))
+}
+
+/// The script run for `preview_eval`: the page's own code, awaited, its answer
+/// (or its error) sent back as JSON through the navigation channel.
+#[cfg(any(target_os = "macos", test))]
+fn wrap_script(id: &str, script: &str) -> Result<String, String> {
+    let id = serde_json::to_string(id).map_err(|e| e.to_string())?;
+    // The script is spliced in as code, not passed to `eval`: a site's CSP can
+    // forbid eval, and cannot forbid what the shell itself runs.
+    Ok(format!(
+        "(async()=>{{let r;try{{const v=await ({script}\n);let j;try{{j=JSON.stringify(v===undefined?null:v)}}catch(e){{j=JSON.stringify(String(v))}}\
+         if(j&&j.length>200000)j=JSON.stringify(j.slice(0,200000)+'…');r='{{\"ok\":true,\"value\":'+(j===undefined?'null':j)+'}}'}}\
+         catch(e){{r=JSON.stringify({{ok:false,error:String(e&&e.message||e)}})}}\
+         window.location.href='{CTL_SCHEME}://r/'+encodeURIComponent({id})+'?d='+encodeURIComponent(r)}})()"
+    ))
 }
 
 /// A rectangle of the main window's content, in its logical pixels, as a place
@@ -130,9 +212,10 @@ fn lay(window: &WebviewWindow, position: (i32, i32), size: (u32, u32)) -> Result
 }
 
 /// Show `url` in the preview, laid over a rectangle of the main window's
-/// content (logical pixels, zoom already applied by the page). One command for
-/// "open", "go there" and "move": the page calls it whenever any of the three
-/// changed, and two calls can never be told in the wrong order.
+/// content (logical pixels, zoom already applied by the page), in the window of
+/// `profile`. One command for "open", "go there" and "move": the page calls it
+/// whenever any of the three changed, and two calls can never be told in the
+/// wrong order.
 #[tauri::command]
 pub async fn preview_show(
     app: AppHandle,
@@ -141,37 +224,61 @@ pub async fn preview_show(
     y: f64,
     width: f64,
     height: f64,
+    profile: Option<String>,
 ) -> Result<(), String> {
     let url = site_url(&url)?;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, url, x, y, width, height);
+        let _ = (app, url, x, y, width, height, profile);
         Err(UNSUPPORTED.into())
     }
     #[cfg(target_os = "macos")]
     {
         let rect = (x, y, width, height);
+        let profile = clean_profile(profile);
         let main = main_window(&app)?;
         let (position, size) = place_of(&main, rect)?;
         let state = app.state::<PreviewState>();
         // Held to the end: a second call while the window is being made would
         // make it twice.
-        let mut shown = state.0.lock().unwrap();
-        let before = shown.replace(Shown { url: url.clone(), rect, visible: true });
+        let mut inner = state.0.lock().unwrap();
+        let before = inner.shown.replace(Shown { url: url.clone(), rect, visible: true, profile: profile.clone() });
 
-        let window = match app.get_webview_window(LABEL) {
+        // Another profile's window was on the panel: take it off. An incognito
+        // one is closed for good, which is what makes it incognito.
+        if let Some(prev) = before.as_ref().filter(|s| s.profile != profile) {
+            if let Some(label) = inner.windows.get(&prev.profile).cloned() {
+                if let Some(old) = app.get_webview_window(&label) {
+                    if prev.visible {
+                        tie(&app, &main, &old, false)?;
+                    }
+                    if prev.profile == INCOGNITO {
+                        let _ = old.destroy();
+                        inner.windows.remove(INCOGNITO);
+                    }
+                }
+            }
+        }
+        let visible_before = before.as_ref().is_some_and(|s| s.visible && s.profile == profile);
+
+        let existing = inner.windows.get(&profile).and_then(|label| app.get_webview_window(label));
+        let window = match existing {
             Some(window) => {
                 // Already there (a redirect or a followed link, echoed back by
                 // the address bar), or already asked for: nothing to load again.
                 let there = window.url().map(|now| now == url).unwrap_or(false);
-                if !there && before.as_ref().map(|s| &s.url) != Some(&url) {
+                let asked = before.as_ref().filter(|s| s.profile == profile).map(|s| &s.url) == Some(&url);
+                if !there && !asked {
                     window.navigate(url).map_err(|e| e.to_string())?;
                 }
                 window
             }
             None => {
+                inner.made += 1;
+                let label = format!("{LABEL}-{}", inner.made);
                 let teller = app.clone();
-                WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(url))
+                let answerer = app.clone();
+                let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
                     .title("Preview")
                     .decorations(false)
                     .shadow(false)
@@ -183,7 +290,22 @@ pub async fn preview_show(
                     // A click on the site acts, as a click on the rest of the
                     // panel does; without it the first one only woke the window.
                     .accept_first_mouse(true)
-                    .on_navigation(may_navigate)
+                    .on_navigation(move |next| {
+                        // A script's answer: handed to Nexus's page, never followed.
+                        if let Some((id, data)) = ctl_answer(next) {
+                            if let (Ok(id), Ok(data), Some(main)) = (
+                                serde_json::to_string(&id),
+                                serde_json::to_string(&data),
+                                answerer.get_webview_window("main"),
+                            ) {
+                                let _ = main.eval(format!(
+                                    "window.__nexuxPreviewResult && window.__nexuxPreviewResult({id},{data})"
+                                ));
+                            }
+                            return false;
+                        }
+                        may_navigate(next)
+                    })
                     .on_page_load(move |_preview, payload| {
                         if !matches!(payload.event(), PageLoadEvent::Finished) {
                             return;
@@ -197,17 +319,32 @@ pub async fn preview_show(
                                 "window.__nexuxPreviewAt && window.__nexuxPreviewAt({at})"
                             ));
                         }
-                    })
-                    .build()
-                    .map_err(|e| e.to_string())?
+                    });
+                builder = if profile == INCOGNITO {
+                    builder.incognito(true)
+                } else if profile.is_empty() {
+                    builder
+                } else {
+                    builder.data_store_identifier(store_id(&profile))
+                };
+                let window = builder.build().map_err(|e| e.to_string())?;
+                inner.windows.insert(profile.clone(), label);
+                window
             }
         };
         lay(&window, position, size)?;
-        if !before.is_some_and(|s| s.visible) {
+        if !visible_before {
             tie(&app, &main, &window, true)?;
         }
         Ok(())
     }
+}
+
+/// The window on the panel, if any: its profile's.
+#[cfg(target_os = "macos")]
+fn current_window(app: &AppHandle, inner: &Inner) -> Option<WebviewWindow> {
+    let profile = &inner.shown.as_ref()?.profile;
+    app.get_webview_window(inner.windows.get(profile)?)
 }
 
 /// Tie the preview to the main window, which also puts it on screen above it
@@ -245,14 +382,15 @@ pub fn follow_main(app: &AppHandle) {
     let state = app.state::<PreviewState>();
     // Never waited for: this runs on the main thread, which `preview_show`
     // needs while it holds the lock. The page's next report places it anyway.
-    let Ok(shown) = state.0.try_lock() else {
+    let Ok(inner) = state.0.try_lock() else {
         return;
     };
-    let Some(rect) = shown.as_ref().filter(|s| s.visible).map(|s| s.rect) else {
+    let Some(rect) = inner.shown.as_ref().filter(|s| s.visible).map(|s| s.rect) else {
         return;
     };
-    drop(shown);
-    let (Some(window), Some(main)) = (app.get_webview_window(LABEL), app.get_webview_window("main")) else {
+    let window = current_window(app, &inner);
+    drop(inner);
+    let (Some(window), Some(main)) = (window, app.get_webview_window("main")) else {
         return;
     };
     if let Ok((position, size)) = place_of(&main, rect) {
@@ -270,15 +408,14 @@ pub async fn preview_hide(app: AppHandle) -> Result<(), String> {
     let _ = app;
     #[cfg(target_os = "macos")]
     {
-        let was = {
+        let window = {
             let state = app.state::<PreviewState>();
-            let mut shown = state.0.lock().unwrap();
-            shown.as_mut().map(|s| std::mem::replace(&mut s.visible, false))
+            let mut inner = state.0.lock().unwrap();
+            let was = inner.shown.as_mut().map(|s| std::mem::replace(&mut s.visible, false));
+            if was == Some(true) { current_window(&app, &inner) } else { None }
         };
-        if was == Some(true) {
-            if let (Some(window), Some(main)) = (app.get_webview_window(LABEL), app.get_webview_window("main")) {
-                tie(&app, &main, &window, false)?;
-            }
+        if let (Some(window), Some(main)) = (window, app.get_webview_window("main")) {
+            tie(&app, &main, &window, false)?;
         }
     }
     Ok(())
@@ -289,10 +426,40 @@ pub async fn preview_reload(app: AppHandle) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     let _ = app;
     #[cfg(target_os = "macos")]
-    if let Some(window) = app.get_webview_window(LABEL) {
-        window.reload().map_err(|e| e.to_string())?;
+    {
+        let window = {
+            let state = app.state::<PreviewState>();
+            let inner = state.0.lock().unwrap();
+            current_window(&app, &inner)
+        };
+        if let Some(window) = window {
+            window.reload().map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
+}
+
+/// Run a script in the page of the preview (remote control, D-142). The answer
+/// does not come back from this call: it arrives through `__nexuxPreviewResult`
+/// on the main page, under `id`. Nexus's own page is the only one that can call
+/// this — the previewed site has no IPC.
+#[tauri::command]
+pub async fn preview_eval(app: AppHandle, id: String, script: String) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, id, script);
+        Err(UNSUPPORTED.into())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let window = {
+            let state = app.state::<PreviewState>();
+            let inner = state.0.lock().unwrap();
+            current_window(&app, &inner)
+        };
+        let window = window.ok_or_else(|| "the preview is not open".to_string())?;
+        window.eval(wrap_script(&id, &script)?).map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -317,6 +484,27 @@ mod tests {
         assert!(!may_navigate(&u("file:///etc/passwd")));
         assert!(!may_navigate(&u("tauri://localhost")));
         assert!(!may_navigate(&u("ipc://localhost")));
+    }
+
+    #[test]
+    fn a_profile_is_a_plain_short_name_with_a_stable_store() {
+        assert_eq!(clean_profile(Some("  Work <b>  ".into())), "Work b");
+        assert_eq!(clean_profile(None), "");
+        assert_eq!(clean_profile(Some("x".repeat(100))).len(), 40);
+        assert_eq!(store_id("work"), store_id("work"));
+        assert_ne!(store_id("work"), store_id("home"));
+    }
+
+    #[test]
+    fn a_script_answers_through_the_control_scheme_only() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert_eq!(
+            ctl_answer(&u("nexuxctl://r/abc?d=%7B%22ok%22%3Atrue%7D")),
+            Some(("abc".to_string(), "{\"ok\":true}".to_string()))
+        );
+        assert_eq!(ctl_answer(&u("https://example.com/abc?d=1")), None);
+        assert!(!may_navigate(&u("nexuxctl://r/abc?d=1")));
+        assert!(wrap_script("i\"d", "1+1").unwrap().contains("nexuxctl://r/"));
     }
 
     #[test]

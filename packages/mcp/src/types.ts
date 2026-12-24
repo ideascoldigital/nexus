@@ -317,6 +317,19 @@ export type NexuxContext = {
   terminals(projectId: string, terminalId?: string, tailLines?: number): Promise<unknown>;
   /** Start a repository's long-running command on this Mac, in the Processes tab. Only the Nexus chat. */
   runLocal(input: { projectId: string; repo: string; command: string; label?: string }): Promise<unknown>;
+  /** Drive the integrated browser (the Preview panel, desktop app). Only the Nexus chat. */
+  browser(call: {
+    projectId: string;
+    action: "status" | "open" | "snapshot" | "click" | "type" | "eval" | "reload" | "back";
+    url?: string;
+    profile?: string;
+    ref?: number;
+    selector?: string;
+    text?: string;
+    target?: string;
+    script?: string;
+    submit?: boolean;
+  }): Promise<unknown>;
   /** Stop one of those processes. Only the Nexus chat. */
   stopLocal(projectId: string, processId: string): Promise<unknown>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;

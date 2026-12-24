@@ -119,7 +119,17 @@ export async function openOutside(
  * sidecar's page, waiting for it left every outward link dead — the very thing
  * this exists to prevent.
  */
-export function installExternalLinkBridge(opts: { native?: boolean } = {}): () => void {
+export function installExternalLinkBridge(
+  opts: {
+    native?: boolean;
+    /**
+     * First say on a link: true when something else took it (the integrated
+     * browser, or a question to the user), so it is not sent to the system's.
+     * Only http(s) is asked; mailto and tel always go to the system.
+     */
+    intercept?: (url: string) => boolean;
+  } = {},
+): () => void {
   const invoke = shell();
   if (!invoke && !opts.native) return () => {};
   const onClick = (event: MouseEvent) => {
@@ -137,6 +147,7 @@ export function installExternalLinkBridge(opts: { native?: boolean } = {}): () =
     );
     if (!url) return;
     event.preventDefault();
+    if (/^https?:/i.test(url) && opts.intercept?.(url)) return;
     void openOutside(url, invoke);
   };
   // Capture: no handler below can swallow the click before it is seen.

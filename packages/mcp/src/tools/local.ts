@@ -1,4 +1,4 @@
-import { asObject, optionalInt, optionalString, requiredString } from "../args";
+import { asObject, optionalInt, optionalString, requiredEnum, requiredString } from "../args";
 import type { ToolDefinition } from "../types";
 
 /**
@@ -106,4 +106,67 @@ export const stopLocal: ToolDefinition<{ projectId: string; processId: string }>
   run: (ctx, a) => ctx.stopLocal(a.projectId, a.processId),
 };
 
-export const LOCAL_TOOLS = [localProcesses, terminals, runLocal, stopLocal];
+export const BROWSER_ACTIONS = ["status", "open", "snapshot", "click", "type", "eval", "reload", "back"] as const;
+export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
+export type BrowserCall = {
+  projectId: string;
+  action: BrowserAction;
+  url?: string;
+  profile?: string;
+  ref?: number;
+  selector?: string;
+  text?: string;
+  target?: string;
+  script?: string;
+  submit?: boolean;
+};
+
+export const browser: ToolDefinition<BrowserCall> = {
+  name: "nexux_browser",
+  description:
+    "Drive Nexus's integrated browser (the project's Preview panel) the way a person would, to try an app or a page: open an address, read what is on it, click, type, run a script. " +
+    "Only in the Nexus desktop app on macOS, and the browser is only there while Nexus is open; if it is not attached the call says so — then use Bash or the user's own tools instead. " +
+    "Actions: status (where it is now); open (url, optional profile: omit for the panel's own, \"incognito\" for a throwaway one with no cookies, or a profile name — each profile keeps its own sign-ins); " +
+    "snapshot (url, title, the page's text and its clickable/typable elements, each with a ref); click (ref from the snapshot, or selector, or the element's visible text); " +
+    "type (ref|selector|text to find the field, plus text to put in it; submit:true presses Enter); eval (script: one expression such as document.title, or statements with return; the value comes back as JSON); reload; back. " +
+    "Take a snapshot after open/click to see the result — refs change when the page does. This is the user's real browser session: never sign in as them or submit anything they did not ask for.",
+  scope: "projects:write",
+  inputSchema: {
+    type: "object",
+    properties: {
+      projectId: { type: "string" },
+      action: { type: "string", enum: [...BROWSER_ACTIONS] },
+      url: { type: "string", description: "For open: http or https" },
+      profile: { type: "string", description: "For open: \"incognito\" or a profile name; omit for the panel's current one" },
+      ref: { type: "number", description: "For click/type: the ref of an element from the last snapshot" },
+      selector: { type: "string", description: "For click/type: a CSS selector" },
+      text: { type: "string", description: "For click: the element's visible text. For type: what to type" },
+      target: { type: "string", description: "For type: the visible text/label of the field to find (instead of ref or selector)" },
+      script: { type: "string", description: "For eval" },
+      submit: { type: "boolean", description: "For type: press Enter after typing" },
+    },
+    required: ["projectId", "action"],
+    additionalProperties: false,
+  },
+  parse: (raw) => {
+    const o = asObject(raw);
+    const action = requiredEnum(o, "action", BROWSER_ACTIONS);
+    const ref = typeof o.ref === "number" && Number.isInteger(o.ref) ? o.ref : undefined;
+    return {
+      projectId: requiredString(o, "projectId"),
+      action,
+      url: optionalString(o, "url"),
+      profile: optionalString(o, "profile"),
+      ref,
+      selector: optionalString(o, "selector"),
+      text: optionalString(o, "text"),
+      // For `type`, the field is found by ref, selector or this label; `text` is what is typed.
+      target: optionalString(o, "target"),
+      script: optionalString(o, "script"),
+      submit: o.submit === true,
+    };
+  },
+  run: (ctx, a) => ctx.browser(a),
+};
+
+export const LOCAL_TOOLS = [localProcesses, terminals, runLocal, stopLocal, browser];

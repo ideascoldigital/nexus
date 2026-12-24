@@ -15,6 +15,7 @@ import type {
   TaskSummary,
 } from "@nexux/mcp";
 
+import { runBrowserTool } from "@/services/browser-tool";
 import { createTask } from "@/lib/task-manager";
 import { isPlaceKind } from "@/lib/conversation-places";
 import { setProjectDefaultPlace } from "@/services/conversation-places";
@@ -396,6 +397,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       await assertProject(input.projectId);
       const p = await startRepoCommand(input);
       return { processId: p.id, pid: p.pid, label: p.label, command: p.command, message: "Started. It shows in the project's Processes tab." };
+    },
+    // The integrated browser, driven through Nexus's own page (D-142): only the Nexus chat.
+    async browser(call) {
+      if (!opts.botId) throw new Error("The integrated browser is only available in the Nexus chat.");
+      await assertProject(call.projectId);
+      return runBrowserTool(call);
     },
     async stopLocal(projectId: string, processId: string) {
       if (!opts.botId) throw new Error("Stopping processes on this Mac is only available in the Nexus chat.");
