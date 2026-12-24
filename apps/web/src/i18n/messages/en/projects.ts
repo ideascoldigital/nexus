@@ -69,6 +69,7 @@ export const projects = {
   folderNoMatches: 'No folder here matches "{name}"',
   folderNoSuchFolder: "No such folder",
   folderTypeHint: "Tab completes · ↑↓ choose",
+  folderFound: "Folder found",
   folderSelectThis: "Select this folder",
   // project-setup-checklist
   checklistTitle: "Setup checklist",

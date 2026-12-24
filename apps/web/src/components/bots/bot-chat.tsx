@@ -6,7 +6,10 @@
 
 import {
   Fragment,
+  createContext,
   memo,
+  useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -25,6 +28,7 @@ import {
   Clock,
   Copy,
   FileText,
+  Quote,
   Globe,
   Hand,
   Loader2,
@@ -425,12 +429,30 @@ export function BotChat({
     });
   };
 
+  // A quote goes after what is already written, in its own paragraph, and the
+  // caret lands under it. Stable, so the bubbles do not redraw on every keystroke.
+  const quoteInto = useRef<(text: string) => void>(() => undefined);
+  quoteInto.current = (text) => {
+    if (!text.trim()) return;
+    const next = `${prompt.trimEnd() ? `${prompt.trimEnd()}\n\n` : ""}${quoteBlock(text)}\n\n`;
+    setPrompt(next);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.length, next.length);
+      el.scrollTop = el.scrollHeight;
+    });
+  };
+  const quote = useCallback((text: string) => quoteInto.current(text), []);
+
   const addFiles = (list: Iterable<File>) => {
     const err = files.add(list);
     if (err) toast({ title: err, variant: "destructive" });
   };
 
   return (
+    <QuoteContext.Provider value={quote}>
     <section
       className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       onDragEnter={(e) => {
@@ -916,6 +938,7 @@ export function BotChat({
         onConfirm={() => removeChat.mutate()}
       />
     </section>
+    </QuoteContext.Provider>
   );
 }
 
@@ -986,6 +1009,26 @@ function CurrentStep({ step }: { step: BotStep }) {
   );
 }
 
+/**
+ * Quoting (reply to a part of the conversation): a bubble hands its text, or
+ * the part of it that is selected, to the composer as a Markdown quote.
+ * Null outside a chat that has a composer.
+ */
+const QuoteContext = createContext<((text: string) => void) | null>(null);
+
+/** Longer than this is cut: a quote points at the passage, it does not repeat a page. */
+const QUOTE_MAX = 1200;
+
+/** `text` as a Markdown quote, ready to be written after what is already in the composer. */
+export function quoteBlock(text: string): string {
+  const clean = text.replace(/\r\n/g, "\n").trim();
+  const cut = clean.length > QUOTE_MAX ? `${clean.slice(0, QUOTE_MAX).trimEnd()}…` : clean;
+  return cut
+    .split("\n")
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .join("\n");
+}
+
 /** Silent on purpose: a toast for every copy would be noise in a chat. */
 function copyToClipboard(text: string | null | undefined) {
   if (!text?.trim()) return;
@@ -1016,9 +1059,20 @@ function Bubble({
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+  const quote = useContext(QuoteContext);
+  // What was selected in this bubble when the menu opened (opening it can
+  // clear the selection): quoted instead of the whole message.
+  const selected = useRef("");
+  const rememberSelection = () => {
+    const sel = window.getSelection();
+    const inside = sel && !sel.isCollapsed && body.current && sel.anchorNode && body.current.contains(sel.anchorNode);
+    selected.current = inside ? sel.toString() : "";
+  };
+  const quoteIt = () => quote?.(selected.current.trim() || copyText || body.current?.innerText || "");
   const bubble = (
     <div
       ref={body}
+      onContextMenu={rememberSelection}
       className={cn(
         // A long unbroken string (an id, a URL, a raw error) wraps inside the
         // bubble instead of running out of it.
@@ -1028,6 +1082,21 @@ function Bubble({
       )}
     >
       {children}
+      {copyable && quote && (
+        <button
+          type="button"
+          onClick={() => {
+            selected.current = "";
+            rememberSelection();
+            quoteIt();
+          }}
+          aria-label={t("chatQuote")}
+          title={t("chatQuote")}
+          className="absolute -top-2.5 right-5 flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover/bubble:opacity-100 hover:text-foreground focus-visible:opacity-100"
+        >
+          <Quote className="h-3.5 w-3.5" />
+        </button>
+      )}
       {copyable && (
         // On hover, top right — the same copy the right-click menu offers.
         <button
@@ -1054,6 +1123,12 @@ function Bubble({
           <Copy />
           {t("chatCopyText")}
         </ContextMenuItem>
+        {quote && (
+          <ContextMenuItem onClick={quoteIt}>
+            <Quote />
+            {t("chatQuote")}
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   );

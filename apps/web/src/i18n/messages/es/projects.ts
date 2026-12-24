@@ -71,6 +71,7 @@ export const projects: typeof en = {
   folderNoMatches: 'Ninguna carpeta aquí coincide con "{name}"',
   folderNoSuchFolder: "Esa carpeta no existe",
   folderTypeHint: "Tab completa · ↑↓ elige",
+  folderFound: "Carpeta encontrada",
   folderSelectThis: "Seleccionar esta carpeta",
   // project-setup-checklist
   checklistTitle: "Checklist de configuración",
