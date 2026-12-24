@@ -25,11 +25,18 @@ export async function POST(req: NextRequest) {
   const real = await fs.promises.realpath(expandHome(body.path.trim())).catch(() => null);
   if (!real) return NextResponse.json({ error: "That file is not on this machine" }, { status: 404 });
 
-  const [projects, repos] = await Promise.all([
+  // A conversation's git worktree lives outside the project's folder, and the
+  // chat links to files in it, so it counts as the project's too.
+  const [projects, repos, trees] = await Promise.all([
     prisma.project.findMany({ where: { workspacePath: { not: null } }, select: { workspacePath: true } }),
     prisma.repository.findMany({ where: { localPath: { not: null } }, select: { localPath: true } }),
+    prisma.botConversation.findMany({ where: { worktreePath: { not: null } }, select: { worktreePath: true } }),
   ]);
-  const roots = [...projects.map((p) => p.workspacePath!), ...repos.map((r) => r.localPath!)].map((r) =>
+  const roots = [
+    ...projects.map((p) => p.workspacePath!),
+    ...repos.map((r) => r.localPath!),
+    ...trees.map((c) => c.worktreePath!),
+  ].map((r) =>
     path.resolve(expandHome(r)),
   );
   const realRoots = await Promise.all(roots.map((r) => fs.promises.realpath(r).catch(() => null)));

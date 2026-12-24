@@ -117,6 +117,7 @@ export const bots: typeof en = {
   modelNoMatch: "Ningún modelo coincide.",
   modelReasoning: "Razonamiento",
   modelAppliesNext: "Aplica desde el próximo mensaje.",
+  modelAccount: "Cuenta de Claude",
   // bot-call-rules
   callsSaveFailed: "No se pudo guardar",
   callsSetUp: "Configura las llamadas en Ajustes → Canales → Llamadas, y este bot podrá llamarte.",
