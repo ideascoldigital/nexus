@@ -168,13 +168,9 @@ team after the fact still means the folder.
 
 ```bash
 pnpm install
+pnpm db:migrate
 pnpm dev          # Nexus on http://localhost:3333
 ```
-
-`pnpm dev` runs on its own database (`apps/web/data/dev.db`) and data folder
-(`~/.nexux-dev`), migrated on every start, so it never collides with an installed
-Nexus app (instance lock, Telegram poller, scheduler). It starts empty; the
-installed app keeps its own data.
 
 Desktop: `pnpm dev:native` (dev) · `pnpm build:native` (bundle into
 `apps/native/src-tauri/target/release/bundle/`).

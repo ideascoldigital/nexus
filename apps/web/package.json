@@ -4,9 +4,9 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
-    "dev": "pnpm db:migrate:dev && cross-env NEXUX_DATA_DIR=$HOME/.nexux-dev DATABASE_URL=file:./data/dev.db NEXUX_WEB_ORIGIN=http://localhost:3333 next dev --turbopack -H 127.0.0.1 -p 3333",
-    "dev:next": "pnpm db:migrate:dev && cross-env NEXUX_DATA_DIR=$HOME/.nexux-dev DATABASE_URL=file:./data/dev.db NEXUX_WEB_ORIGIN=http://localhost:3333 next dev --turbopack -H 127.0.0.1 -p 3333",
-    "dev:native": "pnpm db:migrate:dev && cross-env NEXUX_DATA_DIR=$HOME/.nexux-dev DATABASE_URL=file:./data/dev.db NEXUX_OPEN_URL=1 NEXUX_WEB_ORIGIN=http://localhost:3100 NEXUX_TERMINAL_PORT=3102 next dev --turbopack -H 127.0.0.1 -p 3100",
+    "dev": "cross-env NEXUX_WEB_ORIGIN=http://localhost:3333 next dev --turbopack -H 127.0.0.1 -p 3333",
+    "dev:next": "cross-env NEXUX_WEB_ORIGIN=http://localhost:3333 next dev --turbopack -H 127.0.0.1 -p 3333",
+    "dev:native": "cross-env NEXUX_OPEN_URL=1 NEXUX_WEB_ORIGIN=http://localhost:3100 NEXUX_TERMINAL_PORT=3102 next dev --turbopack -H 127.0.0.1 -p 3100",
     "dev:terminal": "pnpm --filter @nexux/terminal dev:terminal",
     "dev:server": "pnpm --filter @nexux/terminal dev:server",
     "build": "next build",
@@ -17,7 +17,6 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "test:coverage": "tsx --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-exclude=\"**/generated/**\" --test-coverage-lines=75 --test-coverage-branches=83 --test-coverage-functions=72 \"src/**/*.test.ts\"",
     "db:migrate": "pnpm --filter @nexux/db db:migrate",
-    "db:migrate:dev": "cross-env DATABASE_URL=file:./data/dev.db pnpm db:migrate",
     "stack:backfill-phases": "tsx --env-file=.env scripts/backfill-phases.ts",
     "db:generate": "pnpm --filter @nexux/db generate"
   },
