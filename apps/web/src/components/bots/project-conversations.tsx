@@ -1,12 +1,12 @@
 "use client";
 
-// A project chat's conversations (spec 44): the list under the project in the
-// inbox — dots, groups, Done — the switcher next to the chat's name, and the
-// place chip in the composer.
+// A project chat's conversations (spec 44): the list — dots, groups, Done —
+// opened from the ▾ next to the chat's name, and the place chip in the
+// composer. The inbox shows the project as one row, never its conversations.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Box, Check, CheckCheck, Cloud, Laptop, Link2, MonitorPlay, ChevronDown, ChevronRight, FolderInput, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Box, Check, CheckCheck, Cloud, Laptop, Link2, MessagesSquare, MonitorPlay, ChevronDown, ChevronRight, FolderInput, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -22,12 +22,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
 import type { ConversationState } from "@/lib/bot-conversations";
 import { botLink } from "@/lib/bot-handoffs";
+import { BOTS_KEYS } from "@/lib/bot-layout";
 import { copyText } from "@/lib/clipboard";
 import { isPlaceKind, samePlace, type Place, type PlaceOption, type Unavailable } from "@/lib/conversation-places";
 import { cn } from "@/lib/utils";
@@ -191,9 +193,9 @@ function NameDialog({
 }
 
 /**
- * Under an unfolded project in the inbox: its open conversations (no group
- * first, then each group), then Done, folded by default; and a row to start a
- * new one, with ✓✓ beside it.
+ * A project's conversations, in the ▾ beside the chat's name: the open ones
+ * (no group first, then each group), then Done, folded by default; and a row
+ * to start a new one, with ✓✓ beside it.
  */
 export function ConversationList({
   bot,
@@ -202,6 +204,8 @@ export function ConversationList({
   onPick,
   toggled,
   onToggleGroup,
+  className,
+  listClassName,
 }: {
   bot: BotListItem;
   conversations: BotConversation[];
@@ -210,6 +214,9 @@ export function ConversationList({
   /** Group keys whose fold the viewer flipped from its default. */
   toggled: string[];
   onToggleGroup: (key: string) => void;
+  className?: string;
+  /** Around the conversations only, so a long list scrolls under a fixed "New conversation". */
+  listClassName?: string;
 }) {
   const t = useT("bots");
   const { toast } = useToast();
@@ -331,7 +338,8 @@ export function ConversationList({
   const doneKey = `${bot.id}:done`;
 
   return (
-    <div className="mb-1 ml-[30px] border-l border-border pl-1.5">
+    <div className={className}>
+      <div className={listClassName}>
       {open.filter((c) => !c.groupName).map(row)}
       {groups.map((g) => {
         const key = `${bot.id}:g:${g}`;
@@ -350,6 +358,7 @@ export function ConversationList({
           {!isClosed(doneKey, true) && done.map(row)}
         </div>
       )}
+      </div>
       <div className="flex items-center gap-1 pt-0.5">
         <button
           type="button"
@@ -407,50 +416,93 @@ export function ConversationList({
   );
 }
 
-/** The ▾ beside a project chat's name: its open conversations, and a new one. */
+/** Group keys whose fold the viewer flipped, kept per device. Read after mount, so the first render matches the server's. */
+function useToggledGroups(): [string[], (key: string) => void] {
+  const [toggled, setToggled] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(BOTS_KEYS.conversationGroupsClosed);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- stored value lands after the first render on purpose
+      if (raw) setToggled(JSON.parse(raw) as string[]);
+    } catch {
+      // blocked storage: groups start at their defaults
+    }
+  }, []);
+  const toggle = (key: string) =>
+    setToggled((prev) => {
+      const next = prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key];
+      try {
+        window.localStorage.setItem(BOTS_KEYS.conversationGroupsClosed, JSON.stringify(next));
+      } catch {
+        // blocked storage: the fold just is not remembered
+      }
+      return next;
+    });
+  return [toggled, toggle];
+}
+
+/**
+ * "Conversations", beside Details in a project chat's header: every
+ * conversation, with what each one can do. A dot on it says another
+ * conversation needs you.
+ */
 export function ConversationSwitcher({
   bot,
   conversations,
   activeId,
   onPick,
+  compact = false,
 }: {
   bot: BotListItem;
   conversations: BotConversation[];
   activeId: string | null;
   onPick: (id: string) => void;
+  /** A phone: the icon only. */
+  compact?: boolean;
 }) {
   const t = useT("bots");
-  const actions = useConversationActions(bot, onPick);
-  const open = conversations.filter((c) => !c.settledAt);
+  const [open, setOpen] = useState(false);
+  const [toggled, toggleGroup] = useToggledGroups();
+  const needYou = conversationsNeedYou(conversations, activeId);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
         render={
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size={compact ? "icon-sm" : "sm"}
+            className={cn("relative rounded-full", !compact && "px-3")}
             title={t("conversationsSwitch")}
             aria-label={t("conversationsSwitch")}
-            className="pointer-events-auto -ml-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-card/90 text-muted-foreground shadow-sm backdrop-blur transition-colors hover:bg-card hover:text-foreground"
           />
         }
       >
-        <ChevronDown className="h-3.5 w-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-72">
-        {open.map((c) => (
-          <DropdownMenuItem key={c.id} onClick={() => onPick(c.id)}>
-            <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT[c.state])} />
-            <span className="min-w-0 flex-1 truncate">{conversationTitle(c, t)}</span>
-            {c.id === activeId && <Check className="h-3.5 w-3.5" />}
-          </DropdownMenuItem>
-        ))}
-        {open.length > 0 && <DropdownMenuSeparator />}
-        <DropdownMenuItem disabled={actions.create.isPending} onClick={() => actions.create.mutate()}>
-          <Plus />
-          {t("conversationsNew")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <MessagesSquare className="h-3.5 w-3.5" />
+        {!compact && t("conversationsButton")}
+        {needYou && (
+          <span
+            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-500 ring-2 ring-background"
+            aria-label={t("inboxUnread")}
+          />
+        )}
+      </PopoverTrigger>
+      {/* Kept mounted: rename and delete open dialogs that outlive the popover. */}
+      <PopoverContent keepMounted align="end" className="w-80 gap-0 p-1.5">
+        <ConversationList
+          bot={bot}
+          conversations={conversations}
+          activeId={activeId}
+          onPick={(id) => {
+            setOpen(false);
+            onPick(id);
+          }}
+          toggled={toggled}
+          onToggleGroup={toggleGroup}
+          // Ten rows of 28px, then it scrolls.
+          listClassName="max-h-[280px] overflow-y-auto overscroll-contain"
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 

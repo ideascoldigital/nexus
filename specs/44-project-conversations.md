@@ -15,40 +15,44 @@ has a clean memory, runs in parallel with the others, and works in a place you
 can choose: this Mac, a sandbox, another machine, a computer with a screen, or
 the cloud. A conversation you finish is marked done and gets out of the way.
 None of this adds a new section to the app. The project stays one row in the
-bots list, and it unfolds to show its conversations.
+bots list; its conversations are in the chat's **Conversations** button.
 
 Scope: project chats only (`kind: "nexus"` with a `projectId`). Bots with a
 computer keep one conversation, because their single screen holds the user's
 sign-ins and two conversations would fight over the mouse. Assistants and team
-chats keep one conversation too. The sidebar pattern below (unfold, done,
-groups) is written so that it fits them unchanged if that ever changes.
+chats keep one conversation too. The list pattern below (dots, done, groups)
+is written so that it fits them unchanged if that ever changes.
 
 ## What the user sees
 
 ### The list
 
-- A project is one row, like any bot. Click it to unfold it and show its
-  conversations underneath, indented. Click it again to fold it. Folded, its
-  preview line becomes a summary ("1 working · 2 waiting for you") with the blue
-  dot when something needs attention. Each project remembers whether it is
-  folded (in `localStorage`, per device).
+- A project is one row in the inbox, like any bot, and never unfolds: the
+  inbox lists bots, not conversations. Its preview line is a summary ("1
+  working · 2 waiting for you"), with the blue dot when something needs
+  attention. Clicking it opens the chat.
+- The conversations are in **Conversations**, a button beside *Details* in
+  the chat's header (just the icon on a phone). It carries the blue dot when
+  another conversation needs you. It opens a panel with the list below: at
+  most ten rows before it scrolls, with *New conversation* fixed under it.
+  Picking a conversation closes the panel.
 - Each conversation shows one dot: **working** (blue, pulsing), **waiting for
   you** (amber: it ended asking something, `needsInput`), **finished, unread**
   (green), or **quiet**.
 - Within a group the order is attention first (waiting, finished, working,
   quiet), then most recent. It is never by creation date.
-- On hover, a conversation shows **✓** (done) and **⋯** (rename, continue in a
-  new one, move to a group, delete). On hover the project row shows **＋** (new
-  conversation) and **✓✓** (mark every finished-and-read one as done).
+- On hover, a conversation shows **✓** (done) and **⋯** (rename, copy its
+  link, move to a group, delete). Under the list are **＋** (new conversation)
+  and **✓✓** (mark every finished-and-read one as done).
 - **Groups** are named per project ("Release 1.2", "Bugs"). They are collapsible
-  headings inside the unfolded project. Conversations with no group come first.
+  headings in the list, folded per device (`localStorage`). Conversations with no group come first.
 - **Done** is a group of its own at the bottom, folded by default. Marking one
   done shows a toast with *Undo*. Writing in a done conversation reopens it.
 
 ### A conversation
 
-- The title pill reads `Schools-project / Llave SSH de omarchy ▾`. Its menu
-  switches between the project's open conversations.
+- The title pill reads `Schools-project / Llave SSH de omarchy`. Switching
+  conversations is the Conversations button's job.
 - A new conversation starts with the existing "New conversation · clean memory"
   line, then an empty chat. **It asks nothing.** It works in the project's
   default place.

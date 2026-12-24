@@ -59,7 +59,6 @@ import {
 } from "@/components/bots/project-sandbox-panel";
 import { ProjectCard } from "@/components/bots/project-card";
 import {
-  ConversationList,
   ConversationSwitcher,
   PlaceChip,
   conversationTitle,
@@ -185,13 +184,11 @@ function isUnread(bot: BotListItem, seenAt: string | undefined): boolean {
 // ---- Page ---------------------------------------------------------------------
 
 /**
- * Show this conversation when its chat opens, its project unfolded. Written to
- * storage before the stored choices load (useStored), so they pick it up.
+ * Show this conversation when its chat opens. Written to storage before the
+ * stored choices load (useStored), so they pick it up.
  */
 function rememberConversation(botId: string, conversationId: string) {
   writeJson(BOTS_KEYS.conversationOf, { ...readJson<Record<string, string>>(BOTS_KEYS.conversationOf, {}), [botId]: conversationId });
-  const open = readJson<string[]>(BOTS_KEYS.projectsOpen, []);
-  if (!open.includes(botId)) writeJson(BOTS_KEYS.projectsOpen, [...open, botId]);
 }
 
 export function BotsView() {
@@ -263,21 +260,8 @@ export function BotsView() {
     setClosedTeams(next);
     writeJson(BOTS_KEYS.teamsClosed, next);
   };
-  // A project's chat unfolds into its conversations (spec 44).
-  const [openProjects, setOpenProjects] = useStored<string[]>(BOTS_KEYS.projectsOpen, []);
+  // A project's chat is one row; its conversations are in the chat's ▾ (spec 44).
   const [conversationOf, setConversationOf] = useStored<Record<string, string>>(BOTS_KEYS.conversationOf, {});
-  const [toggledGroups, setToggledGroups] = useStored<string[]>(BOTS_KEYS.conversationGroupsClosed, []);
-  const setProjectOpen = (id: string, open: boolean) => {
-    if (openProjects.includes(id) === open) return;
-    const next = open ? [...openProjects, id] : openProjects.filter((x) => x !== id);
-    setOpenProjects(next);
-    writeJson(BOTS_KEYS.projectsOpen, next);
-  };
-  const toggleGroup = (key: string) => {
-    const next = toggledGroups.includes(key) ? toggledGroups.filter((x) => x !== key) : [...toggledGroups, key];
-    setToggledGroups(next);
-    writeJson(BOTS_KEYS.conversationGroupsClosed, next);
-  };
   /** The conversation shown for a project's chat: the one you had open, or the first that needs you. */
   const activeConversation = (b: BotListItem): string | null => {
     const list = b.conversations ?? [];
@@ -289,7 +273,6 @@ export function BotsView() {
     const next = { ...conversationOf, [botId]: conversationId };
     setConversationOf(next);
     writeJson(BOTS_KEYS.conversationOf, next);
-    setProjectOpen(botId, true);
     openBot(botId);
   };
   // A chat link clicked in a message (ChatLink): shown here, without a reload.
@@ -497,38 +480,21 @@ export function BotsView() {
                   />
                 );
               }
-              // A project's chat: one row, unfolded into its conversations.
-              const unfolded = inboxOpen && openProjects.includes(b.id);
+              // A project's chat: one row, with what its conversations are up to.
               const shown = b.id === selected?.id && !narrow ? activeConversation(b) : null;
               return (
-                <div key={b.id}>
-                  <InboxRow
-                    bot={b}
-                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
-                    collapsed={!inboxOpen}
-                    active={!narrow && b.id === selected?.id && !unfolded}
-                    unread={conversationsNeedYou(b.conversations, shown)}
-                    fold={{ open: unfolded, summary: conversationsSummary(b.conversations, t) }}
-                    onSelect={() => {
-                      if (b.id !== selected?.id || narrow) {
-                        setProjectOpen(b.id, true);
-                        openBot(b.id);
-                      } else setProjectOpen(b.id, !unfolded);
-                    }}
-                    onRename={() => setRenaming(b)}
-                    onDelete={() => setDeleting(b)}
-                  />
-                  {unfolded && (
-                    <ConversationList
-                      bot={b}
-                      conversations={b.conversations}
-                      activeId={shown}
-                      onPick={(id) => pickConversation(b.id, id)}
-                      toggled={toggledGroups}
-                      onToggleGroup={toggleGroup}
-                    />
-                  )}
-                </div>
+                <InboxRow
+                  key={b.id}
+                  bot={b}
+                  teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
+                  collapsed={!inboxOpen}
+                  active={!narrow && b.id === selected?.id}
+                  unread={conversationsNeedYou(b.conversations, shown)}
+                  summary={conversationsSummary(b.conversations, t)}
+                  onSelect={() => openBot(b.id)}
+                  onRename={() => setRenaming(b)}
+                  onDelete={() => setDeleting(b)}
+                />
               );
             };
             // Grouped only when there are two groups or more (spec 43): with no
@@ -802,13 +768,13 @@ function InboxRow({
   onSelect,
   onRename,
   onDelete,
-  fold,
+  summary,
   teamName = null,
 }: {
   /** Its team's name, for the card the pointer brings up. */
   teamName?: string | null;
-  /** A project's chat (spec 44): whether its conversations show, and its line when they do not. */
-  fold?: { open: boolean; summary: string };
+  /** A project's chat (spec 44): what its conversations are up to, in place of the last message. */
+  summary?: string;
   bot: BotListItem;
   /** The rail: just the face, with its name in the tooltip. */
   collapsed: boolean;
@@ -901,12 +867,6 @@ function InboxRow({
           <>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1 truncate text-[13.5px]">
-                {fold && (
-                  <ChevronRight
-                    className={cn("h-3 w-3 shrink-0 text-muted-foreground transition-transform", fold.open && "rotate-90")}
-                    aria-label={fold.open ? t("conversationsFold") : t("conversationsUnfold")}
-                  />
-                )}
                 <span className={cn("truncate", lead && "font-semibold")}>{bot.name}</span>
                 {lead && (
                   <span className="shrink-0 text-amber-500" title={t("inboxTeamLead")} aria-label={t("inboxTeamLead")}>
@@ -914,8 +874,8 @@ function InboxRow({
                   </span>
                 )}
               </span>
-              {fold ? (
-                !fold.open && <span className="block truncate text-[12px] text-muted-foreground">{fold.summary}</span>
+              {summary ? (
+                <span className="block truncate text-[12px] text-muted-foreground">{summary}</span>
               ) : (
               <span className={cn("block truncate text-[12px]", working ? "text-sky-400" : "text-muted-foreground")}>
                 {working ? (bot.activity === "starting" ? t("inboxWakingUp") : t("panelWorking")) : (bot.preview ?? bot.role ?? t("inboxNoMessages"))}
@@ -1264,6 +1224,7 @@ function BotWorkspace({
                 conversations={bot.conversations}
                 activeId={conversationId}
                 onPick={onPickConversation}
+                compact={narrow}
               />
             ) : null
           }

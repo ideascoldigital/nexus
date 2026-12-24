@@ -418,6 +418,7 @@ export const bots = {
   conversationsOpen: "{count} open",
   conversationsWorktreeKept: "Its worktree was kept because it has uncommitted changes.",
   conversationsSwitch: "Switch conversation",
+  conversationsButton: "Conversations",
   conversationsFailed: "Could not update the conversation",
   conversationsUnfold: "Show its conversations",
   conversationsFold: "Hide its conversations",
