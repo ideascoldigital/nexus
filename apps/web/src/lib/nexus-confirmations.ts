@@ -32,6 +32,8 @@ export function requireConfirmation(botId: string, action: { key: string; summar
   }
   const id = "act_" + randomBytes(6).toString("hex");
   byId.set(id, { id, botId, key: action.key, summary: action.summary, approved: false, at: Date.now() });
+  // The card is in the chat; the phone gets its buttons too.
+  void import("@/lib/telegram-approvals").then((m) => m.notifyConfirmation(botId, id, action.summary)).catch(() => {});
   return id;
 }
 

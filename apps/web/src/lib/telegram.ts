@@ -32,6 +32,12 @@ type TelegramUpdate = {
     chat: { id: number };
     reply_to_message?: { message_id: number; text?: string };
   };
+  /** A tap on an inline button (approvals, telegram-approvals.ts). */
+  callback_query?: {
+    id: string;
+    data?: string;
+    message?: { message_id: number; text?: string; chat: { id: number } };
+  };
 };
 
 /**
@@ -65,7 +71,7 @@ export function buildChatRoutes(
   return routes;
 }
 
-async function getBotToken(
+export async function getBotToken(
   workspaceId?: string | null,
 ): Promise<string | null> {
   return findSetting("telegram_bot_token", workspaceId);
@@ -98,7 +104,7 @@ export async function isTelegramConfigured(): Promise<boolean> {
   return projectChat !== null;
 }
 
-async function getGlobalChatId(
+export async function getGlobalChatId(
   workspaceId?: string | null,
 ): Promise<string | null> {
   return findSetting("telegram_chat_id", workspaceId);
@@ -127,11 +133,11 @@ async function getChatRoutes(): Promise<ChatRoutes> {
   );
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-async function callApi(
+export async function callApi(
   token: string,
   method: string,
   body: Record<string, unknown>,
@@ -523,11 +529,53 @@ async function handleCommand(
   ].join("\n");
 }
 
+/**
+ * A button on an approval message. Only the global chat may act: a project chat
+ * can be a group, and approving what goes out under the user's name is theirs.
+ */
+async function handleCallback(
+  token: string,
+  routes: ChatRoutes,
+  cb: NonNullable<TelegramUpdate["callback_query"]>,
+) {
+  const answer = (text: string) =>
+    callApi(token, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: true });
+  const { parseTap, applyTap } = await import("./telegram-approvals");
+  const tap = parseTap(cb.data);
+  const msg = cb.message;
+  if (!tap || !msg) {
+    await answer("Botón no reconocido.");
+    return;
+  }
+  const chatKey = String(msg.chat.id);
+  if (!routes.has(chatKey) || routes.get(chatKey) !== null) {
+    await answer("Solo el chat principal de Nexus puede aprobar.");
+    return;
+  }
+  const out = await applyTap(tap);
+  // Take the buttons off, so a second tap on the same card cannot happen.
+  if (out.ok) {
+    await callApi(token, "editMessageText", {
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: `${(msg.text ?? "").slice(0, 3500)}\n\n${out.done}`,
+      reply_markup: { inline_keyboard: [] },
+    });
+    await callApi(token, "answerCallbackQuery", { callback_query_id: cb.id, text: out.done });
+  } else {
+    await answer(out.done);
+  }
+}
+
 async function handleUpdate(
   token: string,
   routes: ChatRoutes,
   update: TelegramUpdate,
 ) {
+  if (update.callback_query) {
+    await handleCallback(token, routes, update.callback_query);
+    return;
+  }
   const msg = update.message;
   const text = msg?.text?.trim();
   if (!msg || !text) return;
@@ -615,7 +663,7 @@ export function startTelegramPoller(): void {
         const updates = (await callApi(token, "getUpdates", {
           offset,
           timeout: 50,
-          allowed_updates: ["message"],
+          allowed_updates: ["message", "callback_query"],
         })) as TelegramUpdate[] | null;
         if (!updates) {
           await sleep(5_000);
