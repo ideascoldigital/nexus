@@ -4,6 +4,7 @@
 // menu bar / tray item and the Dock badge (apps/native `set_status`). Renders
 // nothing; in a browser it does nothing at all.
 
+import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 type Shell = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -11,6 +12,17 @@ type Shell = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<
 const EVERY_MS = 5000;
 
 export function NativeStatusBridge() {
+  const router = useRouter();
+  // The menu bar popover asks the main window to open a page (a conversation).
+  useEffect(() => {
+    const go = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail;
+      if (typeof path === "string" && path.startsWith("/") && !path.startsWith("//")) router.push(path);
+    };
+    window.addEventListener("nexus:navigate", go);
+    return () => window.removeEventListener("nexus:navigate", go);
+  }, [router]);
+
   useEffect(() => {
     const shell = (window as unknown as { __TAURI_INTERNALS__?: Shell }).__TAURI_INTERNALS__;
     if (!shell) return;

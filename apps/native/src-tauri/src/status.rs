@@ -7,34 +7,22 @@
 //! draws it.
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 const TRAY_ID: &str = "status";
 const OPEN_ID: &str = "status_open";
 const QUIT_ID: &str = "status_quit";
 
-/// The row items currently in the menu, kept so a refresh can change their
-/// text in place. Replacing the whole menu every few seconds closes it under
-/// the user's pointer while it is open.
-#[derive(Default)]
-pub struct MenuRows(Mutex<Vec<(String, Option<MenuItem<tauri::Wry>>)>>);
-
-#[derive(Deserialize)]
-pub struct Line {
-    kind: String,
-    text: String,
-}
-
 #[derive(Deserialize)]
 pub struct Summary {
     title: String,
     tooltip: String,
-    lines: Vec<Line>,
     badge: u32,
 }
 
@@ -65,17 +53,132 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+const POPOVER: &str = "tray";
+const POPOVER_W: f64 = 340.0;
+const POPOVER_H: f64 = 520.0;
+
+/// When the popover last lost focus. Clicking the icon to close it blurs it
+/// first, so without this the same click would hide it and open it again.
+#[derive(Default)]
+struct LastHidden(Mutex<Option<Instant>>);
+
+/// The popover is the app's own page (/tray) in a small borderless window
+/// under the icon. It lives on the same origin as the main window.
+fn toggle_popover(app: &AppHandle, icon_x: f64, icon_bottom: f64) {
+    if let Some(w) = app.get_webview_window(POPOVER) {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+            return;
+        }
+    }
+    let recently_hidden = app
+        .state::<LastHidden>()
+        .0
+        .lock()
+        .unwrap()
+        .map(|t| t.elapsed() < Duration::from_millis(300))
+        .unwrap_or(false);
+    if recently_hidden {
+        return;
+    }
+    let Some(main) = app.get_webview_window("main") else { return };
+    let Ok(url) = main.url() else { return };
+    // Before the page is up the main window shows the bundled placeholder.
+    if url.scheme() != "http" {
+        show_main(app);
+        return;
+    }
+    let target = format!("{}/tray", url.origin().ascii_serialization());
+    let scale = main.scale_factor().unwrap_or(1.0);
+    let x = (icon_x - (POPOVER_W * scale) / 2.0).max(8.0);
+    let y = icon_bottom + 4.0 * scale;
+    let window = match app.get_webview_window(POPOVER) {
+        Some(w) => {
+            let _ = w.eval(&format!("window.location.replace({target:?})"));
+            w
+        }
+        None => {
+            let Ok(parsed) = target.parse() else { return };
+            let built = WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::External(parsed))
+                .inner_size(POPOVER_W, POPOVER_H)
+                .decorations(false)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .shadow(true)
+                .build();
+            let Ok(w) = built else { return };
+            let handle = app.clone();
+            let w2 = w.clone();
+            w.on_window_event(move |e| {
+                if let tauri::WindowEvent::Focused(false) = e {
+                    let _ = w2.hide();
+                    *handle.state::<LastHidden>().0.lock().unwrap() = Some(Instant::now());
+                }
+            });
+            w
+        }
+    };
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// The popover asks for a page of the main window ("/bots?…"): show it and
+/// have the page go there.
+#[tauri::command]
+pub fn tray_open(app: AppHandle, path: Option<String>) -> Result<(), String> {
+    if let Some(p) = app.get_webview_window(POPOVER) {
+        let _ = p.hide();
+    }
+    show_main(&app);
+    if let (Some(path), Some(main)) = (path, app.get_webview_window("main")) {
+        // Only a path of the app itself.
+        if path.starts_with('/') && !path.starts_with("//") {
+            let _ = main.eval(&format!(
+                "window.dispatchEvent(new CustomEvent('nexus:navigate', {{ detail: {path:?} }}))"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tray_quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Create the item once, at startup. It begins as just the icon and an
 /// "Open Nexus" entry; `set_status` fills it in as soon as the page is up.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    app.manage(MenuRows::default());
-    let menu = base_menu(app, &[])?;
+    app.manage(LastHidden::default());
+    // Left click opens the popover; the menu (Open / Quit) is the right click.
+    let menu = base_menu(app)?;
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(tray_icon())
         .icon_as_template(true)
         .tooltip("Nexus")
         .menu(&menu)
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                rect,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                let scale = app
+                    .get_webview_window("main")
+                    .and_then(|w| w.scale_factor().ok())
+                    .unwrap_or(1.0);
+                let pos = rect.position.to_physical::<f64>(scale);
+                let size = rect.size.to_physical::<f64>(scale);
+                toggle_popover(app, pos.x + size.width / 2.0, pos.y + size.height);
+            }
+        })
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN_ID => show_main(app),
             QUIT_ID => app.exit(0),
@@ -85,37 +188,12 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn base_menu(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<tauri::Wry>> {
+/// The right-click menu: just the two actions. What Nexus is doing is in the
+/// popover (left click).
+fn base_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
-    let mut rows = Vec::new();
-    for line in lines {
-        // Headers are labels: disabled, so the system greys them. Rows are
-        // enabled so they read at full strength; a click opens Nexus.
-        let item = match line.kind.as_str() {
-            "separator" => {
-                menu.append(&PredefinedMenuItem::separator(app)?)?;
-                None
-            }
-            "header" => {
-                let i = MenuItem::new(app, &line.text, false, None::<&str>)?;
-                menu.append(&i)?;
-                Some(i)
-            }
-            _ => {
-                let i = MenuItem::with_id(app, OPEN_ID, &line.text, true, None::<&str>)?;
-                menu.append(&i)?;
-                Some(i)
-            }
-        };
-        rows.push((line.kind.clone(), item));
-    }
-    if let Some(state) = app.try_state::<MenuRows>() {
-        *state.0.lock().unwrap() = rows;
-    }
-    if !lines.is_empty() {
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-    }
     menu.append(&MenuItem::with_id(app, OPEN_ID, "Open Nexus", true, None::<&str>)?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, QUIT_ID, "Quit Nexus", true, None::<&str>)?)?;
     Ok(menu)
 }
@@ -124,26 +202,6 @@ fn base_menu(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<tauri::Wry>>
 #[tauri::command]
 pub fn set_status(app: AppHandle, summary: Summary) -> Result<(), String> {
     let tray = app.tray_by_id(TRAY_ID).ok_or("no tray")?;
-    // Same shape as the menu on screen: update the text in place, so an open
-    // menu stays open. Only a different set of rows builds a new menu.
-    let updated = {
-        let state = app.state::<MenuRows>();
-        let rows = state.0.lock().unwrap();
-        let same_shape = rows.len() == summary.lines.len()
-            && rows.iter().zip(&summary.lines).all(|((k, _), l)| *k == l.kind);
-        if same_shape {
-            for ((_, item), line) in rows.iter().zip(&summary.lines) {
-                if let Some(item) = item {
-                    let _ = item.set_text(&line.text);
-                }
-            }
-        }
-        same_shape
-    };
-    if !updated {
-        let menu = base_menu(&app, &summary.lines).map_err(|e| e.to_string())?;
-        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
-    }
     tray.set_tooltip(Some(summary.tooltip)).map_err(|e| e.to_string())?;
     // Text beside the icon exists on macOS only; elsewhere this is a no-op.
     let title = if summary.title.is_empty() { None } else { Some(summary.title) };

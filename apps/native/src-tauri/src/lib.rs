@@ -300,6 +300,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_zoom,
             status::set_status,
+            status::tray_open,
+            status::tray_quit,
             preview::preview_show,
             preview::preview_hide,
             preview::preview_reload,

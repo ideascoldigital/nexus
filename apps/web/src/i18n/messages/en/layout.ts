@@ -394,4 +394,17 @@ export const layout = {
   projectDefinitionTagline: "phased document · live multi-agent chat",
   projectCreated: { one: "created {when} · # feature", other: "created {when} · # features" },
   projectTerminal: "Project Terminal",
+  // tray popover
+  trayWorking: { one: "# working", other: "# working" },
+  trayIdle: "Nothing running",
+  trayConversations: "CONVERSATIONS",
+  traySandboxes: "SANDBOXES",
+  trayApp: "THIS APP",
+  trayNoConversations: "No conversations yet",
+  trayNoSandboxes: "None running",
+  trayUnread: "finished · unread",
+  trayMemory: "Memory",
+  trayOpen: "Open Nexus",
+  trayQuit: "Quit",
+  trayAgo: "{when} ago",
 };
