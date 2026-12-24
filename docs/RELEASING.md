@@ -97,19 +97,29 @@ looked at the bundles.
 
 ## Pre-releases
 
-Publishing a draft **as a pre-release** keeps the desktop channels quiet:
-`bump-homebrew.yml` skips on `if: !github.event.release.prerelease`, and
-`releases/latest` ignores pre-releases, so the auto-updater does too. That is
-deliberate — `brew install --cask nexus` should not hand anyone a beta.
+To try a build before everyone gets it, tag it with a suffix: `v0.5.47-rc.1`
+(`-beta.N`, `-alpha.N` work the same). Everything else is the same flow.
 
-**But the container image does not have that nuance.** In
-`release-image.yml`, `:latest` is set by a `type=raw` line whose only
-condition is "the ref is a `v*` tag", and raw tags are not subject to
-metadata-action's prerelease filtering. So pushing `v0.3.6-rc1` *moves GHCR's
-`:latest`* onto the release candidate, and the next Nexus host to provision
-pulls it. If you need to exercise the tag pipeline without touching what hosts
-pull, run **Release server image** manually with `push: false`, or accept the
-image move knowingly.
+```bash
+git tag v0.5.47-rc.1 && git push origin v0.5.47-rc.1
+```
+
+`release-native.yml` sees the `-` in the tag and makes the draft a **prerelease**.
+Publish the draft when its bundles are attached and smoke-tested. Then:
+
+- `releases/latest` ignores it, so the statusbar badge and the auto-updater never
+  offer it; `bump-homebrew.yml` skips it (`!release.prerelease`).
+- `release-image.yml` does not move `:latest` (the raw `latest` tag is off when
+  the tag has a `-`) — hosts keep pulling the last stable image. The rc is
+  available as `:0.5.47-rc.1`.
+- **About → Pre-releases → Look for a pre-release** finds it and offers the
+  installer for that machine (`/api/updates/prerelease`). It is a manual
+  download; nothing installs by itself. An rc install compares as *older* than
+  its own final release, so once `v0.5.47` is published the badge offers it.
+- On Windows the prerelease is built as NSIS only: WiX (msi) cannot take a
+  non-numeric prerelease version.
+
+When it holds up, tag the final: `git tag v0.5.47 && git push origin v0.5.47`.
 
 ## Troubleshooting
 

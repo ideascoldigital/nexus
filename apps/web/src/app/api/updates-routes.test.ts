@@ -21,7 +21,13 @@ test("isNewer compares numerically, not lexically", () => {
 test("isNewer tolerates v prefixes and pre-release suffixes", () => {
   assert.equal(isNewer("v0.1.0", "v0.1.1"), true);
   assert.equal(isNewer("0.1.0", "v0.2.0-beta.1"), true);
-  assert.equal(isNewer("0.2.0-beta.1", "0.2.0"), false, "suffix ignored");
+  assert.equal(isNewer("0.2.0-beta.1", "0.2.0"), true, "the release is past its own beta");
+  assert.equal(isNewer("0.2.0", "0.2.0-beta.1"), false, "a beta is not an update to its release");
+  assert.equal(isNewer("0.1.9", "0.2.0-rc.1"), true, "an rc is past the release before it");
+  assert.equal(isNewer("0.2.0-rc.1", "0.2.0-rc.2"), true);
+  assert.equal(isNewer("0.2.0-rc.2", "0.2.0-rc.10"), true, "numeric, not lexical");
+  assert.equal(isNewer("0.2.0-rc.2", "0.2.0-rc.1"), false);
+  assert.equal(isNewer("0.2.0-beta.3", "0.2.0-rc.1"), true);
 });
 
 test("an edge build compares as the release it is built past", () => {

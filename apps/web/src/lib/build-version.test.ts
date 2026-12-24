@@ -10,6 +10,7 @@ test("releaseOf names the tag a describe counts from", () => {
   assert.equal(releaseOf("v0.1.6"), "0.1.6");
   assert.equal(releaseOf("0.1.6"), "0.1.6");
   assert.equal(releaseOf("1.0.0+build.5"), "1.0.0");
+  assert.equal(releaseOf("0.5.47-rc.1"), "0.5.47-rc.1", "a pre-release is its own tag");
 });
 
 const never = () => {

@@ -10,7 +10,7 @@
 // describes that host and not the laptop looking at it.
 
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Check, ExternalLink, GitBranch, Loader2, RefreshCw, Scale, ShieldAlert } from "lucide-react";
+import { AppWindow, Check, Download, ExternalLink, FlaskConical, GitBranch, Loader2, RefreshCw, Scale, ShieldAlert } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 
@@ -20,7 +20,7 @@ import type { Translator } from "@/i18n/translate";
 import { REPO, REPO_URL } from "@/lib/repo";
 import { SelfUpdateCard } from "@/components/settings/nexus-hosts";
 import { getHostReadiness } from "@/services/hosts";
-import { checkUpdates, openExternal, type UpdateStatus } from "@/services/updates";
+import { checkPrerelease, checkUpdates, openExternal, type PrereleaseStatus, type UpdateStatus } from "@/services/updates";
 
 /** A dev checkout has no build date; a release image does. */
 function builtWhen(t: Translator<"settings">, builtAt: string | null): string {
@@ -53,6 +53,16 @@ export function AboutSection() {
     setChecking(true);
     setChecked(await checkUpdates(true));
     setChecking(false);
+  };
+
+  // Pre-releases are a separate, deliberate ask: they are never offered by the
+  // badge or the auto-updater, so the only way to one is this button.
+  const [lookingPre, setLookingPre] = useState(false);
+  const [pre, setPre] = useState<PrereleaseStatus | null | undefined>(undefined);
+  const lookForPre = async () => {
+    setLookingPre(true);
+    setPre(await checkPrerelease());
+    setLookingPre(false);
   };
 
   if (isLoading || !data) {
@@ -161,6 +171,75 @@ export function AboutSection() {
             <Check className="h-3.5 w-3.5" />
             {t("aboutUpToDate", { version: data.version })}
           </p>
+        )}
+      </div>
+
+      <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
+        <p className="flex items-center gap-1.5 text-[12.5px] font-medium">
+          <FlaskConical className="h-3.5 w-3.5" />
+          {t("aboutPre")}
+        </p>
+        <p className="text-[11.5px] text-muted-foreground">{t("aboutPreNote")}</p>
+        <button
+          type="button"
+          onClick={lookForPre}
+          disabled={lookingPre}
+          className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-[12.5px] font-medium disabled:opacity-60"
+        >
+          {lookingPre ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+          {t("aboutPreCheck")}
+        </button>
+        {pre === undefined ? null : pre === null ? (
+          <p className="text-[12.5px] text-muted-foreground">{t("aboutCheckFailed")}</p>
+        ) : pre.prerelease === null ? (
+          <p className="text-[12.5px] text-muted-foreground">{t("aboutPreNone", { version: data.version })}</p>
+        ) : (
+          <div className="space-y-2 text-[12.5px]">
+            <p className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium">{t("aboutPreFound", { version: pre.prerelease.version })}</span>
+              <button
+                type="button"
+                onClick={() => void openExternal(pre.prerelease!.url)}
+                className="inline-flex items-center gap-1 underline underline-offset-2"
+              >
+                {t("aboutWhatChanged")}
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            </p>
+            {pre.prerelease.assets.length === 0 ? null : (
+              <div className="flex flex-wrap gap-2">
+                {pre.prerelease.assets
+                  .filter((a) => a.recommended)
+                  .map((a) => (
+                    <button
+                      key={a.name}
+                      type="button"
+                      onClick={() => void openExternal(a.url)}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-foreground px-3 text-[12.5px] font-medium text-background"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {t("aboutPreDownload", { name: a.name })}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {pre.prerelease.assets.some((a) => !a.recommended) && (
+              <p className="text-[11.5px] text-muted-foreground">
+                {t("aboutPreOthers")}:{" "}
+                {pre.prerelease.assets
+                  .filter((a) => !a.recommended)
+                  .map((a, i) => (
+                    <span key={a.name}>
+                      {i > 0 ? " · " : ""}
+                      <button type="button" onClick={() => void openExternal(a.url)} className="underline underline-offset-2">
+                        {a.name}
+                      </button>
+                    </span>
+                  ))}
+              </p>
+            )}
+            <p className="text-[11.5px] text-muted-foreground">{t("aboutPreInstallNote")}</p>
+          </div>
         )}
       </div>
 
