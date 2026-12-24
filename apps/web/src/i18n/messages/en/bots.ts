@@ -115,6 +115,7 @@ export const bots = {
   modelNoMatch: "No model matches.",
   modelReasoning: "Reasoning",
   modelAppliesNext: "Applies from the next message.",
+  modelAccount: "Claude account",
   // bot-call-rules
   callsSaveFailed: "Could not save",
   callsSetUp: "Set up phone calls in Settings → Channels → Calls, and this bot can call you.",
