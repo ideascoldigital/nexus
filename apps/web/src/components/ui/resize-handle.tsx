@@ -28,12 +28,22 @@ export function ResizeHandle({
 }) {
   const t = useT("layout");
   const dragging = useRef(false);
+  // How far the pointer was from the handle's middle when it grabbed it: the
+  // edge follows the pointer by that much, so a grab off-centre does not make
+  // the panel jump (and, from there, creep away under the pointer).
+  const grab = useRef(0);
   const [active, setActive] = useState(false);
-  const end = (e: ReactPointerEvent<HTMLDivElement>) => {
+  // A drag that lost its pointer-up (released outside the window, a context
+  // menu, a focus change) must not leave the panel following the mouse around.
+  const stop = () => {
     if (!dragging.current) return;
     dragging.current = false;
     setActive(false);
-    e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const end = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return;
+    stop();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
   return (
     <div
@@ -42,14 +52,23 @@ export function ResizeHandle({
       aria-label={label}
       title={t("resizeHint")}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        grab.current = e.clientX - (box.left + box.width / 2);
         dragging.current = true;
         setActive(true);
         e.currentTarget.setPointerCapture(e.pointerId);
         e.preventDefault();
       }}
-      onPointerMove={(e) => dragging.current && onResize(e.clientX)}
+      onPointerMove={(e) => {
+        if (!dragging.current) return;
+        // Moving with no button down means the release was missed.
+        if (e.buttons === 0) return end(e);
+        onResize(e.clientX - grab.current);
+      }}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={stop}
       onDoubleClick={onReset}
       className={cn(
         "group absolute inset-y-0 z-30 flex w-2.5 cursor-col-resize touch-none items-center justify-center",
