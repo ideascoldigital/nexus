@@ -743,3 +743,13 @@ test("a channel outside edge/latest is ignored", () => {
   const { file } = runSwitch("channel=0.1.0\n");
   assert.match(file, /image: ghcr.io\/o\/nexus:latest/);
 });
+
+test("the host is told its MagicDNS names, so it answers when opened by name", () => {
+  const script = renderHostCloudInit(baseSpec());
+  const envBlock = script.slice(script.indexOf("<<NEXUS_ENV_EOF"));
+  assert.match(envBlock, /^NEXUX_ALLOWED_HOSTS=\$TS_HOSTS$/m);
+  // Resolved before the env file that uses it is written.
+  assert.ok(script.indexOf("TS_HOSTS=") < script.indexOf("<<NEXUS_ENV_EOF"));
+  // An older .env without the variable must not stop compose.
+  assert.ok(renderHostCompose({ imageRef: "x" }).includes('NEXUX_ALLOWED_HOSTS: "${NEXUX_ALLOWED_HOSTS:-}"'));
+});

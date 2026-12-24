@@ -41,6 +41,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 
 interface GitHubAccount {
@@ -110,7 +112,7 @@ interface ReviewGroup {
   items: ReviewItem[];
 }
 
-function toReview(items: ProjectItem[]): ReviewGroup[] {
+function toReview(items: ProjectItem[], looseName: string): ReviewGroup[] {
   const groups = new Map<string | null, ReviewItem[]>();
   for (const item of items) {
     const status = mapColumn(item.statusColumn);
@@ -141,12 +143,21 @@ function toReview(items: ProjectItem[]): ReviewGroup[] {
   if (loose) {
     result.push({
       iteration: null,
-      name: "No iteration",
+      name: looseName,
       createPhase: false,
       items: loose,
     });
   }
   return result;
+}
+
+function featureStatusLabel(t: Translator<"integrations">, status: string): string {
+  if (status === "backlog") return t("featureStatusBacklog");
+  if (status === "todo") return t("featureStatusTodo");
+  if (status === "in_progress") return t("featureStatusInProgress");
+  if (status === "in_review") return t("featureStatusInReview");
+  if (status === "done") return t("featureStatusDone");
+  return status;
 }
 
 export function GitHubProjectImportDialog({
@@ -173,12 +184,14 @@ export function GitHubProjectImportDialog({
   const [review, setReview] = useState<ReviewGroup[] | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: accounts = [] } = useQuery<GitHubAccount[]>({
     queryKey: ["github-accounts"],
     queryFn: async () => {
       const res = await fetch("/api/github/accounts");
-      if (!res.ok) throw new Error("Failed to load GitHub accounts");
+      if (!res.ok) throw new Error(t("ghAccountsLoadFailed"));
       return res.json();
     },
     enabled: open,
@@ -190,7 +203,7 @@ export function GitHubProjectImportDialog({
       const res = await fetch(`/api/github/accounts/${accountId}/projects`);
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to load GitHub projects");
+        throw new Error(err.error || t("ghProjectLoadProjectsFailed"));
       }
       return res.json();
     },
@@ -211,7 +224,7 @@ export function GitHubProjectImportDialog({
         `/api/github/accounts/${accountId}/projects?url=${encodeURIComponent(url)}`
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not resolve that board");
+      if (!res.ok) throw new Error(data.error || t("ghProjectResolveFailed"));
       return (data as ProjectList).projects[0];
     },
     onSuccess: (project) => {
@@ -223,7 +236,7 @@ export function GitHubProjectImportDialog({
       setProjectPickerOpen(false);
     },
     onError: (err: Error) =>
-      toast({ title: "Board not found", description: err.message, variant: "destructive" }),
+      toast({ title: t("ghProjectBoardNotFound"), description: err.message, variant: "destructive" }),
   });
 
   const { isLoading: itemsLoading, error: itemsError } = useQuery({
@@ -234,10 +247,10 @@ export function GitHubProjectImportDialog({
       );
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to load project items");
+        throw new Error(err.error || t("ghProjectLoadItemsFailed"));
       }
       const data: { title: string; items: ProjectItem[] } = await res.json();
-      setReview(toReview(data.items));
+      setReview(toReview(data.items, t("ghProjectNoIteration")));
       return data;
     },
     enabled: !!accountId && !!ghProject,
@@ -296,7 +309,7 @@ export function GitHubProjectImportDialog({
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(typeof err.error === "string" ? err.error : "Import failed");
+        throw new Error(typeof err.error === "string" ? err.error : t("importFailed"));
       }
       const created = (await res.json()) as { featureCount: number };
 
@@ -316,7 +329,7 @@ export function GitHubProjectImportDialog({
     },
     onSuccess: (data) => {
       toast({
-        title: `Imported ${data.featureCount} feature${data.featureCount === 1 ? "" : "s"} from the GitHub project`,
+        title: t("ghProjectImportedFeatures", { count: data.featureCount }),
       });
       queryClient.invalidateQueries({ queryKey: ["features", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dev-phases", projectId] });
@@ -325,7 +338,7 @@ export function GitHubProjectImportDialog({
       setReview(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Import failed", description: err.message, variant: "destructive" });
+      toast({ title: t("importFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -334,19 +347,17 @@ export function GitHubProjectImportDialog({
       {controlledOpen === undefined && (
         <DialogTrigger nativeButton render={<Button variant="outline" size="sm" className="gap-1.5" />}>
           <KanbanSquare className="h-4 w-4" />
-          Import GitHub Project
+          {t("ghProjectImportTrigger")}
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KanbanSquare className="h-5 w-5" />
-            Import a GitHub Project board
+            {t("ghProjectImportTitle")}
           </DialogTitle>
           <DialogDescription>
-            Iterations become phases, board columns become kanban status, and
-            each item is yours to include or skip. The board stays linked for
-            later re-sync.
+            {t("ghProjectImportDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -362,7 +373,7 @@ export function GitHubProjectImportDialog({
               }}
             >
               <SelectTrigger className="w-44">
-                <SelectValue placeholder="Account">
+                <SelectValue placeholder={t("pickerAccount")}>
                   {(v: unknown) =>
                     accounts.find((a) => a.id === v)?.label ?? String(v ?? "")
                   }
@@ -398,16 +409,16 @@ export function GitHubProjectImportDialog({
                   {ghProject
                     ? `${ghProject.owner} / ${ghProject.title}`
                     : projectsLoading
-                      ? "Loading projects..."
-                      : "GitHub project"}
+                      ? t("ghProjectLoadingProjects")
+                      : t("ghProjectPickerPlaceholder")}
                 </span>
                 <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               </PopoverTrigger>
               <PopoverContent className="p-0 w-96" align="start">
                 <Command>
-                  <CommandInput placeholder="Search projects..." />
+                  <CommandInput placeholder={t("ghProjectSearch")} />
                   <CommandList>
-                    <CommandEmpty>No project found.</CommandEmpty>
+                    <CommandEmpty>{t("ghProjectNoneFound")}</CommandEmpty>
                     {projects.map((p) => (
                       <CommandItem
                         key={p.id}
@@ -435,8 +446,7 @@ export function GitHubProjectImportDialog({
                 </Command>
                 <div className="border-t p-2 space-y-1.5">
                   <p className="text-[11px] text-muted-foreground">
-                    Board not listed? Paste its URL — works for other people&apos;s
-                    and private-membership org boards.
+                    {t("ghProjectPasteUrlHint")}
                   </p>
                   <div className="flex gap-1.5">
                     <Input
@@ -461,7 +471,7 @@ export function GitHubProjectImportDialog({
                       {resolveMutation.isPending ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        "Load"
+                        t("ghProjectLoad")
                       )}
                     </Button>
                   </div>
@@ -479,23 +489,23 @@ export function GitHubProjectImportDialog({
           {!accountId ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
               <KanbanSquare className="h-8 w-8 mx-auto mb-2 opacity-40" />
-              Select a GitHub account to get started.
+              {t("ghSelectAccountToStart")}
               <br />
               <a
                 href="/settings?tab=integrations"
                 className="text-primary hover:underline mt-1 inline-block"
               >
-                Add an account in Settings →
+                {t("addAccountInSettings")}
               </a>
             </div>
           ) : !ghProject ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              Pick a GitHub project to load its board.
+              {t("ghProjectPickToLoad")}
             </div>
           ) : itemsLoading ? (
             <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground border rounded-md">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading board items...
+              {t("ghProjectLoadingItems")}
             </div>
           ) : itemsError ? (
             <div className="py-12 text-center text-sm text-destructive border border-destructive/50 rounded-md px-4">
@@ -503,7 +513,7 @@ export function GitHubProjectImportDialog({
             </div>
           ) : !review || totalCount === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              This board has no importable items (pull requests are skipped).
+              {t("ghProjectNoItems")}
             </div>
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
@@ -515,7 +525,7 @@ export function GitHubProjectImportDialog({
                       checked={group.createPhase}
                       onChange={(e) => patchGroup(g, { createPhase: e.target.checked })}
                       className="h-3.5 w-3.5 accent-primary"
-                      title="Create a phase for this iteration"
+                      title={t("ghProjectCreatePhase")}
                     />
                     <Input
                       value={group.name}
@@ -529,7 +539,7 @@ export function GitHubProjectImportDialog({
                   </div>
                   {!group.createPhase && (
                     <p className="text-xs text-muted-foreground">
-                      These features will be imported without a phase.
+                      {t("ghProjectGroupWithoutPhase")}
                     </p>
                   )}
                   <div className="divide-y border rounded-md">
@@ -546,7 +556,7 @@ export function GitHubProjectImportDialog({
                           checked={item.included}
                           onChange={(e) => patchItem(g, idx, { included: e.target.checked })}
                           className="h-3.5 w-3.5 shrink-0 accent-primary"
-                          title="Import this item"
+                          title={t("ghProjectImportItem")}
                         />
                         {item.issueNumber != null ? (
                           <span className="text-xs text-muted-foreground shrink-0">
@@ -554,7 +564,7 @@ export function GitHubProjectImportDialog({
                           </span>
                         ) : (
                           <Badge variant="outline" className="text-xs py-0 shrink-0">
-                            draft
+                            {t("ghProjectDraft")}
                           </Badge>
                         )}
                         <Input
@@ -569,7 +579,7 @@ export function GitHubProjectImportDialog({
                           </Badge>
                         )}
                         <Badge variant="secondary" className="text-xs py-0 shrink-0">
-                          → {item.status}
+                          → {featureStatusLabel(t, item.status)}
                         </Badge>
                         {item.url && (
                           <a
@@ -592,7 +602,7 @@ export function GitHubProjectImportDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => importMutation.mutate()}
@@ -601,7 +611,9 @@ export function GitHubProjectImportDialog({
             {importMutation.isPending && (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             )}
-            Import {includedCount > 0 ? `${includedCount} ` : ""}as features
+            {includedCount > 0
+              ? t("importAsFeaturesCount", { count: includedCount })
+              : t("importAsFeatures")}
           </Button>
         </DialogFooter>
       </DialogContent>

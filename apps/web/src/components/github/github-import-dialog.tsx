@@ -45,6 +45,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 
 interface GitHubAccount {
@@ -83,6 +85,15 @@ interface ReviewIssue {
   milestone: string | null;
 }
 
+function featureStatusLabel(t: Translator<"integrations">, status: string): string {
+  if (status === "backlog") return t("featureStatusBacklog");
+  if (status === "todo") return t("featureStatusTodo");
+  if (status === "in_progress") return t("featureStatusInProgress");
+  if (status === "in_review") return t("featureStatusInReview");
+  if (status === "done") return t("featureStatusDone");
+  return status;
+}
+
 export function GitHubImportDialog({
   projectId,
   open: controlledOpen,
@@ -108,12 +119,14 @@ export function GitHubImportDialog({
   const [review, setReview] = useState<ReviewIssue[] | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: accounts = [] } = useQuery<GitHubAccount[]>({
     queryKey: ["github-accounts"],
     queryFn: async () => {
       const res = await fetch("/api/github/accounts");
-      if (!res.ok) throw new Error("Failed to load GitHub accounts");
+      if (!res.ok) throw new Error(t("ghAccountsLoadFailed"));
       return res.json();
     },
     enabled: open,
@@ -123,7 +136,7 @@ export function GitHubImportDialog({
     queryKey: ["github-repos", accountId],
     queryFn: async () => {
       const res = await fetch(`/api/github/accounts/${accountId}/repos`);
-      if (!res.ok) throw new Error("Failed to load repos");
+      if (!res.ok) throw new Error(t("ghLoadReposFailed"));
       return res.json();
     },
     enabled: !!accountId,
@@ -140,7 +153,7 @@ export function GitHubImportDialog({
         state: "all",
       });
       const res = await fetch(`/api/github/issues?${params}`);
-      if (!res.ok) throw new Error("Failed to load issues");
+      if (!res.ok) throw new Error(t("ghLoadIssuesFailed"));
       const issues: CachedIssue[] = await res.json();
       setReview(
         issues.map((i) => ({
@@ -171,7 +184,7 @@ export function GitHubImportDialog({
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Sync failed");
+        throw new Error(err.error || t("syncFailed"));
       }
       return res.json() as Promise<{ synced: number; repo: string }>;
     },
@@ -181,11 +194,11 @@ export function GitHubImportDialog({
       toast({
         title:
           data.synced === 0
-            ? `No issues found in ${data.repo}`
-            : `Synced ${data.synced} issues from ${data.repo}`,
+            ? t("syncNoIssuesIn", { label: data.repo })
+            : t("syncedIssuesFrom", { count: data.synced, repo: data.repo }),
         description:
           data.synced === 0
-            ? "Pull requests don't count — the repo may only have PRs."
+            ? t("ghSyncOnlyPrs")
             : undefined,
       });
       queryClient.invalidateQueries({
@@ -193,7 +206,7 @@ export function GitHubImportDialog({
       });
     },
     onError: (err: Error) => {
-      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+      toast({ title: t("syncFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -229,14 +242,14 @@ export function GitHubImportDialog({
       if (!res.ok) {
         const err = await res.json();
         throw new Error(
-          typeof err.error === "string" ? err.error : "Import failed"
+          typeof err.error === "string" ? err.error : t("importFailed")
         );
       }
       return res.json() as Promise<{ featureCount: number }>;
     },
     onSuccess: (data) => {
       toast({
-        title: `Imported ${data.featureCount} feature${data.featureCount === 1 ? "" : "s"} from GitHub`,
+        title: t("ghImportedFeatures", { count: data.featureCount }),
       });
       queryClient.invalidateQueries({ queryKey: ["features", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dev-phases", projectId] });
@@ -244,7 +257,7 @@ export function GitHubImportDialog({
       setReview(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Import failed", description: err.message, variant: "destructive" });
+      toast({ title: t("importFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -253,19 +266,17 @@ export function GitHubImportDialog({
       {controlledOpen === undefined && (
         <DialogTrigger nativeButton render={<Button variant="outline" size="sm" className="gap-1.5" />}>
           <GitBranch className="h-4 w-4" />
-          Import from GitHub
+          {t("ghImportTrigger")}
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GitBranch className="h-5 w-5" />
-            Import GitHub issues as features
+            {t("ghImportTitle")}
           </DialogTitle>
           <DialogDescription>
-            Pick a repository, choose which issues to import, and they become
-            features — optionally grouped under a new phase named after the
-            repo.
+            {t("ghImportDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -280,7 +291,7 @@ export function GitHubImportDialog({
               }}
             >
               <SelectTrigger className="w-44">
-                <SelectValue placeholder="Account">
+                <SelectValue placeholder={t("pickerAccount")}>
                   {(v: unknown) =>
                     accounts.find((a) => a.id === v)?.label ?? String(v ?? "")
                   }
@@ -316,15 +327,15 @@ export function GitHubImportDialog({
               >
                 <span className={cn("truncate", !repoFullName && "text-muted-foreground")}>
                   {repoFullName ||
-                    (reposLoading ? "Loading repos..." : "Repository")}
+                    (reposLoading ? t("ghLoadingRepos") : t("pickerRepository"))}
                 </span>
                 <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               </PopoverTrigger>
               <PopoverContent className="p-0 w-80" align="start">
                 <Command>
-                  <CommandInput placeholder="Search repositories..." />
+                  <CommandInput placeholder={t("ghSearchRepositories")} />
                   <CommandList>
-                    <CommandEmpty>No repository found.</CommandEmpty>
+                    <CommandEmpty>{t("ghNoRepositoryFound")}</CommandEmpty>
                     {repos.map((r) => (
                       <CommandItem
                         key={r.id}
@@ -361,7 +372,7 @@ export function GitHubImportDialog({
                 size="sm"
                 onClick={() => syncMutation.mutate()}
                 disabled={syncMutation.isPending}
-                title="Sync issues from GitHub"
+                title={t("ghSyncIssuesTitle")}
               >
                 {syncMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -375,34 +386,34 @@ export function GitHubImportDialog({
           {!accountId ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
               <GitBranch className="h-8 w-8 mx-auto mb-2 opacity-40" />
-              Select a GitHub account to get started.
+              {t("ghSelectAccountToStart")}
               <br />
               <a
                 href="/settings?tab=integrations"
                 className="text-primary hover:underline mt-1 inline-block"
               >
-                Add an account in Settings →
+                {t("addAccountInSettings")}
               </a>
             </div>
           ) : !repoFullName ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              Pick a repository to load its issues.
+              {t("ghPickRepoToLoad")}
             </div>
           ) : issuesLoading ? (
             <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground border rounded-md">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading issues...
+              {t("loadingIssues")}
             </div>
           ) : !review || review.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              No cached issues for this repository yet.
+              {t("ghNoCachedIssues")}
               <br />
               <button
                 onClick={() => syncMutation.mutate()}
                 className="text-primary hover:underline mt-1"
                 disabled={syncMutation.isPending}
               >
-                Sync from GitHub →
+                {t("ghSyncFromGitHub")}
               </button>
             </div>
           ) : (
@@ -414,17 +425,17 @@ export function GitHubImportDialog({
                     checked={createPhase}
                     onChange={(e) => setCreatePhase(e.target.checked)}
                     className="h-3.5 w-3.5 accent-primary"
-                    title="Group imported features under a new phase"
+                    title={t("importGroupUnderPhase")}
                   />
                   <Input
                     value={phaseName}
                     onChange={(e) => setPhaseName(e.target.value)}
-                    placeholder="Phase name"
+                    placeholder={t("importPhaseName")}
                     className="h-7 flex-1 text-sm font-medium"
                     disabled={!createPhase}
                   />
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    {included.length}/{review.length} issues
+                    {t("importIssuesCount", { included: included.length, count: review.length })}
                   </span>
                 </div>
                 {createPhase ? (
@@ -432,12 +443,12 @@ export function GitHubImportDialog({
                     value={phaseGoal}
                     onChange={(e) => setPhaseGoal(e.target.value)}
                     rows={1}
-                    placeholder="Phase goal (optional)"
+                    placeholder={t("importPhaseGoal")}
                     className="text-xs"
                   />
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    Features will be imported without a phase.
+                    {t("importWithoutPhase")}
                   </p>
                 )}
               </div>
@@ -458,7 +469,7 @@ export function GitHubImportDialog({
                         checked={issue.included}
                         onChange={(e) => patchIssue(i, { included: e.target.checked })}
                         className="h-3.5 w-3.5 shrink-0 accent-primary"
-                        title="Import this issue"
+                        title={t("importThisIssue")}
                       />
                       {issue.state === "open" ? (
                         <CircleDot className="h-3.5 w-3.5 text-green-500 shrink-0" />
@@ -480,7 +491,7 @@ export function GitHubImportDialog({
                         </Badge>
                       )}
                       <Badge variant="secondary" className="text-xs py-0 shrink-0">
-                        → {issue.status}
+                        → {featureStatusLabel(t, issue.status)}
                       </Badge>
                       <a
                         href={issue.url}
@@ -500,7 +511,7 @@ export function GitHubImportDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => importMutation.mutate()}
@@ -509,7 +520,9 @@ export function GitHubImportDialog({
             {importMutation.isPending && (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             )}
-            Import {included.length > 0 ? `${included.length} ` : ""}as features
+            {included.length > 0
+              ? t("importAsFeaturesCount", { count: included.length })
+              : t("importAsFeatures")}
           </Button>
         </DialogFooter>
       </DialogContent>

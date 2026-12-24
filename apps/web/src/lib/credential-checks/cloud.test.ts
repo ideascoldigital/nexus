@@ -95,8 +95,11 @@ test("civo: accepted, with quota headroom — and warns when there is none", asy
 test("tailscale: what can be checked is, and what cannot is said", async () => {
   const s = stub(() => ({ status: 200, body: { legacyPublicKey: "x" } }));
   const r = await checkTailscale({ authKey: "tskey-auth-abc-def" }, { fetch: s.fetchFn, now: () => NOW });
-  assert.equal(r.status, "ok");
-  assert.equal(line(r, "reusable, ephemeral")?.ok, null);
+  // A deleted key looks exactly like this: never reported as working.
+  assert.equal(r.status, "warn");
+  assert.equal(r.unverified, true);
+  assert.equal(line(r, "the key exists, reusable")?.ok, null);
+  assert.match(line(r, "the key exists, reusable")?.detail ?? "", /API access token/);
   assert.equal(s.seen[0].url, "https://controlplane.tailscale.com/key?v=71");
   // The key is never sent anywhere.
   assert.ok(!JSON.stringify(s.seen).includes("tskey-auth-abc-def"));
@@ -114,6 +117,64 @@ test("tailscale: an API key saved as an auth key is named; a keyless one warns",
 
 test("tailscale: a key saved as `token` (older credentials) is found", async () => {
   const r = await checkTailscale({ token: "tskey-auth-legacy-1" }, { fetch: stub(() => ({ status: 200 })).fetchFn, now: () => NOW });
-  assert.equal(r.status, "ok");
+  assert.equal(r.status, "warn");
   assert.equal(r.checks[0].label, "looks like a Tailscale auth key");
+});
+
+// The auth key looked up through the admin API, when an API token is saved.
+const KEY = "tskey-auth-kAbC123CNTRL-secretpart";
+const API = "tskey-api-kXyZ789CNTRL-apisecret";
+function tsApi(keyResponse: { status: number; body?: object }) {
+  return stub((url) => (url.startsWith("https://api.tailscale.com/") ? keyResponse : { status: 200 }));
+}
+
+test("tailscale + API token: the key is looked up by its id, and only the API token is sent", async () => {
+  const s = tsApi({
+    status: 200,
+    body: {
+      id: "kAbC123CNTRL",
+      expires: "2027-03-01T00:00:00Z",
+      capabilities: { devices: { create: { reusable: true, ephemeral: true, preauthorized: true } } },
+    },
+  });
+  const r = await checkTailscale({ authKey: KEY, apiToken: API }, { fetch: s.fetchFn, now: () => NOW });
+  assert.equal(r.status, "ok");
+  assert.equal(r.unverified, undefined);
+  assert.equal(r.expiresAt, "2027-03-01T00:00:00Z");
+  for (const label of ["the key exists", "reusable", "pre-authorized", "ephemeral"]) {
+    assert.equal(line(r, label)?.ok, true, label);
+  }
+  const call = s.seen.find((c) => c.url.startsWith("https://api.tailscale.com/"))!;
+  assert.equal(call.url, "https://api.tailscale.com/api/v2/tailnet/-/keys/kAbC123CNTRL");
+  assert.equal((call.init?.headers as Record<string, string>).Authorization, `Bearer ${API}`);
+  assert.ok(!JSON.stringify(s.seen).includes("secretpart"), "the auth key's secret never travels");
+});
+
+test("tailscale + API token: a key Tailscale does not have fails, naming why", async () => {
+  const r = await checkTailscale({ authKey: KEY, apiToken: API }, { fetch: tsApi({ status: 404 }).fetchFn, now: () => NOW });
+  assert.equal(r.status, "fail");
+  assert.match(line(r, "the key exists")?.detail ?? "", /one-off key already used/);
+});
+
+test("tailscale + API token: revoked, invalid and expired keys fail", async () => {
+  for (const body of [{ revoked: "2026-09-01T00:00:00Z" }, { invalid: true }, { expires: "2026-09-01T00:00:00Z" }]) {
+    const r = await checkTailscale({ authKey: KEY, apiToken: API }, { fetch: tsApi({ status: 200, body }).fetchFn, now: () => NOW });
+    assert.equal(r.status, "fail", JSON.stringify(body));
+    assert.equal(line(r, "the key is valid")?.ok, false);
+  }
+});
+
+test("tailscale + API token: a one-off, unapproved key works but warns", async () => {
+  const body = { expires: "2027-03-01T00:00:00Z", capabilities: { devices: { create: { reusable: false, ephemeral: true, preauthorized: false } } } };
+  const r = await checkTailscale({ authKey: KEY, apiToken: API }, { fetch: tsApi({ status: 200, body }).fetchFn, now: () => NOW });
+  assert.equal(r.status, "warn");
+  assert.equal(line(r, "reusable")?.ok, false);
+  assert.equal(line(r, "pre-authorized")?.ok, false);
+  assert.equal(line(r, "ephemeral")?.ok, true);
+});
+
+test("tailscale + API token: a rejected API token warns without condemning the key", async () => {
+  const r = await checkTailscale({ authKey: KEY, apiToken: API }, { fetch: tsApi({ status: 401 }).fetchFn, now: () => NOW });
+  assert.equal(r.status, "warn");
+  assert.equal(line(r, "the API access token")?.ok, false);
 });

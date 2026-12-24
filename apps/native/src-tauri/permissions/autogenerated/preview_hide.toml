@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-hide"
+description = "Enables the preview_hide command without any pre-configured scope."
+commands.allow = ["preview_hide"]
+
+[[permission]]
+identifier = "deny-preview-hide"
+description = "Denies the preview_hide command without any pre-configured scope."
+commands.deny = ["preview_hide"]

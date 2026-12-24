@@ -41,6 +41,7 @@ import {
   type FeatureAssistantReply,
 } from "@/services/features";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/i18n/provider";
 import { getDevPhases } from "@/services/dev-phases";
 import {
   FEATURE_STATUSES,
@@ -73,6 +74,8 @@ export function CreateFeatureDialog({
   projectId,
   children,
 }: CreateFeatureDialogProps) {
+  const t = useT("features");
+  const tc = useT("common");
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [devPhaseId, setDevPhaseId] = useState<string>("");
@@ -122,7 +125,7 @@ export function CreateFeatureDialog({
       if (planFirst) {
         await generateFeaturePlan(projectId, feature.id).catch((err) =>
           toast({
-            title: "Could not start the plan",
+            title: t("createPlanFailed"),
             description: err instanceof Error ? err.message : undefined,
             variant: "destructive",
           }),
@@ -201,10 +204,9 @@ export function CreateFeatureDialog({
         className="flex w-full flex-col gap-0 p-0 data-[side=right]:sm:max-w-2xl"
       >
         <SheetHeader className="border-b border-border/60 px-4 py-3">
-          <SheetTitle className="text-sm">New Feature</SheetTitle>
+          <SheetTitle className="text-sm">{t("createTitle")}</SheetTitle>
           <SheetDescription className="text-xs">
-            Describe the idea to the assistant — it knows this project&apos;s
-            code via the search index — or fill the form directly.
+            {t("createDescription")}
           </SheetDescription>
         </SheetHeader>
 
@@ -213,7 +215,7 @@ export function CreateFeatureDialog({
           <div className="space-y-3 px-4 py-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <Sparkles className="h-3.5 w-3.5 text-primary" />
-              Assistant
+              {t("formAssistant")}
             </div>
             {chat.length > 0 && (
               <div
@@ -240,7 +242,7 @@ export function CreateFeatureDialog({
                 {assistant.isPending && (
                   <div className="flex w-fit items-center gap-2 rounded-lg border border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    Searching the project & thinking…
+                    {t("formAssistantThinking")}
                   </div>
                 )}
               </div>
@@ -257,7 +259,7 @@ export function CreateFeatureDialog({
                   className="mt-1 h-6 px-2 text-[11px]"
                   onClick={applySuggestion}
                 >
-                  Apply to form
+                  {t("formApplySuggestion")}
                 </Button>
               </div>
             )}
@@ -271,7 +273,7 @@ export function CreateFeatureDialog({
                     sendChat();
                   }
                 }}
-                placeholder="e.g. quiero exportar el reporte mensual a PDF…"
+                placeholder={t("createChatPlaceholder")}
                 rows={2}
                 className="max-h-40 min-h-[52px] resize-none overflow-y-auto text-xs"
               />
@@ -286,7 +288,7 @@ export function CreateFeatureDialog({
                 {assistant.isPending && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 )}
-                Ask
+                {t("formAsk")}
               </Button>
             </div>
             {assistant.isError && (
@@ -305,25 +307,25 @@ export function CreateFeatureDialog({
             className="space-y-4 px-4 py-4"
           >
             <div className="space-y-2">
-              <Label htmlFor="title">Title</Label>
+              <Label htmlFor="title">{t("formTitle")}</Label>
               <Input
                 id="title"
-                placeholder="Feature title"
+                placeholder={t("formTitlePlaceholder")}
                 {...form.register("title")}
                 aria-invalid={!!form.formState.errors.title}
               />
               {form.formState.errors.title && (
                 <p className="text-xs text-destructive">
-                  {form.formState.errors.title.message}
+                  {t("formTitleRequired")}
                 </p>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="description">Description</Label>
+              <Label htmlFor="description">{t("formDescription")}</Label>
               <Textarea
                 id="description"
-                placeholder="Optional description..."
+                placeholder={t("formDescriptionPlaceholder")}
                 rows={5}
                 {...form.register("description")}
               />
@@ -331,7 +333,7 @@ export function CreateFeatureDialog({
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label>Attachments</Label>
+                <Label>{t("formAttachments")}</Label>
                 <input
                   ref={attachInputRef}
                   type="file"
@@ -352,7 +354,7 @@ export function CreateFeatureDialog({
                   onClick={() => attachInputRef.current?.click()}
                 >
                   <Paperclip className="h-3 w-3" />
-                  Add files
+                  {t("formAddFiles")}
                 </Button>
               </div>
               {pendingFiles.length > 0 ? (
@@ -376,7 +378,7 @@ export function CreateFeatureDialog({
                           )
                         }
                         className="shrink-0 text-muted-foreground hover:text-destructive"
-                        title="Remove"
+                        title={tc("remove")}
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -385,15 +387,14 @@ export function CreateFeatureDialog({
                 </div>
               ) : (
                 <p className="text-[10px] text-muted-foreground">
-                  Designs, docs, screenshots… uploaded with the feature and
-                  sent to the sandbox when it runs (max 10, 25 MB).
+                  {t("createAttachmentsHint")}
                 </p>
               )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Status</Label>
+                <Label>{t("formStatus")}</Label>
                 <Select
                   value={form.watch("status")}
                   onValueChange={(val) =>
@@ -409,7 +410,7 @@ export function CreateFeatureDialog({
                   <SelectContent>
                     {FEATURE_STATUSES.map((s) => (
                       <SelectItem key={s} value={s}>
-                        {statusConfig[s].label}
+                        {t(statusConfig[s].labelKey)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -417,7 +418,7 @@ export function CreateFeatureDialog({
               </div>
 
               <div className="space-y-2">
-                <Label>Priority</Label>
+                <Label>{t("formPriority")}</Label>
                 <Select
                   value={form.watch("priority")}
                   onValueChange={(val) =>
@@ -433,7 +434,7 @@ export function CreateFeatureDialog({
                   <SelectContent>
                     {FEATURE_PRIORITIES.map((p) => (
                       <SelectItem key={p} value={p}>
-                        {priorityConfig[p].label}
+                        {t(priorityConfig[p].labelKey)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -449,23 +450,21 @@ export function CreateFeatureDialog({
 
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2">
               <span className="space-y-0.5">
-                <span className="block text-sm">Plan first on the dev sandbox</span>
+                <span className="block text-sm">{t("createPlanFirst")}</span>
                 <span className="block text-[11px] text-muted-foreground">
-                  A read-only Claude plan-mode run explores the real checkouts
-                  and saves an implementation plan — without interrupting
-                  whatever is already running there.
+                  {t("createPlanFirstHint")}
                 </span>
               </span>
               <Switch
                 checked={planFirst}
                 onCheckedChange={setPlanFirst}
-                aria-label="Plan first on the dev sandbox"
+                aria-label={t("createPlanFirst")}
               />
             </label>
 
             {(devPhases.data?.length ?? 0) > 0 && (
               <div className="space-y-2">
-                <Label>Dev phase</Label>
+                <Label>{t("formDevPhase")}</Label>
                 <Select
                   value={devPhaseId}
                   onValueChange={(val) => setDevPhaseId((val as string) ?? "")}
@@ -473,12 +472,12 @@ export function CreateFeatureDialog({
                   <SelectTrigger className="w-full">
                     <SelectValue>
                       {(v) =>
-                        devPhases.data?.find((p) => p.id === v)?.name ?? "None"
+                        devPhases.data?.find((p) => p.id === v)?.name ?? tc("none")
                       }
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">None</SelectItem>
+                    <SelectItem value="">{tc("none")}</SelectItem>
                     {devPhases.data?.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.name}
@@ -505,7 +504,7 @@ export function CreateFeatureDialog({
               variant="outline"
               onClick={() => setOpen(false)}
             >
-              Cancel
+              {tc("cancel")}
             </Button>
             <Button
               type="submit"
@@ -516,7 +515,7 @@ export function CreateFeatureDialog({
               {mutation.isPending && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
-              Create Feature
+              {t("createSubmit")}
             </Button>
           </div>
         </div>

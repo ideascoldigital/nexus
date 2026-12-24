@@ -7,11 +7,16 @@ import { test } from "node:test";
 import {
   CHAT_CHUNK_BYTES,
   editProjectFile,
+  FileConflictError,
   isSecretFile,
   listProjectDir,
+  matchFileNames,
+  parseGrepHits,
   ProjectFileError,
   readProjectFile,
   readProjectFileLines,
+  saveProjectFile,
+  searchProjectFiles,
   writeProjectFile,
 } from "./project-files";
 
@@ -93,4 +98,45 @@ test("writes create files and folders inside the project, never outside or throu
   fs.symlinkSync(outside, path.join(root, "out"));
   await assert.rejects(writeProjectFile(root, "out/x.txt", "x"), /outside/);
   assert.equal(fs.existsSync(path.join(outside, "x.txt")), false);
+});
+
+test("a save over a file that changed since it was read is refused, unless forced", async () => {
+  const root = repo();
+  const read = await readProjectFile(root, "caja.pine");
+  assert.ok("version" in read && read.version);
+  const saved = await saveProjectFile(root, "caja.pine", "uno\n", read.version);
+  assert.equal(fs.readFileSync(path.join(root, "caja.pine"), "utf8"), "uno\n");
+  // The chat writes it meanwhile: the old version no longer matches.
+  fs.writeFileSync(path.join(root, "caja.pine"), "del chat, más largo\n");
+  await assert.rejects(saveProjectFile(root, "caja.pine", "dos\n", saved.version), FileConflictError);
+  assert.equal(fs.readFileSync(path.join(root, "caja.pine"), "utf8"), "del chat, más largo\n");
+  await saveProjectFile(root, "caja.pine", "dos\n", null);
+  assert.equal(fs.readFileSync(path.join(root, "caja.pine"), "utf8"), "dos\n");
+  await assert.rejects(saveProjectFile(root, ".env", "X=1", null), ProjectFileError);
+});
+
+test("file names match by name before path, shortest first", () => {
+  const files = ["src/app/page.tsx", "src/page-header.tsx", "docs/pages/intro.md", "page.tsx"];
+  assert.deepEqual(matchFileNames(files, "page.tsx"), ["page.tsx", "src/app/page.tsx"]);
+  assert.deepEqual(matchFileNames(files, "PAGE"), ["page.tsx", "src/app/page.tsx", "src/page-header.tsx", "docs/pages/intro.md"]);
+  assert.deepEqual(matchFileNames(files, "  "), []);
+});
+
+test("grep output from git and from GNU grep both parse, without secrets", () => {
+  const git = "src/a.ts\x0012\x00const caja = 1;\n.env\x001\x00CAJA=secret\n";
+  assert.deepEqual(parseGrepHits(git), [{ path: "src/a.ts", line: 12, text: "const caja = 1;" }]);
+  const gnu = "./src/b.py\x003:caja: str = 'x'\n";
+  assert.deepEqual(parseGrepHits(gnu), [{ path: "src/b.py", line: 3, text: "caja: str = 'x'" }]);
+});
+
+test("a search finds files by name and lines by content, never in secrets", async () => {
+  const root = repo();
+  fs.writeFileSync(path.join(root, "src", "caja.ts"), "export const x = 1;\n// la CAJA fuerte\n");
+  const found = await searchProjectFiles(root, "caja");
+  assert.ok(found.names.includes("caja.pine"));
+  assert.ok(found.names.includes(path.join("src", "caja.ts")));
+  assert.ok(found.matches.some((m) => m.path === "caja.pine" && m.line === 2));
+  assert.ok(found.matches.some((m) => m.path === path.join("src", "caja.ts") && m.line === 2));
+  assert.equal((await searchProjectFiles(root, "SECRET")).matches.some((m) => m.path === ".env"), false);
+  assert.deepEqual(await searchProjectFiles(root, " "), { names: [], matches: [] });
 });

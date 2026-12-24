@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CirclePause, Play, Server } from "lucide-react";
 
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useT } from "@/i18n/provider";
 import { activityCounts, getActivity } from "@/services/activity";
 
 /**
@@ -20,6 +21,7 @@ import { activityCounts, getActivity } from "@/services/activity";
 export const OPEN_ACTIVITY_EVENT = "nexux:open-activity";
 
 export function ActivityIndicator() {
+  const t = useT("layout");
   const activity = useQuery({
     queryKey: ["activity"],
     queryFn: getActivity,
@@ -44,13 +46,17 @@ export function ActivityIndicator() {
       onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ACTIVITY_EVENT))}
       className="flex items-center gap-2.5 rounded-lg border border-border/70 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-accent-foreground"
       title={[
-        `${counts.sandboxes} sandbox${counts.sandboxes === 1 ? "" : "es"} running`,
-        `${counts.running} process${counts.running === 1 ? "" : "es"} executing`,
+        t("activitySandboxesRunning", { count: counts.sandboxes }),
+        t("activityProcessesExecuting", { count: counts.running }),
         counts.waiting > 0
-          ? `${counts.waiting} waiting (${counts.blocked} waiting on your reply, ${counts.waiting - counts.blocked} queued)`
-          : "nothing waiting",
+          ? t("activityWaiting", {
+              count: counts.waiting,
+              blocked: counts.blocked,
+              queued: counts.waiting - counts.blocked,
+            })
+          : t("activityNothingWaiting"),
         "",
-        "Click or ⌘J to view them",
+        t("activityViewHint"),
       ].join("\n")}
     >
       <Count icon={<Server className="h-3 w-3" />} value={counts.sandboxes} />

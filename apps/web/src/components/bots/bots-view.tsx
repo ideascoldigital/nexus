@@ -14,12 +14,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PreviewCard } from "@base-ui/react/preview-card";
 import {
   ChevronRight,
+  CirclePause,
+  CirclePlay,
+  Crown,
+  FolderGit2,
   GripVertical,
+  Sparkles,
+  Users,
   Settings,
   Loader2,
   MessageSquare,
+  MonitorPlay,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -50,12 +58,21 @@ import {
   type SurfaceKind,
 } from "@/components/bots/project-sandbox-panel";
 import { ProjectCard } from "@/components/bots/project-card";
+import {
+  ConversationList,
+  ConversationSwitcher,
+  PlaceChip,
+  conversationTitle,
+  conversationsNeedYou,
+  conversationsSummary,
+} from "@/components/bots/project-conversations";
 import { TeamSheet } from "@/components/bots/team-sheet";
 import { NewBotDialog } from "@/components/bots/new-bot-dialog";
 import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-palette";
 import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
+import { ChatLinkNames, OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   ContextMenu,
@@ -68,7 +85,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Button } from "@/components/ui/button";
+import { useBelowBreakpoint } from "@/hooks/use-breakpoint";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   BOTS_KEYS,
   DOCK_DEFAULT_WIDTH,
@@ -81,9 +100,12 @@ import {
   rememberDockMode,
   type DockMode,
 } from "@/lib/bot-layout";
-import { groupBots, moveTeam, orderTeams } from "@/lib/bot-groups";
+import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import type { BotLink } from "@/lib/bot-handoffs";
+import { botAbout } from "@/lib/bot-summary";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
 import { cn } from "@/lib/utils";
+import { hasScreen } from "@/lib/conversation-places";
 import {
   deleteBot,
   getBotFeed,
@@ -93,6 +115,8 @@ import {
   startBotComputer,
   stopBotComputer,
   updateBot,
+  updateConversation,
+  type BotConversation,
   type BotFeed,
   type BotListItem,
 } from "@/services/bots";
@@ -160,16 +184,42 @@ function isUnread(bot: BotListItem, seenAt: string | undefined): boolean {
 
 // ---- Page ---------------------------------------------------------------------
 
+/**
+ * Show this conversation when its chat opens, its project unfolded. Written to
+ * storage before the stored choices load (useStored), so they pick it up.
+ */
+function rememberConversation(botId: string, conversationId: string) {
+  writeJson(BOTS_KEYS.conversationOf, { ...readJson<Record<string, string>>(BOTS_KEYS.conversationOf, {}), [botId]: conversationId });
+  const open = readJson<string[]>(BOTS_KEYS.projectsOpen, []);
+  if (!open.includes(botId)) writeJson(BOTS_KEYS.projectsOpen, [...open, botId]);
+}
+
 export function BotsView() {
-  // ⌘K from the dashboard links here with ?bot=<id>.
+  const t = useT("bots");
+  const tc = useT("common");
+  // ⌘K from the dashboard links here with ?bot=<id>; a conversation's link
+  // (botLink) adds &conversation=<id>.
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
-    return new URLSearchParams(window.location.search).get("bot");
+    const params = new URLSearchParams(window.location.search);
+    const bot = params.get("bot");
+    const conversation = params.get("conversation");
+    if (bot && conversation) rememberConversation(bot, conversation);
+    return bot;
   });
+  // On a phone (below md) the inbox and the chat take turns at full width, like
+  // a messaging app: picking a bot opens its chat, Back returns to the list.
+  const narrow = useBelowBreakpoint(768);
+  const [mobileChat, setMobileChat] = useState(() => selectedId !== null);
+  const openBot = (id: string) => {
+    setSelectedId(id);
+    setMobileChat(true);
+  };
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("bot")) return;
+    if (!url.searchParams.has("bot") && !url.searchParams.has("conversation")) return;
     url.searchParams.delete("bot");
+    url.searchParams.delete("conversation");
     window.history.replaceState(window.history.state, "", url.toString());
   }, []);
   const [creating, setCreating] = useState(false);
@@ -198,7 +248,7 @@ export function BotsView() {
   };
   // The inbox folds to a rail of faces, so the chat and the bot's computer get
   // the whole window when you are watching one bot work.
-  const [inboxOpen, setInboxOpen] = useStored(BOTS_KEYS.inbox, true);
+  const [storedInboxOpen, setInboxOpen] = useStored(BOTS_KEYS.inbox, true);
   // A team folds shut and can be dragged past another; both are this viewer's,
   // not the workspace's, so they live in browser storage like the rest.
   const [closedTeams, setClosedTeams] = useStored<string[]>(BOTS_KEYS.teamsClosed, []);
@@ -206,11 +256,53 @@ export function BotsView() {
   const [draggingTeam, setDraggingTeam] = useState<string | null>(null);
   /** Which team's shared settings are open, from its heading. */
   const [sheetTeam, setSheetTeam] = useState<string | null>(null);
+  // Deactivated bots wait in a section of their own at the foot, folded.
+  const [disabledOpen, setDisabledOpen] = useStored(BOTS_KEYS.disabledOpen, false);
   const toggleTeam = (id: string) => {
     const next = closedTeams.includes(id) ? closedTeams.filter((x) => x !== id) : [...closedTeams, id];
     setClosedTeams(next);
     writeJson(BOTS_KEYS.teamsClosed, next);
   };
+  // A project's chat unfolds into its conversations (spec 44).
+  const [openProjects, setOpenProjects] = useStored<string[]>(BOTS_KEYS.projectsOpen, []);
+  const [conversationOf, setConversationOf] = useStored<Record<string, string>>(BOTS_KEYS.conversationOf, {});
+  const [toggledGroups, setToggledGroups] = useStored<string[]>(BOTS_KEYS.conversationGroupsClosed, []);
+  const setProjectOpen = (id: string, open: boolean) => {
+    if (openProjects.includes(id) === open) return;
+    const next = open ? [...openProjects, id] : openProjects.filter((x) => x !== id);
+    setOpenProjects(next);
+    writeJson(BOTS_KEYS.projectsOpen, next);
+  };
+  const toggleGroup = (key: string) => {
+    const next = toggledGroups.includes(key) ? toggledGroups.filter((x) => x !== key) : [...toggledGroups, key];
+    setToggledGroups(next);
+    writeJson(BOTS_KEYS.conversationGroupsClosed, next);
+  };
+  /** The conversation shown for a project's chat: the one you had open, or the first that needs you. */
+  const activeConversation = (b: BotListItem): string | null => {
+    const list = b.conversations ?? [];
+    const remembered = conversationOf[b.id];
+    if (remembered && list.some((c) => c.id === remembered)) return remembered;
+    return list.find((c) => !c.settledAt)?.id ?? list[0]?.id ?? null;
+  };
+  const pickConversation = (botId: string, conversationId: string) => {
+    const next = { ...conversationOf, [botId]: conversationId };
+    setConversationOf(next);
+    writeJson(BOTS_KEYS.conversationOf, next);
+    setProjectOpen(botId, true);
+    openBot(botId);
+  };
+  // A chat link clicked in a message (ChatLink): shown here, without a reload.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const { botId, conversationId } = (e as CustomEvent<BotLink>).detail;
+      e.preventDefault();
+      if (conversationId) pickConversation(botId, conversationId);
+      else openBot(botId);
+    };
+    window.addEventListener(OPEN_CHAT_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
+  });
   const dropTeam = (visible: string[], fromId: string, toId: string) => {
     const next = moveTeam(visible, fromId, toId);
     setTeamOrder(next);
@@ -223,8 +315,8 @@ export function BotsView() {
   };
   // Written back once the drag settles, not on every pointer move.
   useEffect(() => {
-    const t = setTimeout(() => writeJson(BOTS_KEYS.inboxWidth, inboxWidth), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeJson(BOTS_KEYS.inboxWidth, inboxWidth), 300);
+    return () => clearTimeout(timer);
   }, [inboxWidth]);
   // Right-click targets: the dialogs live here, one of each, rather than one per row.
   const [renaming, setRenaming] = useState<BotListItem | null>(null);
@@ -255,7 +347,7 @@ export function BotsView() {
     },
     onError: (err) =>
       toast({
-        title: "Could not delete the bot",
+        title: t("panelDeleteFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -265,22 +357,39 @@ export function BotsView() {
     if (unnamedTeam) void qc.invalidateQueries({ queryKey: ["teams"] });
   }, [unnamedTeam, qc]);
 
-  const selected = bots?.find((b) => b.id === selectedId) ?? bots?.[0] ?? null;
+  // A link to a chat shows as "Bot · Conversation" (ChatLink).
+  const chatLinkName = useCallback(
+    ({ botId, conversationId }: BotLink) => {
+      const to = bots?.find((b) => b.id === botId);
+      if (!to) return null;
+      const conversation = conversationId ? to.conversations?.find((c) => c.id === conversationId) : undefined;
+      return conversation?.title ? `${to.name} · ${conversation.title}` : to.name;
+    },
+    [bots],
+  );
+  const { active: activeBots, disabled: disabledBots } = splitDisabled(bots ?? []);
+  // Nothing picked yet: the first bot at work, not one that was put away.
+  const selected = bots?.find((b) => b.id === selectedId) ?? activeBots[0] ?? bots?.[0] ?? null;
+  const showChat = !narrow || mobileChat;
+  // A phone has no room for the folded rail or a dragged width.
+  const inboxOpen = storedInboxOpen || narrow;
 
   return (
     <div className="flex min-h-0 flex-1">
       {/* Inbox */}
       <aside
-        style={inboxOpen ? { width: inboxWidth } : undefined}
+        style={inboxOpen && !narrow ? { width: inboxWidth } : undefined}
         className={cn(
           "relative flex shrink-0 flex-col border-r border-border bg-sidebar",
           !inboxOpen && "w-[60px]",
+          narrow && "w-full border-r-0",
+          narrow && mobileChat && "hidden",
         )}
       >
-        {inboxOpen && (
+        {inboxOpen && !narrow && (
           <ResizeHandle
             side="right"
-            label="Resize the inbox"
+            label={t("inboxResize")}
             onResize={(x) => setInboxWidth(clampInboxWidth(x))}
             onReset={() => setInboxWidth(INBOX_DEFAULT_WIDTH)}
           />
@@ -306,8 +415,8 @@ export function BotsView() {
               variant="secondary"
               className="rounded-full"
               onClick={() => showInbox(true)}
-              aria-label="Expand the inbox"
-              title="Expand the inbox"
+              aria-label={t("inboxExpand")}
+              title={t("inboxExpand")}
             >
               <PanelLeftOpen className="h-3.5 w-3.5" />
             </Button>
@@ -318,16 +427,16 @@ export function BotsView() {
               variant="ghost"
               className="rounded-full"
               onClick={() => setPaletteOpen(true)}
-              aria-label="Search anything"
-              title="Search anything (⌘K)"
+              aria-label={t("inboxSearch")}
+              title={t("inboxSearchShortcut")}
             >
               <Search className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          {!inboxOpen ? <BotNotificationBell onOpenBot={setSelectedId} /> : (
+          {!inboxOpen ? <BotNotificationBell onOpenBot={openBot} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
-                <span className="titlebar-hide">Bots</span>
+                <span className="titlebar-hide">{t("inboxTitle")}</span>
               </span>
               {/* The inbox below is this workspace's team (D-87). Switching
                   reloads /bots rather than the dashboard, so the simple view
@@ -338,11 +447,11 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
-              <BotNotificationBell onOpenBot={setSelectedId} />
+              <BotNotificationBell onOpenBot={openBot} />
               <button
                 type="button"
-                aria-label="New"
-                title="New"
+                aria-label={t("inboxNew")}
+                title={t("inboxNew")}
                 onClick={() => setCreating(true)}
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground transition-colors hover:bg-secondary/80"
               >
@@ -360,10 +469,10 @@ export function BotsView() {
               type="button"
               onClick={() => setPaletteOpen(true)}
               className="flex h-8 w-full items-center gap-2 rounded-full bg-card px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-              title="Search anything (⌘K)"
+              title={t("inboxSearchShortcut")}
             >
               <Search className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-left">Search anything</span>
+              <span className="min-w-0 flex-1 truncate text-left">{t("inboxSearch")}</span>
               <kbd className="rounded bg-muted px-1.5 font-mono text-[10px]">⌘K</kbd>
             </button>
           </div>
@@ -372,25 +481,87 @@ export function BotsView() {
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           {isLoading && <Loader2 className="mx-auto my-6 h-4 w-4 animate-spin text-muted-foreground" />}
           {(() => {
-            const row = (b: BotListItem) => (
-              <InboxRow
-                key={b.id}
-                bot={b}
-                collapsed={!inboxOpen}
-                active={b.id === selected?.id}
-                unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
-                onSelect={() => setSelectedId(b.id)}
-                onRename={() => setRenaming(b)}
-                onDelete={() => setDeleting(b)}
-              />
-            );
+            const row = (b: BotListItem) => {
+              if (!b.conversations) {
+                return (
+                  <InboxRow
+                    key={b.id}
+                    bot={b}
+                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
+                    collapsed={!inboxOpen}
+                    active={!narrow && b.id === selected?.id}
+                    unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
+                    onSelect={() => openBot(b.id)}
+                    onRename={() => setRenaming(b)}
+                    onDelete={() => setDeleting(b)}
+                  />
+                );
+              }
+              // A project's chat: one row, unfolded into its conversations.
+              const unfolded = inboxOpen && openProjects.includes(b.id);
+              const shown = b.id === selected?.id && !narrow ? activeConversation(b) : null;
+              return (
+                <div key={b.id}>
+                  <InboxRow
+                    bot={b}
+                    teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
+                    collapsed={!inboxOpen}
+                    active={!narrow && b.id === selected?.id && !unfolded}
+                    unread={conversationsNeedYou(b.conversations, shown)}
+                    fold={{ open: unfolded, summary: conversationsSummary(b.conversations, t) }}
+                    onSelect={() => {
+                      if (b.id !== selected?.id || narrow) {
+                        setProjectOpen(b.id, true);
+                        openBot(b.id);
+                      } else setProjectOpen(b.id, !unfolded);
+                    }}
+                    onRename={() => setRenaming(b)}
+                    onDelete={() => setDeleting(b)}
+                  />
+                  {unfolded && (
+                    <ConversationList
+                      bot={b}
+                      conversations={b.conversations}
+                      activeId={shown}
+                      onPick={(id) => pickConversation(b.id, id)}
+                      toggled={toggledGroups}
+                      onToggleGroup={toggleGroup}
+                    />
+                  )}
+                </div>
+              );
+            };
             // Grouped only when there are two groups or more (spec 43): with no
             // team, or with one that holds every bot, a heading says nothing.
-            const grouped = groupBots(bots ?? [], teamNames);
-            if (!grouped.grouped) return grouped.bots.map(row);
+            const grouped = groupBots(activeBots, teamNames);
+            // Kept, not in the way: one folded heading under everything else.
+            // The rail has no room for a heading, so there they are left out.
+            const put = disabledBots.length > 0 && inboxOpen && (
+              <div key="disabled" className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisabledOpen(!disabledOpen);
+                    writeJson(BOTS_KEYS.disabledOpen, !disabledOpen);
+                  }}
+                  title={disabledOpen ? t("inboxTeamFold") : t("inboxTeamShow")}
+                  className="flex w-full items-center gap-1 rounded px-2 pb-1 pt-1 text-left"
+                >
+                  <ChevronRight
+                    className={cn("h-3 w-3 shrink-0 text-muted-foreground transition-transform", disabledOpen && "rotate-90")}
+                  />
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                    {t("inboxDisabled")}
+                  </span>
+                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{disabledBots.length}</span>
+                </button>
+                {disabledOpen && disabledBots.map(row)}
+              </div>
+            );
+            if (!grouped.grouped) return [...grouped.bots.map(row), put];
             const sections = orderTeams(grouped.sections, teamOrder);
             const visible = sections.flatMap((x) => (x.teamId ? [x.teamId] : []));
-            return sections.map((section, i) => {
+            const teams = sections.map((section, i) => {
               const id = section.teamId;
               const closed = Boolean(id && closedTeams.includes(id));
               return (
@@ -421,7 +592,7 @@ export function BotsView() {
                         <button
                           type="button"
                           onClick={() => toggleTeam(id)}
-                          title={closed ? "Show its bots" : "Fold it shut"}
+                          title={closed ? t("inboxTeamShow") : t("inboxTeamFold")}
                           className="flex min-w-0 flex-1 items-center gap-1 text-left"
                         >
                           <ChevronRight
@@ -434,7 +605,7 @@ export function BotsView() {
                             {section.label}
                           </span>
                           <span className="shrink-0 rounded border border-border px-1 text-[9px] tracking-wide text-muted-foreground">
-                            TEAM
+                            {t("inboxTeamBadge")}
                           </span>
                           {/* Folded, the count is the only thing left saying how big it is. */}
                           {closed && (
@@ -446,8 +617,8 @@ export function BotsView() {
                         <button
                           type="button"
                           onClick={() => setSheetTeam(id)}
-                          aria-label={`What ${section.label} shares`}
-                          title="What they share"
+                          aria-label={t("inboxTeamSharesLabel", { team: section.label })}
+                          title={t("inboxTeamShares")}
                           className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/team:opacity-100"
                         >
                           <SlidersHorizontal className="h-3 w-3" />
@@ -464,6 +635,7 @@ export function BotsView() {
                 </div>
               );
             });
+            return [...teams, put];
           })()}
         </nav>
 
@@ -481,20 +653,20 @@ export function BotsView() {
               "flex items-center gap-2 rounded-full py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
               inboxOpen ? "px-2" : "px-2.5",
             )}
-            title="Nexus settings"
-            aria-label="Nexus settings"
+            title={t("inboxNexusSettings")}
+            aria-label={t("inboxNexusSettings")}
           >
             <Settings className="h-3.5 w-3.5" />
-            {inboxOpen && "Settings"}
+            {inboxOpen && tc("settings")}
           </button>
-          {inboxOpen && (
+          {inboxOpen && !narrow && (
             <Button
               size="icon-sm"
               variant="ghost"
               className="ml-auto rounded-full"
               onClick={() => showInbox(false)}
-              aria-label="Collapse the inbox"
-              title="Collapse the inbox"
+              aria-label={t("inboxCollapse")}
+              title={t("inboxCollapse")}
             >
               <PanelLeftClose className="h-3.5 w-3.5" />
             </Button>
@@ -502,17 +674,26 @@ export function BotsView() {
         </div>
       </aside>
 
-      {selected ? (
-        <BotWorkspace
-          key={selected.id}
-          bot={selected}
-          seenAt={seen[selected.id] ?? null}
-          onSeen={(at) => markSeen(selected.id, at)}
-          onDeleted={() => setSelectedId(null)}
-          team={bots ?? []}
-          onOpenBot={setSelectedId}
-          onOpenSettings={(tab) => setPanel({ kind: "settings", tab })}
-        />
+      {!showChat ? null : selected ? (
+        <ChatLinkNames.Provider value={chatLinkName}>
+          <BotWorkspace
+            key={`${selected.id}:${activeConversation(selected) ?? ""}`}
+            bot={selected}
+            conversationId={selected.conversations ? activeConversation(selected) : null}
+            onPickConversation={(id) => pickConversation(selected.id, id)}
+            seenAt={seen[selected.id] ?? null}
+            onSeen={(at) => markSeen(selected.id, at)}
+            onDeleted={() => {
+              setSelectedId(null);
+              setMobileChat(false);
+            }}
+            team={bots ?? []}
+            onOpenBot={openBot}
+            narrow={narrow}
+            onBack={narrow ? () => setMobileChat(false) : undefined}
+            onOpenSettings={(tab) => setPanel({ kind: "settings", tab })}
+          />
+        </ChatLinkNames.Provider>
       ) : (
         !isLoading && <EmptyTeam onCreate={() => setCreating(true)} />
       )}
@@ -521,18 +702,18 @@ export function BotsView() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         projectId={selected?.projectId ?? null}
-        onOpenBot={setSelectedId}
+        onOpenBot={openBot}
         onOpenSettings={(tab) => setPanel({ kind: "settings", tab: tab || null })}
         onNewBot={() => setCreating(true)}
       />
       {/* Opened from a team's heading in the inbox, as well as from a bot's panel. */}
-      <TeamSheet teamId={sheetTeam} onClose={() => setSheetTeam(null)} onPickBot={setSelectedId} />
+      <TeamSheet teamId={sheetTeam} onClose={() => setSheetTeam(null)} onPickBot={openBot} />
       <BotNotifier activeBotId={selected?.id ?? null} />
-      <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={(id) => setSelectedId(id)} />
+      <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={openBot} />
       <Dialog open={panel !== null} onOpenChange={closePanel}>
         <DialogContent className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-5 sm:max-w-[min(1120px,94vw)]">
           <DialogTitle className="sr-only">
-            {panel?.kind === "vault" ? "Vault" : panel?.kind === "apps" ? "Connect apps" : "Settings"}
+            {panel?.kind === "vault" ? "Vault" : panel?.kind === "apps" ? t("inboxConnectApps") : tc("settings")}
           </DialogTitle>
           {/* Keyed so switching from one panel to another starts on its own section. */}
           {panel && <SettingsPanel key={`${panel.kind}:${panel.intent ?? ""}`} panel={panel.kind} initialTab={panel.tab} intent={panel.intent} />}
@@ -544,13 +725,13 @@ export function BotsView() {
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title={`Delete ${deleting?.name ?? "this bot"}?`}
+        title={deleting ? t("panelDeleteConfirm", { name: deleting.name }) : t("inboxDeleteThisBot")}
         description={
           deleting?.kind === "nexus" && deleting.projectId
-            ? "Its project goes with it: the chat, the project and its sandboxes (destroyed). Your folders and repositories on disk stay."
-            : "Its computer and chat history go with it."
+            ? t("inboxDeleteProjectHint")
+            : t("panelDeleteHint")
         }
-        confirmLabel="Delete bot"
+        confirmLabel={t("panelDeleteBot")}
         onConfirm={() => deleting && remove.mutate(deleting.id)}
       />
     </div>
@@ -559,6 +740,8 @@ export function BotsView() {
 
 /** Rename from the inbox, without opening the bot's settings. */
 function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: () => void }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const [name, teamName] = useState(bot?.name ?? "");
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -570,7 +753,7 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
     },
     onError: (err) =>
       toast({
-        title: "Could not rename the bot",
+        title: t("renameFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -580,7 +763,7 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
     <Dialog open={bot !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[420px]">
         <DialogHeader>
-          <DialogTitle>Rename bot</DialogTitle>
+          <DialogTitle>{t("renameTitle")}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -593,16 +776,16 @@ function RenameBotDialog({ bot, onClose }: { bot: BotListItem | null; onClose: (
             autoFocus
             value={name}
             onChange={(e) => teamName(e.target.value)}
-            placeholder="Name"
+            placeholder={tc("name")}
             maxLength={60}
           />
           <DialogFooter className="mt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+              {tc("cancel")}
             </Button>
             <Button type="submit" disabled={!trimmed || save.isPending}>
               {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Save
+              {tc("save")}
             </Button>
           </DialogFooter>
         </form>
@@ -619,7 +802,13 @@ function InboxRow({
   onSelect,
   onRename,
   onDelete,
+  fold,
+  teamName = null,
 }: {
+  /** Its team's name, for the card the pointer brings up. */
+  teamName?: string | null;
+  /** A project's chat (spec 44): whether its conversations show, and its line when they do not. */
+  fold?: { open: boolean; summary: string };
   bot: BotListItem;
   /** The rail: just the face, with its name in the tooltip. */
   collapsed: boolean;
@@ -629,6 +818,7 @@ function InboxRow({
   onRename: () => void;
   onDelete: () => void;
 }) {
+  const t = useT("bots");
   const working = bot.activity === "working" || bot.activity === "starting";
   const asleep = bot.activity === "off";
   const qc = useQueryClient();
@@ -639,26 +829,48 @@ function InboxRow({
   const wake = useMutation({
     mutationFn: () => startBotComputer(bot.id),
     onSuccess: refresh,
-    onError: failed("Could not wake the computer"),
+    onError: failed(t("computerWakeFailed")),
   });
   const sleep = useMutation({
     mutationFn: () => stopBotComputer(bot.id),
     onSuccess: refresh,
-    onError: failed("Could not put the computer to sleep"),
+    onError: failed(t("computerSleepFailed")),
   });
+  const off = Boolean(bot.disabledAt);
+  const setDisabled = useMutation({
+    mutationFn: (disabled: boolean) => updateBot(bot.id, { disabled }),
+    onSuccess: (_bot, disabled) => {
+      void refresh();
+      // It leaves the list: say where it went, or it reads as deleted.
+      if (disabled) toast({ title: t("inboxDeactivated", { name: bot.name }), description: t("inboxDeactivatedHint") });
+    },
+    onError: failed(t("inboxDisableFailed")),
+  });
+  // The team's own chat (D-127): the one you talk to about the team.
+  const lead = isTeamChat(bot);
+  const about = botAbout(bot);
+  const model = [bot.model ?? t("modelDefault"), bot.effort].filter(Boolean).join(" · ");
   return (
+    // Resting the pointer on a row says what the bot is about, without opening it.
+    <PreviewCard.Root>
     <ContextMenu>
       <ContextMenuTrigger
         render={
-          <button
-            type="button"
-            onClick={onSelect}
-            title={collapsed ? bot.name : undefined}
-            className={cn(
-              "group flex w-full items-center rounded-xl text-left transition-colors",
-              collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
-              active ? "bg-accent" : "hover:bg-accent/50",
-            )}
+          <PreviewCard.Trigger
+            delay={450}
+            closeDelay={80}
+            render={
+              <button
+                type="button"
+                onClick={onSelect}
+                className={cn(
+                  "group flex w-full items-center rounded-xl text-left transition-colors",
+                  collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
+                  active ? "bg-accent" : "hover:bg-accent/50",
+                  off && "opacity-55",
+                )}
+              />
+            }
           />
         }
       >
@@ -670,70 +882,149 @@ function InboxRow({
             sleeping={asleep}
             looking={active}
           />
-          {collapsed && unread && (
+          {collapsed && lead && (
+            <span
+              className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sidebar text-amber-500"
+              aria-label={t("inboxTeamLead")}
+            >
+              <Crown className="h-2.5 w-2.5" />
+            </span>
+          )}
+          {collapsed && unread && !off && (
             <span
               className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-sidebar"
-              aria-label="Unread"
+              aria-label={t("inboxUnread")}
             />
           )}
         </span>
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px]">{bot.name}</span>
-              <span className={cn("block truncate text-[12px]", working ? "text-sky-400" : "text-muted-foreground")}>
-                {working ? (bot.activity === "starting" ? "Waking up…" : "Working…") : (bot.preview ?? bot.role ?? "No messages yet")}
+              <span className="flex items-center gap-1 truncate text-[13.5px]">
+                {fold && (
+                  <ChevronRight
+                    className={cn("h-3 w-3 shrink-0 text-muted-foreground transition-transform", fold.open && "rotate-90")}
+                    aria-label={fold.open ? t("conversationsFold") : t("conversationsUnfold")}
+                  />
+                )}
+                <span className={cn("truncate", lead && "font-semibold")}>{bot.name}</span>
+                {lead && (
+                  <span className="shrink-0 text-amber-500" title={t("inboxTeamLead")} aria-label={t("inboxTeamLead")}>
+                    <Crown className="h-3 w-3" />
+                  </span>
+                )}
               </span>
+              {fold ? (
+                !fold.open && <span className="block truncate text-[12px] text-muted-foreground">{fold.summary}</span>
+              ) : (
+              <span className={cn("block truncate text-[12px]", working ? "text-sky-400" : "text-muted-foreground")}>
+                {working ? (bot.activity === "starting" ? t("inboxWakingUp") : t("panelWorking")) : (bot.preview ?? bot.role ?? t("inboxNoMessages"))}
+              </span>
+              )}
             </span>
-            {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label="Unread" />}
+            {unread && !off && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label={t("inboxUnread")} />}
           </>
         )}
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={onSelect}>
           <MessageSquare />
-          Open chat
+          {t("inboxOpenChat")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         {asleep ? (
           <ContextMenuItem disabled={wake.isPending} onClick={() => wake.mutate()}>
             <Play />
-            Wake the computer
+            {t("computerWake")}
           </ContextMenuItem>
         ) : (
           <ContextMenuItem disabled={sleep.isPending} onClick={() => sleep.mutate()}>
             <PowerOff />
-            Put the computer to sleep
+            {t("computerSleep")}
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={onRename}>
           <Pencil />
-          Rename…
+          {t("inboxRename")}
+        </ContextMenuItem>
+        <ContextMenuItem disabled={setDisabled.isPending} onClick={() => setDisabled.mutate(!off)}>
+          {off ? <CirclePlay /> : <CirclePause />}
+          {off ? t("inboxActivate") : t("inboxDeactivate")}
         </ContextMenuItem>
         <ContextMenuItem variant="destructive" onClick={onDelete}>
           <Trash2 />
-          Delete bot
+          {t("panelDeleteBot")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+      <PreviewCard.Portal>
+        <PreviewCard.Positioner side="right" align="start" sideOffset={10} className="isolate z-50">
+          <PreviewCard.Popup className="w-72 origin-(--transform-origin) rounded-lg bg-popover p-3 text-[12.5px] text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0">
+            <p className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+              <span className="truncate">{bot.name}</span>
+              {lead && <Crown className="h-3 w-3 shrink-0 text-amber-500" />}
+            </p>
+            {about && <p className="mt-1 line-clamp-5 leading-relaxed text-muted-foreground">{about}</p>}
+            <ul className="mt-2 space-y-1 text-muted-foreground [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0">
+              <li className="flex items-center gap-2">
+                {lead ? <Users /> : isProjectChat(bot) ? <FolderGit2 /> : bot.kind === "bot" ? <MonitorPlay /> : <MessageSquare />}
+                <span className="truncate">
+                  {lead
+                    ? t("aboutKindTeamChat")
+                    : isProjectChat(bot)
+                      ? t("aboutKindProject")
+                      : bot.kind === "bot"
+                        ? t("aboutKindComputer")
+                        : bot.kind === "assistant"
+                          ? t("aboutKindAssistant")
+                          : t("aboutKindSetup")}
+                </span>
+              </li>
+              {teamName && !lead && (
+                <li className="flex items-center gap-2">
+                  <Users />
+                  <span className="truncate">{teamName}</span>
+                </li>
+              )}
+              {bot.conversations && (
+                <li className="flex items-center gap-2">
+                  <MessageSquare />
+                  <span className="truncate">{conversationsSummary(bot.conversations, t)}</span>
+                </li>
+              )}
+              <li className="flex items-center gap-2">
+                <Sparkles />
+                <span className="truncate">{model}</span>
+              </li>
+              {off && (
+                <li className="flex items-center gap-2">
+                  <CirclePause />
+                  <span className="truncate">{t("aboutDeactivated")}</span>
+                </li>
+              )}
+            </ul>
+          </PreviewCard.Popup>
+        </PreviewCard.Positioner>
+      </PreviewCard.Portal>
+    </PreviewCard.Root>
   );
 }
 
 function EmptyTeam({ onCreate }: { onCreate: () => void }) {
+  const t = useT("bots");
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-5 p-10 text-center">
       <BotAvatar shape="blob" color="#ec4899" size={84} />
       <div className="max-w-md space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Meet your first bot</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("emptyTitle")}</h1>
         <p className="text-sm text-muted-foreground">
-          An AI teammate with its own computer. Ask it for something, watch it work in its browser,
-          and take control whenever you need to.
+          {t("emptyBody")}
         </p>
       </div>
       <Button onClick={onCreate} className="rounded-full px-4">
         <Plus className="h-4 w-4" />
-        Create a bot
+        {t("emptyCreate")}
       </Button>
     </div>
   );
@@ -743,13 +1034,24 @@ function EmptyTeam({ onCreate }: { onCreate: () => void }) {
 
 function BotWorkspace({
   bot,
+  conversationId = null,
+  onPickConversation,
   seenAt,
   onSeen,
   onDeleted,
   team,
   onOpenBot,
   onOpenSettings,
+  narrow = false,
+  onBack,
 }: {
+  /** A phone: the details panel is a full-screen sheet and the screen only ever a dialog. */
+  narrow?: boolean;
+  /** Back to the inbox, on a phone. */
+  onBack?: () => void;
+  /** The conversation shown, on a project's chat (spec 44). */
+  conversationId?: string | null;
+  onPickConversation?: (id: string) => void;
   bot: BotListItem;
   seenAt: string | null;
   onSeen: (at: string | null) => void;
@@ -760,15 +1062,18 @@ function BotWorkspace({
   /** Settings over the bots view, on a section (a chat card's "Open in Vault"). */
   onOpenSettings: (tab: string) => void;
 }) {
+  const t = useT("bots");
   const { toast } = useToast();
   const qc = useQueryClient();
-  const feedKey = ["bot-feed", bot.id];
+  const feedKey = ["bot-feed", bot.id, conversationId];
+  const conversation: BotConversation | null = bot.conversations?.find((c) => c.id === conversationId) ?? null;
   // The screen opens as a dialog unless you anchor it: full height right of
   // the chat, or under the bot's details in the panel. The choice is per bot
   // and off by default — only some bots work in a browser — and this component
   // is keyed by bot id, so the state starts fresh on each one.
-  const [panelOpen, setPanelOpen] = useState(() => readJson(BOTS_KEYS.panel, true));
-  const [dockMode, setDockMode] = useState<DockMode>(() =>
+  // On a phone the panel would cover the chat, so it starts shut there.
+  const [panelOpen, setPanelOpen] = useState(() => !narrow && readJson(BOTS_KEYS.panel, true));
+  const [storedDockMode, setDockMode] = useState<DockMode>(() =>
     dockModeFor(readJson(BOTS_KEYS.dock, {}), bot.id),
   );
   const [panelWidth, setPanelWidth] = useState(() =>
@@ -779,6 +1084,8 @@ function BotWorkspace({
       ? DOCK_DEFAULT_WIDTH
       : clampDockWidth(readJson(BOTS_KEYS.dockWidth, DOCK_DEFAULT_WIDTH), window.innerWidth),
   );
+  // Nowhere to anchor a screen beside a phone's chat: it is always the dialog.
+  const dockMode: DockMode = narrow ? "off" : storedDockMode;
   const [computerOpen, setComputerOpen] = useState(false);
   // A project chat's right panel is its sandbox (spec 39): it opens by itself
   // once there is one, and stays as the user leaves it after that.
@@ -817,7 +1124,7 @@ function BotWorkspace({
         qc.invalidateQueries({ queryKey: ["local-processes", bot.projectId] });
         openProcesses(started);
       })
-      .catch((err) => toast({ title: "Could not start it", description: (err as Error).message, variant: "destructive" }));
+      .catch((err) => toast({ title: t("workspaceStartFailed"), description: (err as Error).message, variant: "destructive" }));
   };
   const [cardOpen, setCardOpen] = useState(false);
   // A wide chat keeps the project card pinned at its top right (and leaves it
@@ -842,12 +1149,13 @@ function BotWorkspace({
 
   const { data: feed } = useQuery({
     queryKey: feedKey,
-    queryFn: () => getBotFeed(bot.id),
+    queryFn: () => getBotFeed(bot.id, conversationId),
     refetchInterval: (q) => {
       const d = q.state.data as BotFeed | undefined;
       const live =
         d?.session?.status === "starting" ||
-        d?.runs.some((r) => r.status === "queued" || r.status === "running");
+        d?.runs.some((r) => r.status === "queued" || r.status === "running") ||
+        d?.approvals?.some((a) => a.sendRuns.some((r) => r.status === "queued" || r.status === "running"));
       return live ? 1500 : 5000;
     },
   });
@@ -856,6 +1164,14 @@ function BotWorkspace({
   useEffect(() => {
     onSeen(bot.previewAt);
   }, [bot.previewAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // …and in a project's chat, the conversation on screen is read (spec 44).
+  const unreadHere = conversation?.state === "unread";
+  useEffect(() => {
+    if (!unreadHere || !conversationId) return;
+    void updateConversation(bot.id, conversationId, { read: true })
+      .then(() => qc.invalidateQueries({ queryKey: ["bots"] }))
+      .catch(() => undefined);
+  }, [unreadHere, conversationId, bot.id, qc]);
 
   const firstUnreadId = seenAtOpen
     ? (feed?.runs.find((r) => r.finishedAt && new Date(r.finishedAt) > new Date(seenAtOpen))?.id ?? null)
@@ -867,7 +1183,9 @@ function BotWorkspace({
 
   const showPanel = (next: boolean) => {
     setPanelOpen(next);
-    writeJson(BOTS_KEYS.panel, next);
+    // A phone's choice is not the desk's: opening details there must not
+    // leave the panel shut on the laptop.
+    if (!narrow) writeJson(BOTS_KEYS.panel, next);
   };
   /** Where the screen lives. Leaving the anchored screen while driving hands
    *  the computer back, the same as closing it. */
@@ -892,12 +1210,12 @@ function BotWorkspace({
 
   // A dragged width is written back once the drag settles, not 60 times a second.
   useEffect(() => {
-    const t = setTimeout(() => writeJson(BOTS_KEYS.dockWidth, dockWidth), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeJson(BOTS_KEYS.dockWidth, dockWidth), 300);
+    return () => clearTimeout(timer);
   }, [dockWidth]);
   useEffect(() => {
-    const t = setTimeout(() => writeJson(BOTS_KEYS.panelWidth, panelWidth), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => writeJson(BOTS_KEYS.panelWidth, panelWidth), 300);
+    return () => clearTimeout(timer);
   }, [panelWidth]);
 
   const refresh = () => {
@@ -906,17 +1224,17 @@ function BotWorkspace({
   };
   const onError = (title: string) => (err: unknown) =>
     toast({ title, description: err instanceof Error ? err.message : undefined, variant: "destructive" });
-  const start = useMutation({ mutationFn: () => startBotComputer(bot.id), onSuccess: refresh, onError: onError("Could not wake the computer") });
-  const stop = useMutation({ mutationFn: () => stopBotComputer(bot.id), onSuccess: refresh, onError: onError("Could not stop the computer") });
+  const start = useMutation({ mutationFn: () => startBotComputer(bot.id), onSuccess: refresh, onError: onError(t("computerWakeFailed")) });
+  const stop = useMutation({ mutationFn: () => stopBotComputer(bot.id), onSuccess: refresh, onError: onError(t("computerStopFailed")) });
   // A fresh computer without losing the chat (spec 37) — the usual fix for a
   // wedged desktop, and what the bot asks for itself with a restart block.
-  const restart = useMutation({ mutationFn: () => restartBotComputer(bot.id), onSuccess: refresh, onError: onError("Could not restart the computer") });
+  const restart = useMutation({ mutationFn: () => restartBotComputer(bot.id), onSuccess: refresh, onError: onError(t("computerRestartFailed")) });
   // Back from driving: the bot looks at what you did and carries on. If it is
   // already working (you took over mid-task), it sees the screen on its own.
   const handBack = useMutation({
-    mutationFn: () => sendBotPrompt(bot.id, HANDBACK_PROMPT),
+    mutationFn: () => sendBotPrompt(bot.id, HANDBACK_PROMPT, conversationId),
     onSuccess: refresh,
-    onError: onError("Could not hand the computer back"),
+    onError: onError(t("computerHandBackFailed")),
   });
   const onHandBack = () => {
     const busy = feed?.runs.some((r) => r.status === "queued" || r.status === "running");
@@ -935,6 +1253,38 @@ function BotWorkspace({
           bot={bot}
           feed={feed}
           firstUnreadId={firstUnreadId}
+          onBack={onBack}
+          compact={narrow}
+          conversationId={conversationId}
+          conversationLabel={conversation ? conversationTitle(conversation, t) : null}
+          titleMenu={
+            bot.conversations && onPickConversation ? (
+              <ConversationSwitcher
+                bot={bot}
+                conversations={bot.conversations}
+                activeId={conversationId}
+                onPick={onPickConversation}
+              />
+            ) : null
+          }
+          composerChip={conversation ? <PlaceChip bot={bot} conversation={conversation} /> : null}
+          headerAction={
+            conversation && hasScreen(conversation.place) && conversation.sandboxId ? (
+              <Button
+                size={narrow ? "icon-sm" : "sm"}
+                className={cn("rounded-full bg-orange-500 text-white hover:bg-orange-500/90", !narrow && "px-3")}
+                title={t("panelScreen")}
+                aria-label={t("panelScreen")}
+                onClick={() => {
+                  setPane("sandbox");
+                  setSurfaceAsk({ kind: "preview", at: Date.now() });
+                }}
+              >
+                <MonitorPlay className="h-3.5 w-3.5" />
+                {!narrow && t("panelScreen")}
+              </Button>
+            ) : null
+          }
           // "Details" opens the panel: terminals, files, setup log, preview, settings.
           panelOpen={shownPane === "sandbox"}
           onTogglePanel={() => setPane(shownPane === "sandbox" ? "none" : "sandbox")}
@@ -983,8 +1333,10 @@ function BotWorkspace({
         </div>
         )}
         {bot.projectId && shownPane === "sandbox" && (
+          <div className={narrow ? "fixed inset-0 z-40 flex bg-background *:w-full! *:border-l-0!" : "contents"}>
           <ProjectSandboxPanel
             projectId={bot.projectId}
+            followSandboxId={conversation?.sandboxId ?? null}
             open={surfaceAsk}
             bot={bot}
             expanded={sandboxExpanded}
@@ -994,6 +1346,7 @@ function BotWorkspace({
               setSandboxExpanded(false);
             }}
           />
+          </div>
         )}
       </div>
     );
@@ -1005,6 +1358,8 @@ function BotWorkspace({
         bot={bot}
         feed={feed}
         firstUnreadId={firstUnreadId}
+        onBack={onBack}
+        compact={narrow}
         panelOpen={panelOpen}
         onTogglePanel={togglePanel}
         dockMode={dockMode}
@@ -1046,10 +1401,17 @@ function BotWorkspace({
         />
       )}
       {panelOpen && (
-        <div className="absolute inset-y-0 right-0 z-20 flex shadow-2xl xl:static xl:shadow-none">
+        <div
+          className={cn(
+            narrow
+              ? "fixed inset-0 z-40 flex bg-background"
+              : "absolute inset-y-0 right-0 z-20 flex shadow-2xl xl:static xl:shadow-none",
+          )}
+        >
           <BotPanel
             bot={bot}
             feed={feed}
+            fill={narrow}
             width={panelWidth}
             onWidth={setPanelWidth}
             screenAnchored={dockMode === "panel"}
@@ -1067,7 +1429,8 @@ function BotWorkspace({
       <ComputerDialog
         open={computerOpen && dockMode !== "right"}
         onOpenChange={setComputerOpen}
-        onDock={anchorScreen}
+        // A phone has nowhere to anchor it (the dock is off there).
+        onDock={narrow ? undefined : anchorScreen}
         bot={bot}
         feed={feed}
         control={control}

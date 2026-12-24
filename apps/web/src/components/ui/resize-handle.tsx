@@ -7,6 +7,7 @@
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 
 export function ResizeHandle({
@@ -25,6 +26,7 @@ export function ResizeHandle({
   onReset: () => void;
   className?: string;
 }) {
+  const t = useT("layout");
   const dragging = useRef(false);
   const [active, setActive] = useState(false);
   const end = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -38,7 +40,7 @@ export function ResizeHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
-      title="Drag to resize · double-click to reset"
+      title={t("resizeHint")}
       onPointerDown={(e) => {
         dragging.current = true;
         setActive(true);

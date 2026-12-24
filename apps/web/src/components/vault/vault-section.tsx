@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Lock, Search, ShieldCheck } from "lucide-react";
 
 import { VaultItemDialog } from "@/components/vault/vault-item-dialog";
-import { VAULT_TYPE_META } from "@/components/vault/vault-meta";
+import { VAULT_TYPE_META, vaultTypeText } from "@/components/vault/vault-meta";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { PublicVaultItem, VaultType } from "@/lib/vault-items";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import { listVault } from "@/services/vault";
 
@@ -30,8 +31,9 @@ export function VaultSection({ className }: { className?: string }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<PublicVaultItem | null>(null);
   const [creating, setCreating] = useState<VaultType | null>(null);
+  const t = useT("settings");
 
-  const count = (t: VaultType | "all") => (items ?? []).filter((i) => t === "all" || i.type === t).length;
+  const count = (type: VaultType | "all") => (items ?? []).filter((i) => type === "all" || i.type === type).length;
   const q = query.trim().toLowerCase();
   const shown = (items ?? []).filter(
     (i) =>
@@ -53,7 +55,7 @@ export function VaultSection({ className }: { className?: string }) {
                 filter === f ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {f === "all" ? "All" : VAULT_TYPE_META[f].plural} <span className="text-muted-foreground">{count(f)}</span>
+              {f === "all" ? t("vaultSectionAll") : vaultTypeText(t, f).plural} <span className="text-muted-foreground">{count(f)}</span>
             </button>
           ))}
         </div>
@@ -63,24 +65,25 @@ export function VaultSection({ className }: { className?: string }) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search vault"
+              placeholder={t("vaultSectionSearch")}
               className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
             />
           </label>
           <DropdownMenu>
             <DropdownMenuTrigger className="flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-85">
-              New item
+              {t("vaultSectionNewItem")}
               <ChevronDown className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
-              {(Object.keys(VAULT_TYPE_META) as VaultType[]).map((t) => {
-                const M = VAULT_TYPE_META[t];
+              {(Object.keys(VAULT_TYPE_META) as VaultType[]).map((type) => {
+                const M = VAULT_TYPE_META[type];
+                const text = vaultTypeText(t, type);
                 return (
-                  <DropdownMenuItem key={t} onClick={() => setCreating(t)} className="items-start gap-2.5 py-2">
+                  <DropdownMenuItem key={type} onClick={() => setCreating(type)} className="items-start gap-2.5 py-2">
                     <M.icon className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
-                      <span className="block text-[13px]">{M.label}</span>
-                      <span className="block text-[11.5px] text-muted-foreground">{M.blurb}</span>
+                      <span className="block text-[13px]">{text.label}</span>
+                      <span className="block text-[11.5px] text-muted-foreground">{text.blurb}</span>
                     </span>
                   </DropdownMenuItem>
                 );
@@ -93,10 +96,9 @@ export function VaultSection({ className }: { className?: string }) {
       {isLoading ? null : shown.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border px-6 py-12 text-center">
           <ShieldCheck className="h-6 w-6 text-muted-foreground" />
-          <p className="text-[13.5px] font-medium">{items?.length ? "Nothing matches" : "Your vault is empty"}</p>
+          <p className="text-[13.5px] font-medium">{items?.length ? t("vaultSectionNoMatch") : t("vaultSectionEmpty")}</p>
           <p className="max-w-sm text-[12.5px] text-muted-foreground">
-            Save logins, API keys, cards and contact details once. Bots use them without ever seeing them — Nexus
-            types them in, and they are encrypted on this machine with a key kept in your Keychain.
+            {t("vaultSectionEmptyBody")}
           </p>
         </div>
       ) : (
@@ -109,7 +111,7 @@ export function VaultSection({ className }: { className?: string }) {
 
       <p className="flex items-center gap-1.5 px-1 text-[11.5px] text-muted-foreground">
         <Lock className="h-3 w-3" />
-        Encrypted at rest (AES-256-GCM). Secrets can be replaced or deleted, never shown again.
+        {t("vaultSectionEncrypted")}
       </p>
 
       {(creating || editing) && (
@@ -128,9 +130,10 @@ export function VaultSection({ className }: { className?: string }) {
 
 function VaultRow({ item, onOpen }: { item: PublicVaultItem; onOpen: () => void }) {
   const M = VAULT_TYPE_META[item.type];
+  const t = useT("settings");
   const sub =
     item.type === "login"
-      ? [item.username, item.websites.length > 1 ? `${item.websites.length} websites` : null].filter(Boolean).join(" · ")
+      ? [item.username, item.websites.length > 1 ? t("vaultSectionWebsites", { count: item.websites.length }) : null].filter(Boolean).join(" · ")
       : item.type === "secret"
         ? `{{secret:${item.name}}}`
         : item.type === "card"
@@ -150,12 +153,12 @@ function VaultRow({ item, onOpen }: { item: PublicVaultItem; onOpen: () => void 
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13.5px] font-medium">{item.name}</span>
         <span className={cn("block truncate text-[12px] text-muted-foreground", item.type === "secret" && "font-mono")}>
-          {sub || item.hint || M.label}
+          {sub || item.hint || vaultTypeText(t, item.type).label}
         </span>
       </span>
       {item.botIds && (
         <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] text-muted-foreground">
-          {item.botIds.length} {item.botIds.length === 1 ? "bot" : "bots"}
+          {t("vaultSectionBots", { count: item.botIds.length })}
         </span>
       )}
       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />

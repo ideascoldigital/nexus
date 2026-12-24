@@ -1,6 +1,6 @@
-import { Prisma, prisma } from "@nexux/db";
+import { Prisma, prisma, type BotSession } from "@nexux/db";
 import { NextRequest, NextResponse } from "next/server";
-import { enqueueBotPrompt } from "@/lib/bot-manager";
+import { ACTIVE_SESSION_STATUSES, enqueueBotPrompt } from "@/lib/bot-manager";
 import { buildIntroPrompt } from "@/lib/bot-intro";
 import {
   botActiveAt,
@@ -9,10 +9,12 @@ import {
   botInputSchema,
   botPreview,
   byRecentActivity,
+  shownSession,
 } from "@/lib/bot-view";
 import { missingEndpoint } from "@/lib/docker-endpoints";
 import { getActiveWorkspaceId } from "@/lib/workspace";
 import { NEXUS_KIND, startNexusChat } from "@/lib/nexus-assistant";
+import { summariesFor } from "@/services/bot-conversations";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +48,17 @@ export async function GET() {
       },
     },
   });
+  // The computers that are up, read apart from the latest: a woken one keeps
+  // its old createdAt, and a newer one that failed must not cover it.
+  const up = new Map<string, BotSession[]>();
+  for (const s of await prisma.botSession.findMany({
+    where: { botId: { in: bots.map((b) => b.id) }, status: { in: [...ACTIVE_SESSION_STATUSES] } },
+    orderBy: { createdAt: "desc" },
+  })) {
+    up.set(s.botId, [...(up.get(s.botId) ?? []), s]);
+  }
+  // A project's chat unfolds into its conversations in the inbox (spec 44).
+  const conversations = await summariesFor(bots.filter((b) => b.kind === NEXUS_KIND && b.projectId).map((b) => b.id));
   return NextResponse.json(
     bots
       .map((b) => ({
@@ -56,7 +69,7 @@ export async function GET() {
       .sort(byRecentActivity)
       .map(({ b }) => b)
       .map(({ sessions, runs, _count, ...bot }) => {
-        const latest = sessions[0] ?? null;
+        const latest = shownSession([...(up.get(bot.id) ?? []), ...sessions]);
         const last = runs[0] ?? null;
         return {
           ...bot,
@@ -66,6 +79,7 @@ export async function GET() {
           preview: botPreview(last),
           previewAt: last ? (last.finishedAt ?? last.createdAt) : null,
           needsInput: last?.status === "completed" && last.needsInput,
+          conversations: conversations.get(bot.id) ?? null,
         };
       }),
   );

@@ -26,21 +26,24 @@ import { ProjectCreateForm } from "@/components/projects/project-create-form";
 import { OrchestrationCanvas } from "@/components/projects/orchestration-canvas";
 import { StackCanvas } from "@/components/stack/stack-canvas";
 import { ProjectDefinition } from "@/components/definition/project-definition";
+import { useT } from "@/i18n/provider";
 import { initDefiner, getDefinerState } from "@/services/definition";
 import { runIndex } from "@/services/projects";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
-  { key: "project", title: "Project", icon: FolderGit2 },
-  { key: "definition", title: "Definition", icon: BookOpenText },
-  { key: "stack", title: "Stack", icon: Boxes },
-  { key: "orchestrate", title: "Orchestrate", icon: Workflow },
+  { key: "project", titleKey: "newProjectStepProject", icon: FolderGit2 },
+  { key: "definition", titleKey: "newProjectStepDefinition", icon: BookOpenText },
+  { key: "stack", titleKey: "newProjectStepStack", icon: Boxes },
+  { key: "orchestrate", titleKey: "newProjectStepOrchestrate", icon: Workflow },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
 
 export default function NewProjectPage() {
   const router = useRouter();
+  const t = useT("layout");
+  const tc = useT("common");
   const [step, setStep] = useState<StepKey>("project");
   const [project, setProject] = useState<
     (Project & { repositories: Repository[] }) | null
@@ -70,7 +73,7 @@ export default function NewProjectPage() {
 
   return (
     <>
-      <AppHeader title="New Project" />
+      <AppHeader title={t("newProjectTitle")} />
       <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-page px-4 py-6 space-y-6">
@@ -81,11 +84,11 @@ export default function NewProjectPage() {
               className="gap-1.5"
               render={<Link href="/projects" />}
             >
-              Projects
+              {t("paletteProjects")}
             </Button>
             {project && (
               <Button variant="ghost" size="sm" onClick={finish}>
-                Skip to project →
+                {t("newProjectSkip")} →
               </Button>
             )}
           </div>
@@ -120,7 +123,7 @@ export default function NewProjectPage() {
                     <span className="font-mono uppercase tracking-wide">
                       {i + 1}
                     </span>
-                    {s.title}
+                    {t(s.titleKey)}
                   </button>
                   {i < STEPS.length - 1 && (
                     <div className="h-px flex-1 bg-border/60" />
@@ -135,7 +138,7 @@ export default function NewProjectPage() {
             <Card className="border-border/50 w-full max-w-3xl mx-auto">
               <CardHeader>
                 <CardTitle className="text-sm font-medium">
-                  Project & repositories
+                  {t("newProjectRepos")}
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -150,24 +153,18 @@ export default function NewProjectPage() {
               {definerMutation.isPending && (
                 <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Setting up the definition workflow…
+                  {t("newProjectDefinerSetup")}
                 </p>
               )}
               {definerMutation.isError && (
                 <p className="text-xs text-destructive">
-                  Could not initialize the definition workflow:{" "}
-                  {(definerMutation.error as Error).message}. You can retry
-                  from the project&apos;s Overview later.
+                  {t("newProjectDefinerFailed", { error: (definerMutation.error as Error).message })}
                 </p>
               )}
               {definerMutation.isSuccess && (
                 <>
                   <p className="text-xs text-muted-foreground max-w-3xl">
-                    Describe what you&apos;re building in the chat — a
-                    multi-role agent panel fills in the phased planning
-                    document (discovery → requirements → architecture →
-                    finance → risks → finalization). Continue whenever you
-                    want; it stays available on the project&apos;s Overview.
+                    {t("newProjectDefinitionHint")}
                   </p>
                   <ProjectDefinition projectId={project.id} />
                 </>
@@ -179,10 +176,9 @@ export default function NewProjectPage() {
           {step === "stack" && project && (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground max-w-3xl">
-                Define how this project runs: drag your repositories and the
-                services they need (PostgreSQL, Redis, …). Services defined
-                here run locally with <span className="font-medium">Run stack</span>{" "}
-                and are provisioned automatically into every sandbox.
+                {t.rich("newProjectStackHint", undefined, {
+                  b: (c) => <span className="font-medium">{c}</span>,
+                })}
               </p>
               <StackCanvas projectId={project.id} />
             </div>
@@ -192,8 +188,7 @@ export default function NewProjectPage() {
           {step === "orchestrate" && project && (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground max-w-3xl">
-                Attach agents and skills by dragging them from the catalog, and
-                connect an agent to a skill to grant it that capability.
+                {t("newProjectOrchestrateHint")}
               </p>
               <OrchestrationCanvas projectId={project.id} />
             </div>
@@ -210,13 +205,12 @@ export default function NewProjectPage() {
               size="sm"
               onClick={() => setStep(STEPS[stepIndex - 1].key)}
             >
-              Back
+              {tc("back")}
             </Button>
           )}
           {!project && (
             <p className="text-xs text-muted-foreground">
-              Create the project to continue to Definition, Stack and
-              Orchestrate.
+              {t("newProjectCreateFirst")}
             </p>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -226,12 +220,12 @@ export default function NewProjectPage() {
                 onClick={() => setStep(STEPS[stepIndex + 1].key)}
                 className="gap-1.5"
               >
-                Continue to {STEPS[stepIndex + 1].title}
+                {t("newProjectContinueTo", { step: t(STEPS[stepIndex + 1].titleKey) })}
               </Button>
             )}
             {project && step === "orchestrate" && (
               <Button size="sm" onClick={finish} className="gap-1.5">
-                Finish — open project
+                {t("newProjectFinish")}
               </Button>
             )}
           </div>

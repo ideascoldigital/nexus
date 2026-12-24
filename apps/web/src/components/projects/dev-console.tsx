@@ -7,6 +7,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   Bell,
   BellOff,
@@ -36,6 +37,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   cancelDevPrompt,
   getDevFeed,
@@ -63,6 +65,7 @@ function AttachmentChip({
   size: number;
   onRemove?: () => void;
 }) {
+  const t = useT("projects");
   const Icon = mime.startsWith("image/") ? ImageIcon : FileText;
   return (
     <span className="inline-flex max-w-56 items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-[10px]">
@@ -74,7 +77,7 @@ function AttachmentChip({
           type="button"
           onClick={onRemove}
           className="shrink-0 text-muted-foreground hover:text-destructive"
-          title="Remove attachment"
+          title={t("devRemoveAttachment")}
         >
           <X className="h-3 w-3" />
         </button>
@@ -110,6 +113,8 @@ const DevTaskBubble = memo(function DevTaskBubble({
   onCancel: (taskId: string) => void;
   canceling: boolean;
 }) {
+  const t = useT("projects");
+  const tc = useT("common");
   const needsInput = task.phase === "needs_input";
   return (
     <div className="space-y-1.5">
@@ -127,13 +132,13 @@ const DevTaskBubble = memo(function DevTaskBubble({
       {/* Claude's side */}
       {task.status === "queued" && (
         <div className="flex w-fit max-w-[85%] items-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-2 text-[11px] text-muted-foreground">
-          Queued — waiting for the previous prompt
+          {t("devQueued")}
           <button
             type="button"
             onClick={() => onCancel(task.id)}
             disabled={canceling}
             className="text-muted-foreground hover:text-destructive"
-            title="Cancel this prompt"
+            title={t("devCancelPrompt")}
           >
             <X className="h-3 w-3" />
           </button>
@@ -143,16 +148,16 @@ const DevTaskBubble = memo(function DevTaskBubble({
         <div className="w-fit max-w-[92%] space-y-1.5 rounded-lg border border-border/70 px-3 py-2">
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" />
-            Claude is working…
+            {t("devWorking")}
             <button
               type="button"
               onClick={() => onCancel(task.id)}
               disabled={canceling}
               className="ml-1 inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive disabled:opacity-50"
-              title="Stop this run"
+              title={t("devStopRun")}
             >
               <Square className="h-2.5 w-2.5 fill-current" />
-              Stop
+              {tc("stop")}
             </button>
           </div>
           {task.logTail && (
@@ -164,12 +169,12 @@ const DevTaskBubble = memo(function DevTaskBubble({
       )}
       {task.status === "canceled" && (
         <div className="w-fit rounded-lg border border-border/50 px-3 py-1.5 text-[11px] text-muted-foreground line-through">
-          Canceled
+          {t("devCanceled")}
         </div>
       )}
       {task.status === "error" && (
         <div className="w-fit max-w-[85%] rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
-          {task.error ?? "The run failed"}
+          {task.error ?? t("devRunFailed")}
         </div>
       )}
       {task.status === "completed" && (
@@ -183,13 +188,13 @@ const DevTaskBubble = memo(function DevTaskBubble({
           {needsInput && (
             <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
               <CircleHelp className="h-3.5 w-3.5" />
-              Claude needs your input
+              {t("devNeedsInput")}
             </div>
           )}
           {task.result ? (
             <MarkdownReport>{task.result}</MarkdownReport>
           ) : (
-            <span className="text-[11px] text-muted-foreground">Done.</span>
+            <span className="text-[11px] text-muted-foreground">{t("devDone")}</span>
           )}
           {/* Images the agent saved for this prompt — same ones Telegram gets. */}
           <TaskScreenshots projectId={projectId} taskId={task.id} />
@@ -213,6 +218,7 @@ const DevTaskBubble = memo(function DevTaskBubble({
                 task.finishedAt
                   ? formatDistanceToNow(new Date(task.finishedAt), {
                       addSuffix: true,
+                      locale: t.locale === "es" ? es : undefined,
                     })
                   : "",
               ]
@@ -238,6 +244,8 @@ export function DevConsoleSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { toast } = useToast();
+  const t = useT("projects");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [prompt, setPrompt] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
@@ -260,7 +268,7 @@ export function DevConsoleSheet({
   });
 
   const busy = feed?.tasks.some(
-    (t) => t.status === "queued" || t.status === "running",
+    (task) => task.status === "queued" || task.status === "running",
   );
 
   // Keep the feed pinned to the newest message.
@@ -297,7 +305,7 @@ export function DevConsoleSheet({
     },
     onError: (err) =>
       toast({
-        title: "Could not send prompt",
+        title: t("devSendFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -322,9 +330,8 @@ export function DevConsoleSheet({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: feedKey });
       toast({
-        title: "Session reset",
-        description:
-          "History cleared — the next prompt starts a fresh Claude session.",
+        title: t("devSessionReset"),
+        description: t("devSessionResetDescription"),
       });
     },
   });
@@ -358,19 +365,18 @@ export function DevConsoleSheet({
         <SheetHeader className="border-b border-border/60 px-4 py-3">
           <SheetTitle className="flex items-center gap-2 text-sm">
             <MessageSquareCode className="h-4 w-4 text-primary" />
-            Dev console
+            {t("devTitle")}
             <code className="text-[11px] font-normal text-muted-foreground">
               {sandbox.name}
             </code>
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </SheetTitle>
           <SheetDescription className="sr-only">
-            Chat-style prompts against this sandbox&apos;s continuous Claude
-            session.
+            {t("devDescription")}
           </SheetDescription>
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Badge variant="outline" className="text-[10px]">
-              {feed?.hasSession ? "continuous session" : "no session yet"}
+              {feed?.hasSession ? t("devContinuousSession") : t("devNoSession")}
             </Badge>
             <Button
               size="sm"
@@ -381,9 +387,9 @@ export function DevConsoleSheet({
                 reset.isPending ||
                 (!feed?.hasSession && (feed?.tasks.length ?? 0) === 0)
               }
-              title="Forget the Claude session and clear the chat history — the next prompt starts cold"
+              title={t("devResetSessionTitle")}
             >
-              Reset session
+              {t("devResetSession")}
             </Button>
             <label className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
               {muted ? (
@@ -396,7 +402,7 @@ export function DevConsoleSheet({
                 checked={!muted}
                 onCheckedChange={(on) => toggleMute.mutate({ muteTelegram: !on })}
                 disabled={toggleMute.isPending}
-                aria-label="Toggle Telegram notifications for this sandbox"
+                aria-label={t("devToggleTelegram")}
               />
             </label>
             <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -410,7 +416,7 @@ export function DevConsoleSheet({
                 checked={!mutedSlack}
                 onCheckedChange={(on) => toggleMute.mutate({ muteSlack: !on })}
                 disabled={toggleMute.isPending}
-                aria-label="Toggle Slack notifications for this sandbox"
+                aria-label={t("devToggleSlack")}
               />
             </label>
           </div>
@@ -422,15 +428,14 @@ export function DevConsoleSheet({
         >
           {feed && feed.tasks.length === 0 && (
             <p className="pt-10 text-center text-xs text-muted-foreground">
-              Send the first prompt — Claude works directly in the sandbox
-              checkout. Nothing is committed or pushed unless you ask for it.
+              {t("devEmpty")}
             </p>
           )}
-          {feed?.tasks.map((t) => (
+          {feed?.tasks.map((task) => (
             <DevTaskBubble
-              key={t.id}
+              key={task.id}
               projectId={projectId}
-              task={t}
+              task={task}
               onCancel={cancelTask}
               canceling={cancel.isPending}
             />
@@ -468,7 +473,7 @@ export function DevConsoleSheet({
               size="icon-sm"
               variant="ghost"
               onClick={() => fileInputRef.current?.click()}
-              title="Attach images or documents"
+              title={t("devAttach")}
               className="shrink-0"
             >
               <Paperclip className="h-4 w-4" />
@@ -493,8 +498,8 @@ export function DevConsoleSheet({
               }}
               placeholder={
                 busy
-                  ? "Claude is busy — your prompt will queue and run next…"
-                  : "Tell Claude what to do in this sandbox…"
+                  ? t("devPlaceholderBusy")
+                  : t("devPlaceholder")
               }
               // Auto-grows with the prompt (field-sizing-content) but capped:
               // past ~7 lines it scrolls internally instead of pushing the
@@ -508,13 +513,14 @@ export function DevConsoleSheet({
               className="gap-1.5"
             >
               {send.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Send
+              {tc("send")}
             </Button>
           </div>
           <p className="mt-1.5 text-[10px] text-muted-foreground">
-            Enter to send · Shift+Enter for a newline · attach or paste images
-            &amp; docs (max 10, 25 MB) · replies also arrive on Telegram
-            {muted ? " (muted)" : ""} &amp; Slack{mutedSlack ? " (muted)" : ""}
+            {t("devComposerHint", {
+              telegramMuted: muted ? t("devMutedSuffix") : "",
+              slackMuted: mutedSlack ? t("devMutedSuffix") : "",
+            })}
           </p>
         </div>
       </SheetContent>

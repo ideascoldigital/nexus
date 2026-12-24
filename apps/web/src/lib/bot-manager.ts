@@ -19,6 +19,8 @@ import {
   probeDockerEndpoint,
   launchBotContainer,
   listBotContainers,
+  listRunningBotContainers,
+  strayBotComputers,
   renderBotSystemPrompt,
   runBotPrompt,
   botScreenPort,
@@ -44,6 +46,7 @@ import {
   botContainerConfig,
   botComputerFingerprint,
   botImageTag,
+  botContainerPrefix,
 } from "@nexux/sandbox";
 import { detectNeedsInput, NEEDS_INPUT_MARKER } from "@/lib/agent-core";
 import { parseChoices } from "@/lib/bot-choices";
@@ -57,17 +60,21 @@ import { APP_CONNECTORS, googleAppOf } from "@/lib/connectors";
 import { announceRun } from "@/services/run-announce";
 import { botCallSettings } from "@/services/run-calls";
 import { probeColumns } from "@/lib/docker-endpoints";
+import { isHostInstall } from "@/lib/host-update";
 import { botNexusUrl, closeNexusReach } from "@/lib/bot-nexus-reach";
 import { botScreenLocalPort, closeBotScreenForward } from "@/lib/bot-screen";
 import { botMounts, botVolumes, botWorkdir, workspaceFolderFor } from "@/lib/bot-workspace";
 import { seedComputer, shareFromComputer } from "@/lib/shared-cookies";
 import { drivingPageMove, startPageWatch, type PageMove } from "@/lib/bot-page-watch";
 import {
+  type BotLink,
   findTeammate,
   handoffForClaude,
   handoffRun,
+  linkNote,
   MAX_HANDOFF_HOPS,
   owedReply,
+  parseBotLink,
   parseHandoffBlocks,
   renderHandoffPrompt,
   renderReplyPrompt,
@@ -76,8 +83,9 @@ import {
 } from "@/lib/bot-handoffs";
 import { dueScheduled, mailForClaude, mailRun, parseMailState, renderMailPrompt } from "@/lib/bot-mail";
 import { addressOf } from "@/lib/gmail";
-import { touchForClaude, touchRun } from "@/lib/bot-touch";
-import { channelForBot } from "@/services/teams";
+import { dueTouches, parseTouchState, renderTouchPrompt, touchForClaude, touchRun } from "@/lib/bot-touch";
+import { chainNote, handoffHop } from "@/lib/bot-chain";
+import { chainForBot, channelForBot } from "@/services/teams";
 import { validateBotMcpServers } from "@/lib/bot-mcp";
 import { grantVault, revokeVault } from "@/lib/bot-vault-access";
 import { createDraft, googleAccountsFor, sendMail } from "@/services/google";
@@ -97,6 +105,7 @@ import {
 import { NO_CLAUDE_TOKEN } from "@/lib/claude-setup";
 import { clearRunDraft, setRunDraft } from "@/lib/run-drafts";
 import { resolveClaudeCodeToken } from "@/lib/sandbox-manager";
+import { singleFlight } from "@/lib/single-flight";
 import { cancelNexusRun, describeTeammate, enqueueNexusPrompt, isNexusBot, recoverNexusChats } from "@/lib/nexus-assistant";
 
 export const ACTIVE_SESSION_STATUSES = ["starting", "ready"] as const;
@@ -113,6 +122,8 @@ const g = globalThis as unknown as {
   nexuxBotAborts?: Map<string, AbortController>;
   nexuxBotReaper?: NodeJS.Timeout;
   nexuxBotBootProgress?: Map<string, string>;
+  nexuxHeldBusy?: boolean;
+  nexuxBotOpening?: Map<string, Promise<BotSession>>;
 };
 /** One drain loop per session. */
 const workers = (g.nexuxBotWorkers ??= new Set<string>());
@@ -120,6 +131,8 @@ const workers = (g.nexuxBotWorkers ??= new Set<string>());
 const aborts = (g.nexuxBotAborts ??= new Map<string, AbortController>());
 /** Latest boot progress line per starting session — shown on the computer pane. */
 const bootProgress = (g.nexuxBotBootProgress ??= new Map<string, string>());
+/** A bot's computer being opened right now: one at a time, or two get made (singleFlight). */
+const opening = (g.nexuxBotOpening ??= new Map<string, Promise<BotSession>>());
 
 export function botBootProgress(sessionId: string): string | null {
   return bootProgress.get(sessionId) ?? null;
@@ -128,7 +141,7 @@ export function botBootProgress(sessionId: string): string | null {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function botContainerName(botId: string): string {
-  return `nexux-bot-${botId.slice(-8)}-${randomBytes(3).toString("hex")}`;
+  return `${botContainerPrefix(botId)}${randomBytes(3).toString("hex")}`;
 }
 
 export async function activeSession(botId: string): Promise<BotSession | null> {
@@ -170,6 +183,15 @@ function mountsFor(bot: { id: string; name: string }, dockerHost: string | null)
  * boots in the background and the session flips to `ready` (or `error`).
  */
 export async function startBotSession(botId: string): Promise<BotSession> {
+  // Approving a batch of cards, the minute tick and a routine can all ask at
+  // once; each would find no computer yet and make its own, on the same
+  // browser profile, and the second one fails taking its queued work with it.
+  const session = await singleFlight(opening, botId, () => openBotSession(botId));
+  await takeHeldRuns(botId, session);
+  return session;
+}
+
+async function openBotSession(botId: string): Promise<BotSession> {
   const existing = await activeSession(botId);
   if (existing) return existing;
 
@@ -195,6 +217,12 @@ export async function startBotSession(botId: string): Promise<BotSession> {
     if (!probed.ok) {
       throw new Error(`"${target.name ?? target.host}" could not run this computer: ${probed.error}`);
     }
+  } else if (isHostInstall()) {
+    // A Nexus host has no Docker of its own (spec 27 phase 6), so "not
+    // running" would send the user looking for a daemon that was never there.
+    throw new Error(
+      "This Nexus host has no Docker of its own — register the machine it runs on (or another) in Settings → Cloud → Docker endpoints, then pick it under the bot's Computer.",
+    );
   } else if (!(await dockerAvailable())) {
     // Naming the endpoint matters the other way too: this message must only
     // ever be said about this machine's own Docker.
@@ -212,6 +240,15 @@ export async function startBotSession(botId: string): Promise<BotSession> {
     mounts: mountsFor(bot, target.host),
     timezone: hostTimezone(),
   });
+
+  // No session holds a computer of this bot, so one still running is a stray
+  // (another Nexus on this Docker, a row that lost its container): it would
+  // keep the browser profile the next one needs. Put it to sleep first.
+  const running = (await listRunningBotContainers({ host: target.host })) ?? [];
+  for (const name of strayBotComputers(running, botId)) {
+    console.warn(`[bots] ${bot.name}: ${name} was still running with no session; putting it to sleep before starting its computer`);
+    await sleepBotContainer(name, { host: target.host });
+  }
 
   // Its own computer, asleep: wake it, when it is still what this bot would
   // be given now. Otherwise it is retired and a new one is made.
@@ -342,6 +379,19 @@ async function bootSession(
       await bootSession(sessionId, claudeToken, { ...opts, wake: false });
       return;
     }
+    // Another computer of this bot is up or coming up: what waited on this one
+    // goes there instead of ending in error with it.
+    const other = await prisma.botSession.findFirst({
+      where: { botId: session.botId, id: { not: sessionId }, status: { in: [...ACTIVE_SESSION_STATUSES] } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (other) {
+      const moved = await prisma.botRun.updateMany({
+        where: { sessionId, status: "queued" },
+        data: { sessionId: other.id },
+      });
+      if (moved.count && other.status === "ready") kickBotWorker(other.id);
+    }
     await endSession(sessionId, "error", `Could not start the computer: ${message}`);
   } finally {
     bootProgress.delete(sessionId);
@@ -419,11 +469,16 @@ export async function shareSignIns(
   }
 }
 
-/** Settle a session and everything still pending on it. */
+/**
+ * Settle a session and everything still pending on it. `keepQueued` leaves what
+ * had not started yet held for the next computer (a Nexus restart, which the
+ * user did not ask to lose work in).
+ */
 async function endSession(
   sessionId: string,
   status: "stopped" | "error" | typeof ASLEEP,
   error?: string,
+  opts: { keepQueued?: boolean } = {},
 ): Promise<void> {
   // Every way a session ends passes through here, so this is the one place the
   // screen forward has to be dropped. A no-op when the daemon was local.
@@ -440,7 +495,7 @@ async function endSession(
     data: { status, error: error ?? null, stoppedAt: now },
   });
   await prisma.botRun.updateMany({
-    where: { sessionId, status: { in: ["queued", "running"] } },
+    where: { sessionId, status: { in: opts.keepQueued ? ["running"] : ["queued", "running"] } },
     data: {
       status: status === "error" ? "error" : "canceled",
       error: status === "error" ? (error ?? "The session failed") : null,
@@ -555,6 +610,8 @@ export async function clearBotContext(botId: string): Promise<Date> {
     where: { botId, status: { in: [...ACTIVE_SESSION_STATUSES, ASLEEP, "host"] } },
     data: { claudeSessionId: null, systemPromptHash: null },
   });
+  // A project's chat keeps a memory per conversation (spec 44).
+  await prisma.botConversation.updateMany({ where: { botId }, data: { claudeSessionId: null } });
   return clearedAt;
 }
 
@@ -574,18 +631,37 @@ export async function deleteBotConversation(botId: string): Promise<number> {
   for (const r of pending) await cancelBotRun(botId, r.id);
   await clearBotContext(botId);
   const { count } = await prisma.botRun.deleteMany({ where: { botId } });
+  // Its conversations go with it; the next message starts a new one.
+  await prisma.botConversation.deleteMany({ where: { botId } });
   removeBotFiles(botId);
   return count;
 }
 
 // ---- Prompts --------------------------------------------------------------------
 
-/** Queue a prompt; boots the computer first when the bot has none running. */
-export async function enqueueBotPrompt(botId: string, prompt: string) {
+/**
+ * Queue a prompt; boots the computer first when the bot has none running.
+ *
+ * When the computer cannot start (Docker is off, its machine is asleep) this
+ * throws, so a person who is typing sees why. `hold` is for prompts nobody is
+ * there to send again — a teammate's message, an answer coming back, a routine:
+ * they wait in the bot's chat and `deliverHeldRuns` hands them over.
+ */
+export async function enqueueBotPrompt(
+  botId: string,
+  prompt: string,
+  opts: { hold?: boolean; conversationId?: string | null } = {},
+) {
   // The Nexus chat has no computer: its messages run on this machine.
   const kind = await prisma.bot.findUnique({ where: { id: botId }, select: { kind: true } });
-  if (kind && isNexusBot(kind)) return enqueueNexusPrompt(botId, prompt);
-  const session = await startBotSession(botId);
+  if (kind && isNexusBot(kind)) return enqueueNexusPrompt(botId, prompt, { conversationId: opts.conversationId });
+  let session: BotSession;
+  try {
+    session = await startBotSession(botId);
+  } catch (err) {
+    if (!opts.hold || !kind) throw err;
+    return holdRun(botId, prompt, err instanceof Error ? err.message : String(err));
+  }
   const run = await prisma.botRun.create({
     data: { botId, sessionId: session.id, prompt, status: "queued" },
   });
@@ -595,6 +671,65 @@ export async function enqueueBotPrompt(botId: string, prompt: string) {
   });
   if (session.status === "ready") kickBotWorker(session.id);
   return run;
+}
+
+// A held run is a queued one whose session has no computer up. It needs no state
+// of its own: the chat already shows it, Cancel already works on it, and a
+// routine already counts it as pending. `error` says what it is waiting for.
+const HELD = {
+  status: "queued",
+  session: { status: { notIn: [...ACTIVE_SESSION_STATUSES, "host"] } },
+};
+
+async function holdRun(botId: string, prompt: string, reason: string) {
+  const last =
+    (await prisma.botSession.findFirst({
+      where: { botId, status: { notIn: [...ACTIVE_SESSION_STATUSES, "host"] } },
+      orderBy: { createdAt: "desc" },
+    })) ??
+    // A bot that never had a computer: a row to hang the run on.
+    (await prisma.botSession.create({
+      data: { botId, status: "stopped", containerName: botContainerName(botId), stoppedAt: new Date() },
+    }));
+  console.warn(`[bots] message held until its computer can start: ${reason}`);
+  return prisma.botRun.create({
+    data: { botId, sessionId: last.id, prompt, status: "queued", error: reason },
+  });
+}
+
+/** Its computer is coming up: what was held goes to it, in the order it arrived. */
+async function takeHeldRuns(botId: string, session: BotSession): Promise<void> {
+  const { count } = await prisma.botRun.updateMany({
+    where: {
+      botId,
+      OR: [HELD, { status: "queued", sessionId: session.id, error: { not: null } }],
+    },
+    data: { sessionId: session.id, error: null },
+  });
+  if (count && session.status === "ready") kickBotWorker(session.id);
+}
+
+/** Try again to start the computer of every bot with something held. */
+export async function deliverHeldRuns(): Promise<number> {
+  // An endpoint that does not answer takes longer than a tick to say so.
+  if (g.nexuxHeldBusy) return 0;
+  g.nexuxHeldBusy = true;
+  try {
+    const waiting = await prisma.botRun.findMany({ where: HELD, distinct: ["botId"], select: { botId: true } });
+    let started = 0;
+    for (const { botId } of waiting) {
+      try {
+        await startBotSession(botId);
+        started++;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        await prisma.botRun.updateMany({ where: { botId, ...HELD }, data: { error: reason } });
+      }
+    }
+    return started;
+  } finally {
+    g.nexuxHeldBusy = false;
+  }
 }
 
 /** Cancel a queued prompt or stop a running one. */
@@ -815,6 +950,14 @@ async function drain(sessionId: string): Promise<void> {
       const own = withSkillCommand(delivered, skillNames);
       if (own !== run.prompt) prompt = prompt.replace(run.prompt, () => own);
     }
+    // Who to wake when this is done (D-130). Not on a send the user approved:
+    // that turn is one message going out.
+    const chain = mail || touch ? null : await chainForBot(session.botId).catch(() => null);
+    const pass = chain && chainNote(chain, session.bot.name);
+    if (pass) prompt = `${prompt}\n\n${pass}`;
+    // A link to a chat or one of its conversations: how to write to it.
+    const linked = mail || touch ? null : linkNote(run.prompt);
+    if (linked) prompt = `${prompt}\n\n${linked}`;
     // Links to the user's machine, reachable from the container.
     prompt = absolutizeNexusLinks(toContainerUrls(prompt, nexusUrl), nexusUrl);
 
@@ -954,6 +1097,10 @@ async function drain(sessionId: string): Promise<void> {
         const replyHop = owed ? owed.hop + 1 : 0;
         if (owed && replyHop <= MAX_HANDOFF_HOPS) {
           const shown = splitReply(result.result);
+          // Back to the conversation that asked, when the caller is a project's chat.
+          const source = owed.sourceRunId
+            ? await prisma.botRun.findUnique({ where: { id: owed.sourceRunId }, select: { conversationId: true } })
+            : null;
           await enqueueBotPrompt(
             owed.fromId,
             renderReplyPrompt({
@@ -962,6 +1109,7 @@ async function drain(sessionId: string): Promise<void> {
               hop: replyHop,
               answer: shown.body || "(no text)",
             }),
+            { hold: true, conversationId: source?.conversationId ?? null },
           ).catch((err) => console.warn("[bots] reply back failed:", err instanceof Error ? err.message : err));
         }
         // A computer it asked to restart — but not one it asked for in answer
@@ -1073,7 +1221,8 @@ function createRunLog(runId: string) {
 // ---- Teammates ---------------------------------------------------------------------
 
 /**
- * Queue each handoff in a reply on the teammate it names. Unknown names and
+ * Queue each handoff in a reply on the teammate it names, held there while its
+ * computer cannot start. Unknown names and
  * chains past MAX_HANDOFF_HOPS are dropped (logged) — the sender's chat still
  * shows the attempt, so the user can see what happened.
  */
@@ -1087,42 +1236,82 @@ export async function deliverHandoffs(opts: {
 }): Promise<number> {
   const { handoffs } = parseHandoffBlocks(opts.text);
   if (handoffs.length === 0) return 0;
-  if (opts.hop > MAX_HANDOFF_HOPS) {
-    console.warn(`[bots] ${opts.fromName}: handoff chain past ${MAX_HANDOFF_HOPS} hops, not delivered`);
-    return 0;
-  }
   // A handoff reaches the sender's own workspace (D-87) — the roster the bot
   // was given is that workspace's, so anything else is a name it never saw.
   const from = await prisma.bot.findUnique({
     where: { id: opts.fromId },
-    select: { workspaceId: true },
+    select: { workspaceId: true, teamId: true },
   });
   if (!from) return 0;
-  const team = await prisma.bot.findMany({
+  const everyone = await prisma.bot.findMany({
     where: { id: { not: opts.fromId }, workspaceId: from.workspaceId },
-    select: { id: true, name: true },
+    select: { id: true, name: true, teamId: true },
   });
+  // Two teams can each have a "Revisor": its own comes first.
+  const mate = (b: { teamId: string | null }) => Boolean(from.teamId) && b.teamId === from.teamId;
+  const team = [...everyone.filter(mate), ...everyone.filter((b) => !mate(b))];
+  const chain = (await chainForBot(opts.fromId)) ?? [];
   let sent = 0;
   for (const h of handoffs) {
-    const to = findTeammate(team, h.to);
-    if (!to) {
-      console.warn(`[bots] ${opts.fromName}: no teammate named "${h.to}"`);
+    const link = parseBotLink(h.to);
+    const target = link ? await linkedChat(link, opts, everyone) : { to: findTeammate(team, h.to), conversationId: null, fromName: opts.fromName };
+    const to = target?.to;
+    if (!target || !to) {
+      if (!link) console.warn(`[bots] ${opts.fromName}: no teammate named "${h.to}"`);
+      continue;
+    }
+    const hop = handoffHop(opts.hop, chain, opts.fromName, to.name);
+    if (hop > MAX_HANDOFF_HOPS) {
+      console.warn(`[bots] ${opts.fromName}: handoff chain past ${MAX_HANDOFF_HOPS} hops, not delivered to ${to.name}`);
       continue;
     }
     await enqueueBotPrompt(
       to.id,
       renderHandoffPrompt({
         fromId: opts.fromId,
-        fromName: opts.fromName,
-        hop: opts.hop,
+        fromName: target.fromName,
+        hop,
         sourceRunId: opts.sourceRunId,
         wantsReply: h.reply,
         message: h.message,
       }),
+      { hold: true, conversationId: target.conversationId },
     );
     sent++;
   }
   return sent;
+}
+
+/**
+ * A handoff addressed with a link (botLink): the chat it names, in the
+ * sender's workspace, and the conversation when it names one. A project chat
+ * may write to another of its own conversations, never to the one writing.
+ */
+async function linkedChat(
+  link: BotLink,
+  from: { fromId: string; fromName: string; sourceRunId?: string },
+  workspace: Array<{ id: string; name: string }>,
+): Promise<{ to: { id: string; name: string }; conversationId: string | null; fromName: string } | null> {
+  const self = link.botId === from.fromId;
+  const to = self ? { id: from.fromId, name: from.fromName } : workspace.find((b) => b.id === link.botId);
+  if (!to) {
+    console.warn(`[bots] ${from.fromName}: the link names no chat of this workspace (${link.botId})`);
+    return null;
+  }
+  if (!link.conversationId) return self ? null : { to, conversationId: null, fromName: from.fromName };
+  const conversation = await prisma.botConversation.findFirst({ where: { id: link.conversationId, botId: to.id }, select: { id: true } });
+  if (!conversation) {
+    console.warn(`[bots] ${from.fromName}: ${to.name} has no conversation ${link.conversationId}`);
+    return null;
+  }
+  if (!self) return { to, conversationId: conversation.id, fromName: from.fromName };
+  const source = from.sourceRunId
+    ? await prisma.botRun.findUnique({ where: { id: from.sourceRunId }, select: { conversation: { select: { id: true, title: true } } } })
+    : null;
+  if (source?.conversation?.id === conversation.id) return null;
+  // From itself: name the conversation, so the message doesn't read as its own.
+  const title = source?.conversation?.title?.trim();
+  return { to, conversationId: conversation.id, fromName: title ? `${from.fromName} · ${title}` : from.fromName };
 }
 
 // ---- Routines ------------------------------------------------------------------------
@@ -1131,11 +1320,12 @@ export async function deliverHandoffs(opts: {
  * Fire routines whose time has come: queue their prompt (waking the computer)
  * and schedule the next one. A routine still queued or running from its last
  * firing is skipped, so a slow one never piles up. A firing missed while
- * Nexux was off happens once, at the next tick.
+ * Nexux was off, or while its bot was deactivated, happens once, at the next tick.
  */
 export async function fireDueRoutines(now = new Date()): Promise<number> {
   const due = await prisma.botRoutine.findMany({
-    where: { enabled: true, nextRunAt: { lte: now } },
+    // A deactivated bot's routines wait: the one it missed fires once when it is back.
+    where: { enabled: true, nextRunAt: { lte: now }, bot: { disabledAt: null } },
   });
   let fired = 0;
   for (const r of due) {
@@ -1152,7 +1342,7 @@ export async function fireDueRoutines(now = new Date()): Promise<number> {
     });
     if (pending) continue;
     try {
-      await enqueueBotPrompt(r.botId, renderRoutinePrompt({ ...r, label: describeCron(r.cron) }));
+      await enqueueBotPrompt(r.botId, renderRoutinePrompt({ ...r, label: describeCron(r.cron) }), { hold: true });
       fired++;
     } catch (err) {
       console.error(`[bots] routine "${r.name}" could not start:`, err instanceof Error ? err.message : err);
@@ -1232,6 +1422,48 @@ export async function fireDueMail(now = new Date()): Promise<number> {
   return sent;
 }
 
+/**
+ * Hand the bot each touch approved in a batch whose turn has come (D-126): one
+ * per reply per tick, so they go out at the pace they were given. Held rather
+ * than refused when its computer cannot start: what was approved waits in the
+ * bot's chat and leaves when it can, instead of coming back to be approved again.
+ */
+export async function fireDueTouches(now = new Date()): Promise<number> {
+  const waiting = await prisma.botRun.findMany({
+    where: { touchState: { contains: '"scheduled"' } },
+    select: { id: true, botId: true, touchState: true },
+  });
+  let handed = 0;
+  for (const run of waiting) {
+    const state = parseTouchState(run.touchState);
+    const next = dueTouches(state, now)[0];
+    if (!next) continue;
+    let queuedId: string;
+    try {
+      const queued = await enqueueBotPrompt(
+        run.botId,
+        renderTouchPrompt({ sourceRunId: run.id, index: next.index, touch: next.touch }),
+        { hold: true },
+      );
+      queuedId = queued.id;
+    } catch (err) {
+      console.error("[bots] a scheduled message could not reach its bot:", err instanceof Error ? err.message : err);
+      continue;
+    }
+    // Only if nobody acted on the reply meanwhile (a discard): else take it back.
+    const ok = await prisma.botRun.updateMany({
+      where: { id: run.id, touchState: run.touchState },
+      data: { touchState: JSON.stringify({ ...state, [next.index]: { status: "sent", runId: queuedId } }) },
+    });
+    if (ok.count === 0) {
+      await cancelBotRun(run.botId, queuedId).catch(() => {});
+      continue;
+    }
+    handed++;
+  }
+  return handed;
+}
+
 /** Put a card back as it was, for the user to retry or discard. */
 async function giveBackCard(
   run: { id: string; mailState: string | null },
@@ -1282,8 +1514,9 @@ export async function reapIdleBots(): Promise<number> {
  * container is still there is adopted (it keeps its browser, sign-ins and
  * Claude memory); every other active session ends; a sleeping computer is
  * left asleep, and forgotten only when its container is gone; containers
- * nobody adopts or keeps are deleted. Pure, so the decision is testable
- * without Docker.
+ * nobody adopts or keeps are deleted. A daemon in `silent` did not answer, so
+ * nothing is known about its containers: its computers are kept asleep, and the
+ * next prompt finds out. Pure, so the decision is testable without Docker.
  */
 /** A container is identified by its name *and* its daemon, never by name alone. */
 export type BotContainerRef = { name: string; dockerHost: string | null };
@@ -1300,18 +1533,21 @@ const refKey = (c: BotContainerRef) => `${c.dockerHost ?? ""}\u0000${c.name}`;
 export function planRecovery(
   sessions: { id: string; status: string; containerName: string; dockerHost: string | null }[],
   containers: BotContainerRef[],
-): { adopt: string[]; end: string[]; remove: BotContainerRef[]; forget: string[] } {
+  silent: ReadonlySet<string | null> = new Set(),
+): { adopt: string[]; sleep: string[]; end: string[]; remove: BotContainerRef[]; forget: string[] } {
   const present = new Set(containers.map(refKey));
   const key = (s: { containerName: string; dockerHost: string | null }) =>
     refKey({ name: s.containerName, dockerHost: s.dockerHost });
   const active = sessions.filter((s) => s.status !== ASLEEP);
   const asleep = sessions.filter((s) => s.status === ASLEEP);
   const adopt = active.filter((s) => s.status === "ready" && present.has(key(s)));
-  const sleeping = asleep.filter((s) => present.has(key(s)));
+  const sleep = active.filter((s) => s.status === "ready" && silent.has(s.dockerHost));
+  const sleeping = asleep.filter((s) => present.has(key(s)) || silent.has(s.dockerHost));
   const kept = new Set([...adopt, ...sleeping].map(key));
   return {
     adopt: adopt.map((s) => s.id),
-    end: active.filter((s) => !adopt.includes(s)).map((s) => s.id),
+    sleep: sleep.map((s) => s.id),
+    end: active.filter((s) => !adopt.includes(s) && !sleep.includes(s)).map((s) => s.id),
     remove: containers.filter((c) => !kept.has(refKey(c))),
     forget: asleep.filter((s) => !sleeping.includes(s)).map((s) => s.id),
   };
@@ -1343,12 +1579,15 @@ export async function recoverBots(): Promise<void> {
     (await prisma.botSession.findMany({ select: { containerName: true } })).map((s) => s.containerName),
   );
   const containers: BotContainerRef[] = [];
+  const silent = new Set<string | null>();
   for (const host of hosts) {
-    for (const name of await listBotContainers({ host })) {
+    const names = await listBotContainers({ host });
+    if (!names) silent.add(host);
+    for (const name of names ?? []) {
       if (known.has(name)) containers.push({ name, dockerHost: host });
     }
   }
-  const plan = planRecovery(sessions, containers);
+  const plan = planRecovery(sessions, containers, silent);
   const now = new Date();
   for (const id of plan.adopt) {
     const s = sessions.find((x) => x.id === id)!;
@@ -1357,7 +1596,7 @@ export async function recoverBots(): Promise<void> {
       // Still there but not up (the Mac or Docker restarted): keep it asleep;
       // the next prompt wakes it, or replaces it if it will not wake.
       await sleepBotContainer(s.containerName, target);
-      await endSession(id, ASLEEP);
+      await endSession(id, ASLEEP, undefined, { keepQueued: true });
       continue;
     }
     await stopBotClaudeRuns(s.containerName, target);
@@ -1378,8 +1617,9 @@ export async function recoverBots(): Promise<void> {
     await prisma.botSession.update({ where: { id }, data: { lastActivityAt: now } });
     kickBotWorker(id);
   }
+  for (const id of plan.sleep) await endSession(id, ASLEEP, undefined, { keepQueued: true });
   for (const id of plan.end) {
-    await endSession(id, "stopped", "Nexux restarted — the computer was deleted");
+    await endSession(id, "stopped", "Nexux restarted — the computer was deleted", { keepQueued: true });
   }
   for (const c of plan.remove) {
     await stopBotContainer(c.name, { host: c.dockerHost });
@@ -1393,8 +1633,10 @@ export async function recoverBots(): Promise<void> {
     // routines are due ("around 8:00 AM" — at most a minute late).
     g.nexuxBotReaper = setInterval(() => {
       reapIdleBots().catch((err) => console.error("[bots] idle reaper failed:", err));
+      deliverHeldRuns().catch((err) => console.error("[bots] held messages failed:", err));
       fireDueRoutines().catch((err) => console.error("[bots] routine tick failed:", err));
       fireDueMail().catch((err) => console.error("[bots] mail tick failed:", err));
+      fireDueTouches().catch((err) => console.error("[bots] touch tick failed:", err));
     }, REAPER_INTERVAL_MS);
     g.nexuxBotReaper.unref?.();
   }

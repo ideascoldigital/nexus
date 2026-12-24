@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { RealTerminal } from "@/components/terminal/real-terminal";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   getHostSsh,
   openHostInVsCode,
@@ -51,6 +52,7 @@ function HostTerminalDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT("settings");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl">
@@ -58,7 +60,7 @@ function HostTerminalDialog({
           <DialogTitle>{host.name}</DialogTitle>
           <DialogDescription className="font-mono text-xs">
             {target.user}@{target.host}
-            {target.overTailnet ? " · over Tailscale" : ""}
+            {target.overTailnet ? ` · ${t("hostSshOverTailscale")}` : ""}
           </DialogDescription>
         </DialogHeader>
         {/* Fixed height: xterm's fit addon measures its container, and a
@@ -73,6 +75,7 @@ function HostTerminalDialog({
 
 export function HostSshAccess({ host }: { host: NexusHostSummary }) {
   const { toast } = useToast();
+  const t = useT("settings");
   // Stamped with the host state it was resolved against: the tailnet address
   // only appears once the bootstrap finishes, so a target resolved before then
   // points at the public IP and must not be reused afterwards.
@@ -89,10 +92,10 @@ export function HostSshAccess({ host }: { host: NexusHostSummary }) {
   /** Resolve (and register) the SSH target, reusing it once resolved. */
   const resolve = useMutation({
     mutationFn: async () => target ?? (await getHostSsh(host.id)),
-    onSuccess: (t) => setResolved({ stamp, target: t }),
+    onSuccess: (next) => setResolved({ stamp, target: next }),
     onError: (err: Error) =>
       toast({
-        title: "Could not set up SSH access",
+        title: t("hostSshSetupFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -107,26 +110,26 @@ export function HostSshAccess({ host }: { host: NexusHostSummary }) {
     },
     onError: (err: Error) =>
       toast({
-        title: "Could not open VS Code",
+        title: t("hostSshVsCodeFailed"),
         description: err.message,
         variant: "destructive",
       }),
   });
 
   const openTerminal = async () => {
-    const t = await resolve.mutateAsync().catch(() => null);
-    if (t) setTerminalOpen(true);
+    const ssh = await resolve.mutateAsync().catch(() => null);
+    if (ssh) setTerminalOpen(true);
   };
 
   const copyCommand = async () => {
-    const t = await resolve.mutateAsync().catch(() => null);
-    if (!t) return;
-    await copyText(t.command);
+    const ssh = await resolve.mutateAsync().catch(() => null);
+    if (!ssh) return;
+    await copyText(ssh.command);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
     toast({
-      title: "SSH command copied",
-      description: `\`ssh ${t.alias}\` also works — the host is in your SSH config now.`,
+      title: t("hostSshCommandCopied"),
+      description: t("hostSshAlsoWorks", { alias: ssh.alias }),
     });
   };
 
@@ -150,7 +153,7 @@ export function HostSshAccess({ host }: { host: NexusHostSummary }) {
           ) : (
             <SquareTerminal className="h-4 w-4 mr-1.5" />
           )}
-          Terminal
+          {t("hostSshTerminal")}
         </Button>
         {canOpenVsCode && (
           <Button
@@ -162,7 +165,7 @@ export function HostSshAccess({ host }: { host: NexusHostSummary }) {
             {vscode.isPending && (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             )}
-            Open in VS Code
+            {t("hostSshOpenVsCode")}
           </Button>
         )}
         <Button
@@ -176,7 +179,7 @@ export function HostSshAccess({ host }: { host: NexusHostSummary }) {
           ) : (
             <Copy className="h-4 w-4 mr-1.5" />
           )}
-          Copy ssh command
+          {t("hostSshCopyCommand")}
         </Button>
       </div>
 

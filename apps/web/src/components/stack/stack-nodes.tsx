@@ -4,6 +4,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { Container, FolderGit2, TerminalSquare } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { useT } from "@/i18n/provider";
 import type {
   DetectionResult,
   PortMapping,
@@ -26,6 +27,7 @@ export type StackFlowNodeData = {
 export type StackFlowNode = Node<StackFlowNodeData>;
 
 function StatusDot({ state }: { state?: string }) {
+  const t = useT("features");
   if (!state) return null;
   // "external:<port>" — up, but started outside Nexus (a manual `pnpm dev`).
   const external = state.startsWith("external");
@@ -42,8 +44,16 @@ function StatusDot({ state }: { state?: string }) {
       className={`h-2 w-2 rounded-full ${color} shrink-0`}
       title={
         external
-          ? `Running outside Nexus${port ? ` (port ${port} in use)` : ""} — Down will not stop it`
-          : state
+          ? port
+            ? t("stackNodeExternalPort", { port })
+            : t("stackNodeExternal")
+          : state === "running"
+            ? t("stackNodeRunning")
+            : state === "exited"
+              ? t("stackNodeExited")
+              : state === "stopped"
+                ? t("stackNodeStopped")
+                : state
       }
     />
   );
@@ -58,6 +68,7 @@ function NodeShell({
   icon: React.ReactNode;
   accent: string;
 }) {
+  const t = useT("features");
   return (
     <div
       className="rounded-md border bg-card px-3.5 py-2.5 shadow-sm min-w-[230px]"
@@ -89,7 +100,7 @@ function NodeShell({
         {data.runMode === "local" && data.managesServices ? (
           <Badge variant="outline" className="text-[11px] gap-1">
             <Container className="h-2.5 w-2.5" />
-            services
+            {t("stackNodeServices")}
           </Badge>
         ) : null}
         {data.kind === "repo" && data.detection?.hasDockerfile ? (

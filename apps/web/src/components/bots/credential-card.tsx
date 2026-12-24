@@ -11,6 +11,8 @@ import { siCivo, siGithub, siGitlab } from "simple-icons";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import type { CardProvider } from "@/lib/nexus-cards";
 import { cn } from "@/lib/utils";
 import { openExternal } from "@/services/updates";
@@ -19,11 +21,8 @@ const FIELDS: Record<
   CardProvider,
   {
     label: string;
-    noun: string;
-    /** "Let Nexus …": what connecting it allows. */
-    lets: string;
-    fields: { key: string; label: string; secret: boolean }[];
-    help: string;
+    noun: "key" | "token";
+    fields: { key: string; secret: boolean }[];
     /** Where to make one, opened in the browser. */
     createUrl?: string;
     /** The Vault section that holds it. */
@@ -33,41 +32,67 @@ const FIELDS: Record<
   aws: {
     label: "AWS",
     fields: [
-      { key: "accessKeyId", label: "Access key ID", secret: false },
-      { key: "secretAccessKey", label: "Secret access key", secret: true },
+      { key: "accessKeyId", secret: false },
+      { key: "secretAccessKey", secret: true },
     ],
-    help: "An IAM user's access key with EC2 permissions (IAM → Users → Security credentials).",
     noun: "key",
-    lets: "launch sandboxes on EC2",
     vaultTab: "cloud",
   },
   civo: {
     label: "Civo",
-    fields: [{ key: "token", label: "API key", secret: true }],
-    help: "Your Civo API key (dashboard → Settings → Profile → Security).",
+    fields: [{ key: "token", secret: true }],
     noun: "key",
-    lets: "launch sandboxes on Civo",
     vaultTab: "cloud",
   },
   github: {
     label: "GitHub",
-    fields: [{ key: "token", label: "Token (github_pat_… or ghp_…)", secret: true }],
-    help: "A token that can read the project's repositories — a fine-grained one with Contents: read (and write, to push) on them.",
+    fields: [{ key: "token", secret: true }],
     noun: "token",
-    lets: "read your repositories on GitHub",
     createUrl: "https://github.com/settings/personal-access-tokens/new",
     vaultTab: "git",
   },
   gitlab: {
     label: "GitLab",
-    fields: [{ key: "token", label: "Token (glpat-…)", secret: true }],
-    help: "A personal access token with read_repository (and write_repository, to push).",
+    fields: [{ key: "token", secret: true }],
     noun: "token",
-    lets: "read your repositories on GitLab",
     createUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
     vaultTab: "git",
   },
 };
+
+/** The provider's texts: what connecting allows, where to get one, and its fields' labels. */
+function providerText(t: Translator<"bots">, provider: CardProvider, name: string) {
+  switch (provider) {
+    case "aws":
+      return {
+        lets: t("credAwsLets", { name }),
+        letsOnBehalf: t("credAwsLetsOnBehalf", { name }),
+        help: t("credAwsHelp"),
+        fields: { accessKeyId: t("credFieldAccessKeyId"), secretAccessKey: t("credFieldSecretAccessKey") } as Record<string, string>,
+      };
+    case "civo":
+      return {
+        lets: t("credCivoLets", { name }),
+        letsOnBehalf: t("credCivoLetsOnBehalf", { name }),
+        help: t("credCivoHelp"),
+        fields: { token: t("credFieldApiKey") } as Record<string, string>,
+      };
+    case "github":
+      return {
+        lets: t("credGithubLets", { name }),
+        letsOnBehalf: t("credGithubLetsOnBehalf", { name }),
+        help: t("credGithubHelp"),
+        fields: { token: t("credFieldGithubToken") } as Record<string, string>,
+      };
+    case "gitlab":
+      return {
+        lets: t("credGitlabLets", { name }),
+        letsOnBehalf: t("credGitlabLetsOnBehalf", { name }),
+        help: t("credGitlabHelp"),
+        fields: { token: t("credFieldGitlabToken") } as Record<string, string>,
+      };
+  }
+}
 
 export function CredentialCard({
   provider,
@@ -90,8 +115,12 @@ export function CredentialCard({
   /** The chat's face, shown connecting to the app. */
   bot?: { shape: string; color: string };
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const spec = FIELDS[provider];
-  const [name, setName] = useState(`${spec.label} account`);
+  const text = providerText(t, provider, botName);
+  const isKey = spec.noun === "key";
+  const [name, setName] = useState(() => t("credDefaultName", { provider: spec.label }));
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +140,7 @@ export function CredentialCard({
         }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "Could not save the key");
+      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : t("credSaveFailed"));
       // Try it before carrying on: a wrong key found now beats a failed launch later.
       const git = spec.vaultTab === "git";
       const check = await fetch(`/api/credentials/${body.id}/check${git && projectId ? `?projectId=${projectId}` : ""}`, { method: "POST" })
@@ -120,8 +149,9 @@ export function CredentialCard({
       if (check?.status === "fail") {
         const why =
           (check.checks as { ok: boolean | null; detail?: string; label?: string }[] | undefined)?.find((c) => c.ok === false)
-            ?.detail ?? "the provider refused it";
-        throw new Error(`Saved, but the test failed: ${why}. Fix it in Vault → ${git ? "Git" : "Cloud"}, or paste another ${spec.noun} here.`);
+            ?.detail ?? t("credProviderRefused");
+        const vault = git ? "Git" : t("credVaultCloud");
+        throw new Error(isKey ? t("credTestFailedKey", { why, vault }) : t("credTestFailedToken", { why, vault }));
       }
       setValues({});
       setConnected(true);
@@ -151,16 +181,16 @@ export function CredentialCard({
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-[13.5px] font-medium">
             {spec.label}
-            <BadgeCheck className="h-3.5 w-3.5 fill-sky-500 text-card" aria-label="Official" />
+            <BadgeCheck className="h-3.5 w-3.5 fill-sky-500 text-card" aria-label={t("credOfficial")} />
           </p>
           <p className="truncate text-[12px] text-muted-foreground">
-            Let {botName} {spec.lets}
+            {text.lets}
           </p>
         </div>
         {connected ? (
           <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 px-3 py-1 text-[12px] text-emerald-300">
             <Check className="h-3.5 w-3.5" />
-            Connected
+            {t("connectAppConnected")}
           </span>
         ) : (
           <button
@@ -169,12 +199,12 @@ export function CredentialCard({
             onClick={openDialog}
             className="shrink-0 rounded-full bg-foreground px-3.5 py-1.5 text-[12.5px] font-medium text-background transition-opacity hover:opacity-85 disabled:opacity-50"
           >
-            Connect
+            {t("connectAppConnect")}
           </button>
         )}
       </div>
       <p className="px-2 text-[11px] text-muted-foreground">
-        {botName} only gets what you allow. Remove it from the Vault at any time.
+        {t("credOnlyWhatYouAllow", { name: botName })}
       </p>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -189,20 +219,36 @@ export function CredentialCard({
             </span>
             <ProviderLogo provider={provider} size="lg" />
           </div>
-          <DialogTitle className="pt-4 text-center text-[19px] leading-snug font-medium">Connect to {spec.label}</DialogTitle>
+          <DialogTitle className="pt-4 text-center text-[19px] leading-snug font-medium">{t("credDialogTitle", { provider: spec.label })}</DialogTitle>
           <DialogDescription className="pt-1 text-center text-[13px]">
-            Let {botName} {spec.lets} on your behalf
+            {text.letsOnBehalf}
           </DialogDescription>
 
           {step === "intro" ? (
             <>
               <ul className="mt-5 divide-y divide-border/60 rounded-xl border border-border bg-background/30">
-                <Assurance icon={Lock} title={`Your ${spec.noun} stays on this Mac`} detail={`Saved in your Vault — ${botName} never shows it in the chat`} />
-                <Assurance icon={SlidersHorizontal} title={`You decide what ${botName} can do`} detail={`It only gets what the ${spec.noun} allows${spec.vaultTab === "git" ? " — read access is enough" : ""}`} />
-                <Assurance icon={ShieldCheck} title="You're in control" detail={`Remove the connection to ${spec.label} at any time`} />
+                <Assurance
+                  icon={Lock}
+                  title={isKey ? t("credStaysKey") : t("credStaysToken")}
+                  detail={t("credStaysDetail", { name: botName })}
+                />
+                <Assurance
+                  icon={SlidersHorizontal}
+                  title={t("credYouDecide", { name: botName })}
+                  detail={
+                    spec.vaultTab === "git"
+                      ? isKey
+                        ? t("credOnlyAllowsKeyRead")
+                        : t("credOnlyAllowsTokenRead")
+                      : isKey
+                        ? t("credOnlyAllowsKey")
+                        : t("credOnlyAllowsToken")
+                  }
+                />
+                <Assurance icon={ShieldCheck} title={t("credInControl")} detail={t("credRemoveAnyTime", { provider: spec.label })} />
               </ul>
               <p className="pt-4 text-center text-[11.5px] text-muted-foreground">
-                Manage connections anytime from{" "}
+                {t("credManageFrom")}{" "}
                 {onOpenVault ? (
                   <button
                     type="button"
@@ -212,10 +258,10 @@ export function CredentialCard({
                     }}
                     className="underline-offset-2 hover:text-foreground hover:underline"
                   >
-                    Settings → Vault
+                    {t("credSettingsVault")}
                   </button>
                 ) : (
-                  "Settings → Vault"
+                  t("credSettingsVault")
                 )}
               </p>
               <button
@@ -223,7 +269,7 @@ export function CredentialCard({
                 onClick={() => setStep("form")}
                 className="mt-4 h-10 w-full rounded-full bg-foreground text-[13.5px] font-medium text-background transition-opacity hover:opacity-85"
               >
-                Continue
+                {tc("continue")}
               </button>
             </>
           ) : (
@@ -235,14 +281,14 @@ export function CredentialCard({
               }}
             >
               <p className="text-[12.5px] text-muted-foreground">
-                {spec.help}{" "}
+                {text.help}{" "}
                 {spec.createUrl && (
                   <button
                     type="button"
                     onClick={() => void openExternal(spec.createUrl!)}
                     className="inline-flex items-center gap-0.5 text-violet-300 underline-offset-2 hover:text-violet-200 hover:underline"
                   >
-                    Create one on {spec.label}
+                    {t("credCreateOn", { provider: spec.label })}
                     <ExternalLink className="h-3 w-3" />
                   </button>
                 )}
@@ -256,15 +302,15 @@ export function CredentialCard({
                   spellCheck={false}
                   value={values[f.key] ?? ""}
                   onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                  placeholder={f.label}
+                  placeholder={text.fields[f.key]}
                   className="h-10 w-full rounded-xl border border-input bg-transparent px-3 font-mono text-[12.5px] outline-none focus:border-ring"
                 />
               ))}
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Name it (e.g. Work account)"
-                aria-label="Name"
+                placeholder={t("credNamePlaceholder")}
+                aria-label={tc("name")}
                 className="h-9 w-full rounded-xl border border-input bg-transparent px-3 text-[12.5px] outline-none focus:border-ring"
               />
               {error && <p className="text-[12px] text-destructive">{error}</p>}
@@ -274,7 +320,7 @@ export function CredentialCard({
                   onClick={() => setStep("intro")}
                   className="h-10 rounded-full px-4 text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
-                  Back
+                  {tc("back")}
                 </button>
                 <button
                   type="submit"
@@ -282,7 +328,7 @@ export function CredentialCard({
                   className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-foreground text-[13.5px] font-medium text-background transition-opacity hover:opacity-85 disabled:opacity-40"
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {busy ? "Checking…" : "Connect"}
+                  {busy ? t("credChecking") : t("connectAppConnect")}
                 </button>
               </div>
             </form>

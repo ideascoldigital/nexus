@@ -6,9 +6,12 @@
 import { useEffect } from "react";
 
 import { toast } from "@/hooks/use-toast";
+import { useLocale } from "@/i18n/provider";
+import { translator } from "@/i18n/translate";
 import { installExternalLinkBridge, LINK_FAILED_EVENT } from "@/lib/external-links";
 
 export function ExternalLinks() {
+  const locale = useLocale();
   // The desktop app is known by the shell's IPC or, when the webview does not
   // inject it, by the server: /api/version says native.
   useEffect(() => {
@@ -31,10 +34,11 @@ export function ExternalLinks() {
   useEffect(() => {
     const onFailed = (e: Event) => {
       const { url, error } = (e as CustomEvent<{ url: string; error: string }>).detail;
-      toast({ title: "Could not open the link", description: `${url} — ${error}`, variant: "destructive" });
+      const t = translator(locale, "layout");
+      toast({ title: t("linkOpenFailed"), description: `${url} — ${error}`, variant: "destructive" });
     };
     window.addEventListener(LINK_FAILED_EVENT, onFailed);
     return () => window.removeEventListener(LINK_FAILED_EVENT, onFailed);
-  }, []);
+  }, [locale]);
   return null;
 }

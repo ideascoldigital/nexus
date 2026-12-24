@@ -8,9 +8,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns";
+import { es } from "date-fns/locale";
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import type { PullRequest } from "@/lib/project-prs";
 import { cn } from "@/lib/utils";
 import { openExternal } from "@/services/updates";
@@ -18,26 +21,28 @@ import { openExternal } from "@/services/updates";
 type Result = { items: PullRequest[]; errors: { repo: string; error: string }[]; skipped: string[] };
 
 export function useProjectPullRequests(projectId: string) {
+  const t = useT("botPanel");
   return useQuery({
     queryKey: ["project-prs", projectId],
     queryFn: async () => {
       const res = await fetch(`/api/projects/${projectId}/pull-requests`);
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not load pull requests");
+      if (!res.ok) throw new Error(body.error ?? t("prLoadFailed"));
       return body as Result;
     },
     staleTime: 60_000,
   });
 }
 
-export const PR_STATE: Record<PullRequest["state"], { icon: typeof GitPullRequest; tint: string; label: string }> = {
-  open: { icon: GitPullRequest, tint: "text-emerald-400", label: "Open" },
-  draft: { icon: GitPullRequestDraft, tint: "text-muted-foreground", label: "Draft" },
-  merged: { icon: GitMerge, tint: "text-violet-400", label: "Merged" },
-  closed: { icon: GitPullRequestClosed, tint: "text-red-400", label: "Closed" },
+export const PR_STATE: Record<PullRequest["state"], { icon: typeof GitPullRequest; tint: string; label: Key<"botPanel"> }> = {
+  open: { icon: GitPullRequest, tint: "text-emerald-400", label: "prStateOpen" },
+  draft: { icon: GitPullRequestDraft, tint: "text-muted-foreground", label: "prStateDraft" },
+  merged: { icon: GitMerge, tint: "text-violet-400", label: "prStateMerged" },
+  closed: { icon: GitPullRequestClosed, tint: "text-red-400", label: "prStateClosed" },
 };
 
 export function PullRequestRow({ pr, compact = false }: { pr: PullRequest; compact?: boolean }) {
+  const t = useT("botPanel");
   const s = PR_STATE[pr.state];
   return (
     <button
@@ -68,13 +73,18 @@ export function PullRequestRow({ pr, compact = false }: { pr: PullRequest; compa
         )}
       </span>
       <span className="shrink-0 text-[11px] text-muted-foreground">
-        {formatDistanceToNowStrict(new Date(pr.updatedAt), { addSuffix: false })}
+        {formatDistanceToNowStrict(new Date(pr.updatedAt), {
+          addSuffix: false,
+          locale: t.locale === "es" ? es : undefined,
+        })}
       </span>
     </button>
   );
 }
 
 export function PullRequestsSurface({ projectId }: { projectId: string }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const prs = useProjectPullRequests(projectId);
   const [filter, setFilter] = useState<"open" | "all">("open");
   const all = prs.data?.items ?? [];
@@ -86,8 +96,8 @@ export function PullRequestsSurface({ projectId }: { projectId: string }) {
       <div className="flex items-center gap-1 border-b border-border px-2 py-1.5 text-[12px]">
         {(
           [
-            ["open", `Open · ${open.length}`],
-            ["all", `All · ${all.length}`],
+            ["open", t("prFilterOpen", { count: open.length })],
+            ["all", t("prFilterAll", { count: all.length })],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -99,7 +109,7 @@ export function PullRequestsSurface({ projectId }: { projectId: string }) {
             {label}
           </button>
         ))}
-        <Button size="icon-sm" variant="ghost" className="ml-auto rounded-md" onClick={() => prs.refetch()} aria-label="Refresh">
+        <Button size="icon-sm" variant="ghost" className="ml-auto rounded-md" onClick={() => prs.refetch()} aria-label={tc("refresh")}>
           <RefreshCw className={cn("h-3.5 w-3.5", prs.isFetching && "animate-spin")} />
         </Button>
       </div>
@@ -112,7 +122,7 @@ export function PullRequestsSurface({ projectId }: { projectId: string }) {
         {prs.isError && <p className="px-3 py-3 text-[12.5px] text-destructive">{(prs.error as Error).message}</p>}
         {prs.data && shown.length === 0 && (
           <p className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">
-            {filter === "open" ? "No open pull requests." : "No pull requests yet."}
+            {filter === "open" ? t("prNoneOpen") : t("prNoneYet")}
           </p>
         )}
         {shown.map((pr) => (
@@ -122,15 +132,23 @@ export function PullRequestsSurface({ projectId }: { projectId: string }) {
           <div className="mx-2 mt-2 space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] text-muted-foreground">
             {prs.data!.errors.map((e) => (
               <p key={e.repo}>
-                <span className="font-mono text-foreground">{e.repo}</span>: {e.error} — check its token in Vault → Git.
+                {t.rich(
+                  "prRepoError",
+                  { repo: e.repo, error: e.error },
+                  { repo: (c) => <span className="font-mono text-foreground">{c}</span> },
+                )}
               </p>
             ))}
           </div>
         )}
       </div>
       <footer className="flex h-7 shrink-0 items-center border-t border-border px-3 text-[11px] text-muted-foreground">
-        {open.length} open · {all.length} recent
-        {prs.dataUpdatedAt ? ` · synced ${formatDistanceToNowStrict(prs.dataUpdatedAt)} ago` : ""}
+        {t("prFooter", { open: open.length, recent: all.length })}
+        {prs.dataUpdatedAt
+          ? ` · ${t("prSyncedAgo", {
+              ago: formatDistanceToNowStrict(prs.dataUpdatedAt, { locale: t.locale === "es" ? es : undefined }),
+            })}`
+          : ""}
       </footer>
     </div>
   );

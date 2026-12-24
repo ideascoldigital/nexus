@@ -22,7 +22,9 @@ import { DELETE as deleteRoutine, PATCH as patchRoutine } from "./bots/[botId]/r
 import { applyRoutineSpecs } from "@/lib/bot-routine-store";
 import { GET as botFile, POST as botFileAction } from "./bots/[botId]/files/[runId]/[name]/route";
 import { botFilesDir } from "@/lib/bot-files";
-import { deliverHandoffs, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots } from "@/lib/bot-manager";
+import { chainForBot } from "@/services/teams";
+import { botLink } from "@/lib/bot-handoffs";
+import { deliverHandoffs, deliverHeldRuns, enqueueBotPrompt, fireDueRoutines, isIdleExpired, planRecovery, reapIdleBots, startBotSession } from "@/lib/bot-manager";
 
 after(async () => {
   await prisma.$disconnect();
@@ -214,6 +216,30 @@ test("a due routine is rescheduled when the tick fires it", async () => {
   assert.equal(untouched.lastRunAt, null);
 });
 
+test("a deactivated bot is kept, listed as off, and its routines wait until it is back", async () => {
+  const bot = await prisma.bot.create({ data: { name: "Vigía" } });
+  const past = new Date(Date.now() - 60_000);
+  const r = await prisma.botRoutine.create({
+    data: { botId: bot.id, name: "Due", prompt: "p", cron: "0 8 * * 1", nextRunAt: past },
+  });
+  const off = await (await patchBot(json(`/api/bots/${bot.id}`, "PATCH", { disabled: true }), p({ botId: bot.id }))).json();
+  assert.ok(off.disabledAt);
+  // Renaming it, or deactivating it twice, does not move the date.
+  const again = await (
+    await patchBot(json(`/api/bots/${bot.id}`, "PATCH", { name: "Vigía 2", disabled: true }), p({ botId: bot.id }))
+  ).json();
+  assert.equal(again.disabledAt, off.disabledAt);
+  assert.equal((await (await listBots()).json())[0].disabledAt, off.disabledAt);
+
+  await fireDueRoutines();
+  assert.equal((await prisma.botRoutine.findUniqueOrThrow({ where: { id: r.id } })).lastRunAt, null);
+
+  const on = await (await patchBot(json(`/api/bots/${bot.id}`, "PATCH", { disabled: false }), p({ botId: bot.id }))).json();
+  assert.equal(on.disabledAt, null);
+  await fireDueRoutines();
+  assert.ok((await prisma.botRoutine.findUniqueOrThrow({ where: { id: r.id } })).lastRunAt);
+});
+
 test("a new bot can be created straight onto an endpoint", async () => {
   const ep = await prisma.dockerEndpoint.create({
     data: { name: "omarchy", host: "ssh://omarchy", updatedAt: new Date() },
@@ -236,6 +262,19 @@ test("a new bot can be created straight onto an endpoint", async () => {
 
   await prisma.bot.deleteMany({ where: { name: { in: ["Remote Hire", "Local Hire"] } } });
   await prisma.dockerEndpoint.delete({ where: { id: ep.id } });
+});
+
+test("on a Nexus host, a bot with no endpoint is told to register one, not that Docker is down", async () => {
+  const made = await createBot(json("/api/bots", "POST", { name: "Host Hire" }));
+  const bot = (await made.json()) as { id: string };
+  const role = process.env.NEXUX_ROLE;
+  process.env.NEXUX_ROLE = "host";
+  try {
+    await assert.rejects(startBotSession(bot.id), /no Docker of its own — register the machine it runs on/);
+  } finally {
+    if (role === undefined) delete process.env.NEXUX_ROLE;
+    else process.env.NEXUX_ROLE = role;
+  }
 });
 
 test("a bot can be pointed at an endpoint, and never at one that is gone", async () => {
@@ -285,6 +324,7 @@ test("a restart adopts live ready computers and deletes the rest", () => {
   );
   assert.deepEqual(plan, {
     adopt: ["a"],
+    sleep: [],
     end: ["b", "c"],
     remove: [
       { name: "c-c", dockerHost: null },
@@ -302,7 +342,21 @@ test("a restart leaves sleeping computers asleep, and forgets one whose containe
     ],
     [{ name: "c-s", dockerHost: null }],
   );
-  assert.deepEqual(plan, { adopt: [], end: [], remove: [], forget: ["g"] });
+  assert.deepEqual(plan, { adopt: [], sleep: [], end: [], remove: [], forget: ["g"] });
+});
+
+test("a daemon that does not answer loses no computer", () => {
+  const plan = planRecovery(
+    [
+      { id: "s", status: "asleep", containerName: "c-s", dockerHost: null },
+      { id: "r", status: "ready", containerName: "c-r", dockerHost: null },
+      { id: "b", status: "starting", containerName: "c-b", dockerHost: null }, // mid-boot: nothing worth keeping
+      { id: "g", status: "asleep", containerName: "c-g", dockerHost: "ssh://devbox" }, // that one answered: gone
+    ],
+    [],
+    new Set([null]),
+  );
+  assert.deepEqual(plan, { adopt: [], sleep: ["r"], end: ["b"], remove: [], forget: ["g"] });
 });
 
 test("the same container name on two daemons is two computers, not one", () => {
@@ -363,11 +417,74 @@ test("handoffs go to named teammates only, and chains stop", async () => {
   // Unknown name: nothing queued. Over the hop limit: nothing queued.
   assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg("Nadie") }), 0);
   assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 99, text: msg("Creative Designer") }), 0);
-  // A real teammate: queueing is attempted (it needs a Claude token to wake the computer, absent in tests).
-  await assert.rejects(
-    deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg("creative designer") }),
-    /Claude Code token/,
-  );
+  assert.equal(await prisma.botRun.count(), 0);
+  // A real teammate gets it, even while its computer cannot start (no Docker or no Claude token in tests).
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg("creative designer") }), 1);
+});
+
+test("a handoff addressed with a link goes to the chat it names, in the sender's workspace", async () => {
+  const from = await prisma.bot.create({ data: { name: "Marketero" } });
+  const designer = await prisma.bot.create({ data: { name: "Creative Designer" } });
+  const elsewhere = await prisma.bot.create({ data: { name: "Ajeno", workspaceId: ALT_WORKSPACE } });
+  const msg = (to: string) => "ok\n```handoff\n" + JSON.stringify({ to, message: "haz el banner" }) + "\n```";
+  const link = (botId: string, conversationId?: string) => botLink(botId, conversationId);
+  // Another workspace's chat, the sender itself, a conversation that is not that chat's: nothing queued.
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(elsewhere.id)) }), 0);
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(from.id)) }), 0);
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(designer.id, "nope")) }), 0);
+  assert.equal(await prisma.botRun.count(), 0);
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Marketero", hop: 1, text: msg(link(designer.id)) }), 1);
+  assert.equal(await prisma.botRun.count({ where: { botId: designer.id } }), 1);
+});
+
+test("a message whose computer cannot start is held, says why, and goes out in order when it can", async () => {
+  const from = await prisma.bot.create({ data: { name: "Lead" } });
+  const to = await prisma.bot.create({ data: { name: "Enviador" } });
+  const other = await prisma.bot.create({ data: { name: "Redactor" } });
+  const block = (name: string, message: string) => "```handoff\n" + JSON.stringify({ to: name, message }) + "\n```";
+  // One teammate that cannot start does not cost the next one its message.
+  const text = [block("Enviador", "primero"), block("Enviador", "segundo"), block("Redactor", "redacta")].join("\n");
+  const led = await prisma.botSession.create({ data: { botId: from.id, status: "stopped", containerName: "c-lead" } });
+  const source = await prisma.botRun.create({
+    data: { botId: from.id, sessionId: led.id, prompt: "empieza", status: "completed" },
+  });
+  assert.equal(await deliverHandoffs({ fromId: from.id, fromName: "Lead", hop: 1, sourceRunId: source.id, text }), 3);
+  assert.equal(await prisma.botRun.count({ where: { botId: other.id, status: "queued" } }), 1);
+
+  const held = await prisma.botRun.findMany({ where: { botId: to.id }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(held.map((r) => r.status), ["queued", "queued"]);
+  assert.ok(held.every((r) => r.error), "it says what it waits for");
+  // The sender's thread says so too.
+  const chat = await (await feed(json(`/api/bots/${from.id}/runs`, "GET"), p({ botId: from.id }))).json();
+  assert.equal(chat.threads.length, 3);
+  assert.ok(chat.threads.every((t: { status: string; error: string | null }) => t.status === "queued" && t.error));
+
+  // Still nothing to run on: they keep waiting, none is lost or doubled.
+  assert.equal(await deliverHeldRuns(), 0);
+  assert.equal(await prisma.botRun.count({ where: { botId: to.id, status: "queued" } }), 2);
+
+  // The computer is coming up: both move to it, oldest first, no longer held.
+  const up = await prisma.botSession.create({ data: { botId: to.id, status: "starting", containerName: "c-up" } });
+  assert.equal(await deliverHeldRuns(), 1);
+  const moved = await prisma.botRun.findMany({ where: { sessionId: up.id }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(moved.map((r) => [r.id, r.error]), held.map((r) => [r.id, null]));
+});
+
+test("a person typing is told at once; nothing of theirs is held", async () => {
+  const bot = await prisma.bot.create({ data: { name: "Typed" } });
+  await assert.rejects(enqueueBotPrompt(bot.id, "hola"));
+  assert.equal(await prisma.botRun.count({ where: { botId: bot.id } }), 0);
+});
+
+test("a routine due while its computer cannot start is held once, not piled up", async () => {
+  const bot = await prisma.bot.create({ data: { name: "Daily" } });
+  const routine = await prisma.botRoutine.create({
+    data: { botId: bot.id, name: "Resumen", prompt: "resume", cron: "0 9 * * *", nextRunAt: new Date(Date.now() - 1000) },
+  });
+  await fireDueRoutines();
+  await prisma.botRoutine.update({ where: { id: routine.id }, data: { nextRunAt: new Date(Date.now() - 1000) } });
+  await fireDueRoutines();
+  assert.equal(await prisma.botRun.count({ where: { botId: bot.id, status: "queued" } }), 1);
 });
 
 test("email cards: discard once, reject bad addresses and unknown cards", async () => {
@@ -432,10 +549,31 @@ test("a handoff never reaches a bot in another workspace", async () => {
 
   // Another workspace's bot is not a teammate: the name resolves to nobody.
   assert.equal(await deliverHandoffs({ fromId: sender.id, fromName: "Sender", hop: 1, text: msg("Stranger") }), 0);
-  // Its own workspace's: delivery is attempted (waking the computer needs a
-  // Claude token, absent in tests — same signal the sibling test reads).
-  await assert.rejects(
-    deliverHandoffs({ fromId: sender.id, fromName: "Sender", hop: 1, text: msg("Mate") }),
-    /Claude Code token/,
-  );
+  assert.equal(await prisma.botRun.count(), 0);
+  // Its own workspace's does.
+  assert.equal(await deliverHandoffs({ fromId: sender.id, fromName: "Sender", hop: 1, text: msg("Mate") }), 1);
+});
+
+test("a team's chain: the last bot is reached, its own team's, and a rename does not break it", async () => {
+  const names = ["Explorador", "Redactor", "Revisor", "Enviador"];
+  // Another team's bot with the same name, and hired first.
+  const decoy = await prisma.bot.create({ data: { name: "Enviador" } });
+  const def = { name: "Ventas", bots: names.map((name) => ({ name })), chain: names };
+  const team = await prisma.botTeam.create({ data: { name: "Ventas", slug: "ventas", def } });
+  const bots = [];
+  for (const name of names) bots.push(await prisma.bot.create({ data: { name, teamId: team.id } }));
+  const revisor = bots[2]!;
+  const block = (to: string) => "```handoff\n" + JSON.stringify({ to, message: "listas" }) + "\n```";
+
+  // A step forward spends no hop, so one past the limit still arrives; a step back does not.
+  const send = (to: string) => deliverHandoffs({ fromId: revisor.id, fromName: "Revisor", hop: 5, text: block(to) });
+  assert.equal(await send("Enviador"), 1);
+  assert.equal(await send("Redactor"), 0);
+  assert.equal(await prisma.botRun.count({ where: { botId: bots[3]!.id } }), 1);
+  assert.equal(await prisma.botRun.count({ where: { botId: decoy.id } }), 0);
+
+  await patchBot(json(`/api/bots/${revisor.id}`, "PATCH", { name: "Editora" }), p({ botId: revisor.id }));
+  assert.deepEqual(await chainForBot(revisor.id), ["Explorador", "Redactor", "Editora", "Enviador"]);
+  assert.equal(await chainForBot(decoy.id), null);
+  await prisma.botTeam.delete({ where: { id: team.id } });
 });

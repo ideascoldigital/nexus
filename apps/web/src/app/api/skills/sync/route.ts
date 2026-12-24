@@ -2,7 +2,7 @@ import { prisma } from "@nexux/db";
 import { NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
-import matter from "gray-matter";
+import { parseFrontmatter } from "@/lib/frontmatter";
 import { homeDir } from "@nexux/config";
 
 type Discovered = {
@@ -21,7 +21,7 @@ async function readSkillFile(filePath: string): Promise<{
 } | null> {
   try {
     const raw = await fs.readFile(filePath, "utf8");
-    const parsed = matter(raw);
+    const parsed = parseFrontmatter(raw);
     const data = parsed.data as Record<string, unknown>;
     return {
       name: typeof data.name === "string" ? data.name : undefined,

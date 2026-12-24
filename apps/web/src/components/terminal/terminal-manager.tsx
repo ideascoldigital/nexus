@@ -17,6 +17,7 @@ import {
 import { TerminalPane } from "./terminal-pane";
 import { RealTerminal } from "./real-terminal";
 import type { TerminalsState, TerminalTab } from "./terminal-types";
+import { useT } from "@/i18n/provider";
 import {
   collectLeaves,
   findFirstLeaf,
@@ -95,6 +96,7 @@ export function TerminalManager({
   onSshHandled,
 }: TerminalManagerProps) {
   const searchParams = useSearchParams();
+  const t = useT("integrations");
   const urlTabIndexRaw = searchParams.get(URL_PARAM);
   const urlTabIndex = (() => {
     if (!urlTabIndexRaw) return null;
@@ -126,7 +128,7 @@ export function TerminalManager({
   const defaultShellId = shellInfo.data?.defaultShellId;
 
   const entries = useMemo(() => {
-    const base = buildPickerEntries(repositories, workspacePath);
+    const base = buildPickerEntries(repositories, workspacePath, t);
     const remote = (sandboxes.data ?? [])
       .filter((s) => s.status === "running")
       .map((s) => {
@@ -157,7 +159,7 @@ export function TerminalManager({
       })
       .filter((e) => e !== null);
     return [...remote, ...base];
-  }, [repositories, workspacePath, sandboxes.data]);
+  }, [repositories, workspacePath, sandboxes.data, t]);
 
   const [state, setState] = useState<TerminalsState>(() => {
     if (typeof window === "undefined") {
@@ -461,7 +463,7 @@ export function TerminalManager({
                     closeTab(tab.id);
                   }}
                   className="rounded p-0.5 opacity-0 group-hover:opacity-100 hover:bg-destructive/20"
-                  title="Close tab"
+                  title={t("termCloseTab")}
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -480,8 +482,9 @@ export function TerminalManager({
       <div className="relative flex-1 min-h-0">
         {state.tabs.length === 0 && (
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            No terminals open. Click <span className="mx-1 font-medium">New</span>{" "}
-            to start one.
+            {t.rich("termEmpty", undefined, {
+              b: (c) => <span className="mx-1 font-medium">{c}</span>,
+            })}
           </div>
         )}
         {state.tabs.map((tab) => (
@@ -532,8 +535,8 @@ export function TerminalManager({
           );
           setPendingSplit(null);
         }}
-        title="Split terminal in…"
-        description="Choose which project directory to open in the new pane."
+        title={t("termSplitIn")}
+        description={t("termSplitInDescription")}
       />
     </div>
   );

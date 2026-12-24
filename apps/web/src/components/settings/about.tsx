@@ -15,17 +15,23 @@ import Image from "next/image";
 import { useState } from "react";
 
 import type { AppVersion } from "@/app/api/version/route";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import { REPO, REPO_URL } from "@/lib/repo";
+import { SelfUpdateCard } from "@/components/settings/nexus-hosts";
+import { getHostReadiness } from "@/services/hosts";
 import { checkUpdates, openExternal, type UpdateStatus } from "@/services/updates";
 
 /** A dev checkout has no build date; a release image does. */
-function builtWhen(builtAt: string | null): string {
-  if (!builtAt) return "Not a packaged build — running from source";
+function builtWhen(t: Translator<"settings">, builtAt: string | null): string {
+  if (!builtAt) return t("aboutNotPackaged");
   const d = new Date(builtAt);
-  return Number.isNaN(d.getTime()) ? builtAt : `Built ${d.toLocaleString()}`;
+  return Number.isNaN(d.getTime()) ? builtAt : t("aboutBuiltAt", { date: d.toLocaleString(t.locale) });
 }
 
 export function AboutSection() {
+  const t = useT("settings");
+  const tc = useT("common");
   const { data, isLoading } = useQuery({
     queryKey: ["app-version"],
     queryFn: async (): Promise<AppVersion> => {
@@ -34,6 +40,11 @@ export function AboutSection() {
       return res.json();
     },
   });
+
+  // On a host the update is a button here, not a sentence: it is where people
+  // look for it (the same card lives under Backup & migration).
+  const { data: readiness } = useQuery({ queryKey: ["host-readiness"], queryFn: getHostReadiness });
+  const isHost = Boolean(readiness?.isHost);
 
   // Not on load: an update check reaches GitHub, and opening About should not.
   const [checking, setChecking] = useState(false);
@@ -59,38 +70,58 @@ export function AboutSection() {
         <Image src="/nexus-logo.svg" alt="" width={48} height={48} className="rounded-xl" priority />
         <div className="min-w-0">
           <p className="text-[15px] font-semibold leading-tight">Nexus</p>
-          <p className="text-[12.5px] text-muted-foreground">
-            AI teammates with a computer of their own, running on your machine.
-          </p>
+          <p className="text-[12.5px] text-muted-foreground">{t("aboutTagline")}</p>
         </div>
       </div>
 
       <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border text-[13px]">
-        <Line label="Version" value={`v${data.version}`} href={data.releaseUrl} hrefLabel="Release notes">
-          {builtWhen(data.builtAt)}
+        <Line label={t("aboutVersion")} value={`v${data.version}`} href={data.releaseUrl} hrefLabel={t("aboutReleaseNotes")}>
+          {builtWhen(t, data.builtAt)}
         </Line>
         <Line
-          label="Commit"
-          value={data.gitSha ? data.gitSha.slice(0, 10) : "unknown"}
+          label={t("aboutCommit")}
+          value={data.gitSha ? data.gitSha.slice(0, 10) : t("aboutCommitUnknown")}
           href={data.commitUrl ?? undefined}
-          hrefLabel="View on GitHub"
+          hrefLabel={t("aboutViewOnGithub")}
         >
-          {data.gitSha ? "The exact code this build was made from" : "No git metadata in this build"}
+          {data.gitSha ? t("aboutCommitExact") : t("aboutCommitNone")}
         </Line>
-        <Line label="Running as" value={data.native ? "Desktop app" : "Browser"}>
-          {data.image ? `Serving from ${data.image}` : "This machine serves the pages you are reading"}
+        <Line
+          label={t("aboutRunningAs")}
+          icon={<AppWindow className="h-3.5 w-3.5" />}
+          value={data.native ? t("aboutDesktopApp") : t("aboutBrowser")}
+        >
+          {data.image ? t("aboutServingFrom", { image: data.image }) : t("aboutServingThisMachine")}
         </Line>
-        <Line label="License" value={data.license} href={`${REPO_URL}/blob/main/LICENSE`} hrefLabel="Read it">
-          Yours to run and change; serving a modified Nexus to others means offering them its source
+        <Line
+          label={t("aboutLicense")}
+          icon={<Scale className="h-3.5 w-3.5" />}
+          value={data.license}
+          href={`${REPO_URL}/blob/main/LICENSE`}
+          hrefLabel={t("aboutReadIt")}
+        >
+          {t("aboutLicenseNote")}
         </Line>
         {/* The AGPL asks a network operator to put the source within reach of
             the people using it. The repository line above is that link, and
             this is the sentence that goes with it. */}
-        <Line label="Warranty" value="None" href={`${REPO_URL}#no-warranty--you-are-the-operator`} hrefLabel="What that means">
-          The bots act with your sign-ins and your money — you are the one operating them
+        <Line
+          label={t("aboutWarranty")}
+          icon={<ShieldAlert className="h-3.5 w-3.5" />}
+          value={tc("none")}
+          href={`${REPO_URL}#no-warranty--you-are-the-operator`}
+          hrefLabel={t("aboutWhatThatMeans")}
+        >
+          {t("aboutWarrantyNote")}
         </Line>
-        <Line label="Repository" value={REPO} href={REPO_URL} hrefLabel="Open">
-          Issues, releases and the code itself
+        <Line
+          label={t("aboutRepository")}
+          icon={<GitBranch className="h-3.5 w-3.5" />}
+          value={REPO}
+          href={REPO_URL}
+          hrefLabel={tc("open")}
+        >
+          {t("aboutRepositoryNote")}
         </Line>
       </dl>
 
@@ -104,42 +135,43 @@ export function AboutSection() {
           className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-[12.5px] font-medium disabled:opacity-60"
         >
           {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          Check for updates
+          {t("aboutCheckUpdates")}
         </button>
         {checked === undefined ? null : behind ? (
           <p className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-            <span className="font-medium">Version {checked.latest} is out.</span>
+            <span className="font-medium">{t("aboutVersionOut", { version: checked.latest })}</span>
             <button
               type="button"
               onClick={() => void openExternal(checked.url)}
               className="inline-flex items-center gap-1 underline underline-offset-2"
             >
-              What changed
+              {t("aboutWhatChanged")}
               <ExternalLink className="h-3 w-3" />
             </button>
             {data.native ? (
-              <span className="text-muted-foreground">· the badge in the statusbar installs it</span>
+              <span className="text-muted-foreground">· {t("aboutBadgeInstalls")}</span>
             ) : (
-              <span className="text-muted-foreground">· update the image this host runs</span>
+              <span className="text-muted-foreground">· {t(isHost ? "aboutUpdateHostBelow" : "aboutUpdateImage")}</span>
             )}
           </p>
         ) : checked === null ? (
-          <p className="text-[12.5px] text-muted-foreground">
-            Could not reach GitHub to compare. Nothing is wrong with this install.
-          </p>
+          <p className="text-[12.5px] text-muted-foreground">{t("aboutCheckFailed")}</p>
         ) : (
           <p className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
             <Check className="h-3.5 w-3.5" />
-            Up to date — v{data.version} is the newest release.
+            {t("aboutUpToDate", { version: data.version })}
           </p>
         )}
       </div>
+
+      {isHost && <SelfUpdateCard />}
     </div>
   );
 }
 
 type LineProps = {
   label: string;
+  icon?: React.ReactNode;
   value: string;
   href?: string;
   hrefLabel?: string;
@@ -147,18 +179,8 @@ type LineProps = {
 };
 
 /** One fact: what it is, what it says, and why that matters in small print. */
-function Line({ label, value, href, hrefLabel, children }: LineProps) {
-  const icon =
-    label === "License" ? (
-      <Scale className="h-3.5 w-3.5" />
-    ) : label === "Repository" ? (
-      <GitBranch className="h-3.5 w-3.5" />
-    ) : label === "Running as" ? (
-      <AppWindow className="h-3.5 w-3.5" />
-    ) : label === "Warranty" ? (
-      <ShieldAlert className="h-3.5 w-3.5" />
-    ) : null;
-
+function Line({ label, icon = null, value, href, hrefLabel, children }: LineProps) {
+  const tc = useT("common");
   return (
     <div className="flex items-center gap-3 px-3 py-2.5">
       <dt className="flex w-28 shrink-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
@@ -175,7 +197,7 @@ function Line({ label, value, href, hrefLabel, children }: LineProps) {
           onClick={() => void openExternal(href)}
           className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          {hrefLabel ?? "Open"}
+          {hrefLabel ?? tc("open")}
           <ExternalLink className="h-3 w-3" />
         </button>
       ) : null}

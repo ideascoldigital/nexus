@@ -510,6 +510,38 @@ test("an endpoint host is refused without an endpoint, a keyed tailscale credent
   assert.equal(await prisma.nexusHost.count(), 0);
 });
 
+test("a Tailscale key the admin API does not know is refused before the host exists", async () => {
+  const ep = await saveEndpoint();
+  const cred = await prisma.cloudCredential.create({
+    data: {
+      workspaceId: "ws-hosts-test",
+      name: "spent",
+      provider: "tailscale",
+      data: { authKey: "tskey-auth-kGone1CNTRL-secret", apiToken: "tskey-api-kAdm1CNTRL-secret" },
+    },
+  });
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === "https://api.tailscale.com/api/v2/tailnet/-/keys/kGone1CNTRL") {
+      return new Response(JSON.stringify({ message: "not found" }), { status: 404 });
+    }
+    if (url.startsWith("https://controlplane.tailscale.com/key")) return new Response("{}", { status: 200 });
+    throw new Error(`unexpected fetch in test: ${url}`);
+  }) as typeof fetch;
+  try {
+    const res = await post({ ...endpointBody(ep.id), tailscaleCredentialId: cred.id });
+    assert.equal(res.status, 400);
+    assert.match(await errorOf(res), /"spent" can't join a tailnet: Tailscale has no such key/);
+    assert.equal(await prisma.nexusHost.count(), 0);
+    // …and the credential's own status dot now says so too.
+    const saved = await prisma.cloudCredential.findUnique({ where: { id: cred.id } });
+    assert.equal((saved?.lastCheck as { status?: string } | null)?.status, "fail");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("a cloud host still needs a region and size", async () => {
   const res = await post({ name: "x", provider: "civo" });
   assert.equal(res.status, 400);

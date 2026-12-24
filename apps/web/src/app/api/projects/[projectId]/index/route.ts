@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@nexux/db";
 import { indexProject, dropProjectIndex } from "@nexux/embeddings";
 import { OllamaUnavailableError } from "@nexux/embeddings/embedder";
+import { LanceNotInstalledError } from "@nexux/embeddings/store";
 
 import { ollamaHostForProject } from "@/lib/ollama-host";
 
@@ -52,7 +53,7 @@ export async function POST(
     const report = await run;
     return NextResponse.json(report);
   } catch (err) {
-    if (err instanceof OllamaUnavailableError) {
+    if (err instanceof OllamaUnavailableError || err instanceof LanceNotInstalledError) {
       return NextResponse.json({ error: err.message }, { status: 503 });
     }
     const message = err instanceof Error ? err.message : "Index failed";

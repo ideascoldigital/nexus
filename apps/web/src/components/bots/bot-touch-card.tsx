@@ -11,9 +11,10 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Check, Loader2, MessageSquare, X } from "lucide-react";
+import { Check, Clock, Loader2, MessageSquare, X } from "lucide-react";
 
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { channelById } from "@/lib/bot-channels";
 import { touchRun, type TouchDraft, type TouchState } from "@/lib/bot-touch";
 import { cn } from "@/lib/utils";
@@ -28,11 +29,19 @@ type Props = {
   /** The run that sends this card, once you pressed Send (from the feed). */
   sendRun: BotRun | undefined;
   onChange: () => void;
+  /** Inside a batch (bot-touch-batch.tsx): the text lives in the list, which approves it with the rest. */
+  value?: TouchDraft;
+  onEdit?: (touch: TouchDraft) => void;
+  hideActions?: boolean;
 };
 
-export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange }: Props) {
+export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange, value, onEdit, hideActions }: Props) {
   const { toast } = useToast();
-  const [touch, setTouch] = useState<TouchDraft>(draft);
+  const t = useT("teams");
+  const tc = useT("common");
+  const [own, setOwn] = useState<TouchDraft>(draft);
+  const touch = value ?? own;
+  const setTouch: (touch: TouchDraft) => void = onEdit ?? setOwn;
   const box = useRef<HTMLTextAreaElement>(null);
   const act = useMutation({
     mutationFn: (action: "send" | "discard") =>
@@ -40,7 +49,7 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
     onSuccess: onChange,
     onError: (err) =>
       toast({
-        title: "No se pudo",
+        title: t("batchFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -60,17 +69,20 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
     return (
       <p className="flex items-center gap-1.5 px-1 text-[12px] text-muted-foreground">
         <X className="h-3 w-3" />
-        Descartaste el mensaje para {who}
+        {t("touchDiscardedFor", { who })}
       </p>
     );
   }
 
   const sent = state?.status === "sent" ? state : null;
   const delivered = state?.status === "delivered" ? state : null;
+  const scheduled = state?.status === "scheduled" ? state : null;
   const failed = sent && (sendRun?.status === "error" || sendRun?.status === "canceled");
-  const locked = Boolean((sent && !failed) || delivered);
+  const locked = Boolean((sent && !failed) || delivered || scheduled);
   const shown = delivered
     ? delivered.touch
+    : scheduled
+      ? scheduled.touch
     : locked && sendRun
       ? (touchRun(sendRun.prompt)?.touch ?? touch)
       : touch;
@@ -89,8 +101,9 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
         <span className="flex-1" />
         {draft.touch ? (
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground/80">
-            Toque {draft.touch}
-            {draft.of ? ` de ${draft.of}` : ""}
+            {draft.of
+              ? t("touchNumberOf", { n: draft.touch, of: draft.of })
+              : t("touchNumber", { n: draft.touch })}
           </span>
         ) : null}
       </div>
@@ -113,7 +126,7 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
             "w-full resize-none rounded-lg border border-border bg-background px-3 py-2.5 text-[13px] leading-relaxed outline-none",
             locked ? "text-muted-foreground" : "focus:border-ring",
           )}
-          aria-label={`Mensaje para ${who}`}
+          aria-label={t("touchMessageFor", { who })}
         />
       </div>
 
@@ -124,47 +137,58 @@ export function TouchCard({ botId, runId, index, draft, state, sendRun, onChange
         </p>
       ) : null}
 
-      <div className="mt-3 flex items-center gap-2 border-t border-border bg-muted/30 px-4 py-2.5">
-        {locked ? (
-          <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-            {sendRun?.status === "completed" || delivered ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                Enviado
-              </>
-            ) : (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Enviando…
-              </>
-            )}
-          </span>
-        ) : (
-          <>
-            <button
-              type="button"
-              disabled={busy || !touch.text.trim()}
-              onClick={() => act.mutate("send")}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-50"
-            >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              {failed ? "Reintentar" : "Enviar"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => act.mutate("discard")}
-              className="min-h-9 rounded-lg px-3 text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-50"
-            >
-              Descartar
-            </button>
-            <span className="flex-1" />
-            <span className="text-[10.5px] text-muted-foreground">
-              {channel && channel.caps.identity !== "business_account" ? "sale desde tu cuenta" : ""}
+      {hideActions ? (
+        <div className="h-3" />
+      ) : (
+        <div className="mt-3 flex items-center gap-2 border-t border-border bg-muted/30 px-4 py-2.5">
+          {scheduled ? (
+            <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+              <Clock className="h-3.5 w-3.5" />
+              {t("touchLeavesAt", {
+                time: new Date(scheduled.at).toLocaleTimeString(t.locale, { hour: "numeric", minute: "2-digit" }),
+              })}
             </span>
-          </>
-        )}
-      </div>
+          ) : locked ? (
+            <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+              {sendRun?.status === "completed" || delivered ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  {t("touchSent")}
+                </>
+              ) : (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {t("touchSendingEllipsis")}
+                </>
+              )}
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy || !touch.text.trim()}
+                onClick={() => act.mutate("send")}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {failed ? tc("retry") : tc("send")}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => act.mutate("discard")}
+                className="min-h-9 rounded-lg px-3 text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+              >
+                {tc("discard")}
+              </button>
+              <span className="flex-1" />
+              <span className="text-[10.5px] text-muted-foreground">
+                {channel && channel.caps.identity !== "business_account" ? t("touchFromYourAccount") : ""}
+              </span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

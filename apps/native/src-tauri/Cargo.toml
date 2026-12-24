@@ -1,6 +1,6 @@
 [package]
 name = "nexux"
-version = "0.5.29"
+version = "0.5.45"
 description = "Nexus desktop shell"
 authors = ["Ideascol"]
 edition = "2021"
@@ -33,6 +33,16 @@ windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
+] }
+
+# The Preview window (preview.rs) is tied to the main one by hand: AppKit lets
+# go of a child window when it is ordered out, and tauri has no call to tie it
+# again. The version tao and wry already build with.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "NSGraphics",
+  "NSResponder",
+  "NSWindow",
 ] }
 
 [profile.release]

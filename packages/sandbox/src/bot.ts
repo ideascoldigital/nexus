@@ -4,8 +4,11 @@
 // noVNC; Claude drives that same Chromium over CDP via the Playwright MCP, so
 // everything it does in the browser happens on the screen the user sees.
 //
-// Nothing persists: the container runs with --rm and no volumes, and is thrown
-// away when the session ends. Claude authenticates with the install's Claude
+// The computer itself is disposable: an idle one is stopped and woken as
+// itself, and replaced when what it was made from changes. What outlives it is
+// mounted from the host — the shared workspace, its browser profile (sign-ins)
+// and its Claude folder — so one bot must never run two computers at once:
+// they would share one Chromium profile. Claude authenticates with the install's Claude
 // Code OAuth token (the subscription), injected as an env var at `docker run`
 // — the same token sandboxes use, and like them, `claude -p` only ever runs
 // inside the container, never on the host.
@@ -87,7 +90,7 @@ set -u
 export DISPLAY=:99
 # A computer that slept wakes with its old /tmp: markers and the X lock of the
 # last boot would read as "ready" (or "display taken") before anything is up.
-rm -f ${BOT_READY_MARKER} ${BOT_FAILED_MARKER} ${BOT_STOPPING_MARKER} /tmp/.X99-lock /tmp/.X11-unix/X99
+rm -f ${BOT_READY_MARKER} ${BOT_FAILED_MARKER} ${BOT_STOPPING_MARKER} /tmp/nexux-profile-taken /tmp/.X99-lock /tmp/.X11-unix/X99
 mkdir -p "$HOME/.vnc" "${BOT_WORKDIR}" "${BOT_DOWNLOADS}"
 
 Xvfb :99 -screen 0 ${width}x${height}x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
@@ -160,12 +163,34 @@ websockify --web /usr/share/novnc ${BOT_NOVNC_PORT} localhost:5900 \\
 # Restarted if the user (or Claude) closes it. --no-sandbox: the container is
 # the sandbox, and Chromium's own needs user namespaces Docker does not grant.
 # --test-type hides the "unsupported command-line flag" bar that flag brings.
-# The profile is persistent (mounted from the host), so a lock left by the
-# previous computer — another hostname — would stop Chromium: clear it.
+# The profile is persistent (mounted from the host) and Chromium locks it with
+# SingletonLock -> "<hostname>-<pid>". At boot, a lock from another hostname is
+# one a previous computer left: Nexus runs one computer per bot and checks
+# Docker before starting one, so it is cleared. Once running, a lock taken by
+# another hostname means another computer has this profile: never start a
+# second Chromium over it (two writing one profile corrupts its sign-ins) —
+# stop and say whose it is.
 # Going to sleep closes it on purpose (BOT_STOPPING_MARKER): not relaunched.
+PROFILE_TAKEN=/tmp/nexux-profile-taken
+SELF=$(cat /etc/hostname)
+profile_owner() {
+  local lock
+  lock=$(readlink "$HOME/.chrome/SingletonLock" 2>/dev/null) || return 0
+  echo "\${lock%-*}"
+}
+clear_profile_locks() {
+  rm -f "$HOME/.chrome/SingletonLock" "$HOME/.chrome/SingletonSocket" "$HOME/.chrome/SingletonCookie"
+}
+clear_profile_locks
 (
   while [ ! -f ${BOT_STOPPING_MARKER} ]; do
-    rm -f "$HOME/.chrome/SingletonLock" "$HOME/.chrome/SingletonSocket" "$HOME/.chrome/SingletonCookie"
+    owner=$(profile_owner)
+    if [ -n "$owner" ] && [ "$owner" != "$SELF" ]; then
+      echo "Browser profile in use by another computer ($owner)" > "$PROFILE_TAKEN"
+      break
+    fi
+    # Its own lock, left by the Chromium that just closed or crashed.
+    clear_profile_locks
     chromium --no-sandbox --test-type --password-store=basic --no-first-run --no-default-browser-check \\
       --disable-dev-shm-usage --disable-features=Translate \\
       --remote-debugging-address=127.0.0.1 --remote-debugging-port=${BOT_CDP_PORT} \\
@@ -176,14 +201,26 @@ websockify --web /usr/share/novnc ${BOT_NOVNC_PORT} localhost:5900 \\
   done
 ) &
 
-for _ in $(seq 1 240); do
+# Up when DevTools answers. A Chromium that found the profile locked by another
+# computer waits on a dialog nobody sees: after a few seconds that is said, not
+# waited out for two minutes.
+for i in $(seq 1 240); do
   if curl -sf http://127.0.0.1:${BOT_CDP_PORT}/json/version >/dev/null; then
     touch ${BOT_READY_MARKER}
     break
   fi
+  if [ -f "$PROFILE_TAKEN" ]; then
+    cp "$PROFILE_TAKEN" ${BOT_FAILED_MARKER}
+    break
+  fi
+  owner=$(profile_owner)
+  if [ "$i" -gt 20 ] && [ -n "$owner" ] && [ "$owner" != "$SELF" ]; then
+    echo "Browser profile in use by another computer ($owner)" > ${BOT_FAILED_MARKER}
+    break
+  fi
   sleep 0.5
 done
-[ -f ${BOT_READY_MARKER} ] || echo "Chromium did not expose DevTools" > ${BOT_FAILED_MARKER}
+[ -f ${BOT_READY_MARKER} ] || [ -f ${BOT_FAILED_MARKER} ] || echo "Chromium did not expose DevTools" > ${BOT_FAILED_MARKER}
 
 wait
 `;
@@ -1043,14 +1080,41 @@ export async function stopBotContainer(
 }
 
 /** Every bot container on this engine, running or not. */
-export async function listBotContainers(target?: DockerTarget | null): Promise<string[]> {
+export async function listBotContainers(target?: DockerTarget | null): Promise<string[] | null> {
   const res = await docker(
     target,
     ["ps", "-a", "--filter", `label=${BOT_CONTAINER_LABEL}`, "--format", "{{.Names}}"],
     { timeoutMs: 15_000 },
   ).catch(() => null);
-  if (!res || res.code !== 0) return [];
+  if (!res || res.code !== 0) return null;
   return res.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+}
+
+/** Bot containers on this engine that are running now, or null when it did not answer. */
+export async function listRunningBotContainers(target?: DockerTarget | null): Promise<string[] | null> {
+  const res = await docker(
+    target,
+    ["ps", "--filter", `label=${BOT_CONTAINER_LABEL}`, "--format", "{{.Names}}"],
+    { timeoutMs: 15_000 },
+  ).catch(() => null);
+  if (!res || res.code !== 0) return null;
+  return res.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+}
+
+/** Every computer a bot gets is named with this, then a random suffix. */
+export function botContainerPrefix(botId: string): string {
+  return `nexux-bot-${botId.slice(-8)}-`;
+}
+
+/**
+ * This bot's running computers other than `keep`. Its computers share one
+ * browser profile, so any of them still up when another starts would hold the
+ * profile the new one needs — whatever the database says (a second Nexus on the
+ * same Docker, a row that lost track of its container).
+ */
+export function strayBotComputers(running: string[], botId: string, keep: string | null = null): string[] {
+  const prefix = botContainerPrefix(botId);
+  return running.filter((name) => name.startsWith(prefix) && name !== keep);
 }
 
 /** Size in bytes of a file inside a bot's computer, or null if it is not a regular file. */
@@ -1596,6 +1660,7 @@ export function renderBotSystemPrompt(bot: {
     "```",
     "",
     "- Use the teammate's exact name in \"to\". Write the message like a short chat message to a colleague (the chat shows it as \"@Name …\", so don't repeat their name at the start). Make it self-contained: what you need, why, by when, and the material (files go in your outbox and are referenced like in your replies — the teammate can download them).",
+    "- A link to a chat in Nexus (nexus://chat/<bot>, or nexus://chat/<bot>/<conversation> for one conversation of a project's chat; older ones look like …/bots?bot=…) names that exact chat or conversation: put the link itself in \"to\" to write there. Don't open it in the browser.",
     "- One block per teammate; you can message several. Tell the user in plain words that you did.",
     "- Add \"reply\": true when you need their answer to finish your task (e.g. you'll pick the best option, combine it, publish it): when they are done, their answer comes back to you automatically and you continue. Leave it out when you are just passing work on.",
     "- Once you hand something off, its answer shows up in a thread under your message, where the user reads it. So in that same reply, don't ask the user about the handed-off part — at most one question, and only for a decision you need now.",

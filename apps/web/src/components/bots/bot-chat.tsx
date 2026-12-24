@@ -21,6 +21,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
   Clock,
   Copy,
   FileText,
@@ -54,7 +55,9 @@ import { MentionMenu } from "@/components/bots/bot-mention-menu";
 import { ModelPicker } from "@/components/bots/model-picker";
 import { MailBatch } from "@/components/bots/bot-mail-batch";
 import { MailCard } from "@/components/bots/bot-mail-card";
+import { TouchBatch } from "@/components/bots/bot-touch-batch";
 import { TouchCard } from "@/components/bots/bot-touch-card";
+import { TeamApprovals } from "@/components/bots/team-approvals";
 import { SubagentsCard } from "@/components/bots/subagents-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,8 +75,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { WithChatLinks } from "@/components/ui/chat-link";
 import { ImageLightbox, MarkdownReport } from "@/components/ui/markdown-report";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import {
   attachmentMarkdown,
   MAX_ATTACHMENT_BYTES,
@@ -96,7 +102,7 @@ import { CredentialCard } from "@/components/bots/credential-card";
 import { ConnectAppCard } from "@/components/bots/connect-app-card";
 import { ConfirmCard } from "@/components/bots/confirm-card";
 import { ProjectSourceCard } from "@/components/bots/project-source-card";
-import { findTeammate, handoffRun, replyRun } from "@/lib/bot-handoffs";
+import { findTeammate, handoffRun, parseBotLink, replyRun } from "@/lib/bot-handoffs";
 import { mailRun, parseMailState } from "@/lib/bot-mail";
 import { type DockMode } from "@/lib/bot-layout";
 import { isHandback, isIntro, isPageMoved } from "@/lib/bot-prompts";
@@ -127,11 +133,12 @@ import {
 
 const GAP_MS = 30 * 60_000;
 
-function stamp(iso: string): string {
+function stamp(t: Translator<"bots">, iso: string): string {
   const d = new Date(iso);
-  if (isToday(d)) return `Today ${format(d, "h:mm a")}`;
-  if (isYesterday(d)) return `Yesterday ${format(d, "h:mm a")}`;
-  return format(d, "MMM d, h:mm a");
+  const time = d.toLocaleTimeString(t.locale, { hour: "numeric", minute: "2-digit" });
+  if (isToday(d)) return t("chatToday", { time });
+  if (isYesterday(d)) return t("chatYesterday", { time });
+  return d.toLocaleString(t.locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function BotChat({
@@ -151,7 +158,28 @@ export function BotChat({
   onOpenSettings,
   aboveComposer,
   insetRight = 0,
+  onBack,
+  compact = false,
+  conversationId = null,
+  conversationLabel = null,
+  titleMenu = null,
+  composerChip = null,
+  headerAction = null,
 }: {
+  /** A project chat's conversation (spec 44): where messages go, and its draft. */
+  conversationId?: string | null;
+  /** Its name, after the chat's in the pill. */
+  conversationLabel?: string | null;
+  /** Beside the pill: switching conversations. */
+  titleMenu?: ReactNode;
+  /** Beside the model picker: where the conversation works. */
+  composerChip?: ReactNode;
+  /** First in the header's buttons: a project conversation's Screen. */
+  headerAction?: ReactNode;
+  /** Back to the inbox (a phone): a button left of the name. */
+  onBack?: () => void;
+  /** A phone: icon-only buttons, and no anchoring the screen beside the chat. */
+  compact?: boolean;
   /** What clicking the chat's name does instead of toggling the panel (a project chat's card). */
   onTitleClick?: () => void;
   /** A Run card's commands: start them in the panel's terminals on this Mac. */
@@ -177,8 +205,10 @@ export function BotChat({
   onOpenComputer: (takeControl?: boolean) => void;
   onChange: () => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const { toast } = useToast();
-  const [prompt, setPrompt] = useDraft(bot.id);
+  const [prompt, setPrompt] = useDraft(conversationId ? `${bot.id}:${conversationId}` : bot.id);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -187,14 +217,14 @@ export function BotChat({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const send = useMutation({
-    mutationFn: (text: string) => sendBotPrompt(bot.id, text),
+    mutationFn: (text: string) => sendBotPrompt(bot.id, text, conversationId),
     onSuccess: () => {
       setPrompt("");
       onChange();
     },
     onError: (err) =>
       toast({
-        title: "Could not send",
+        title: t("chatSendFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -212,30 +242,30 @@ export function BotChat({
     mutationFn: () => clearBotContext(bot.id),
     onSuccess: () => {
       onChange();
-      toast({ title: `${bot.name} starts fresh from here`, description: "Its computer is untouched." });
+      toast({ title: t("chatFreshFromHere", { name: bot.name }), description: t("chatComputerUntouched") });
     },
-    onError: failed("Could not clear the memory"),
+    onError: failed(t("chatClearMemoryFailed")),
   });
   const restart = useMutation({
     mutationFn: () => restartBotComputer(bot.id),
     onSuccess: () => {
       onChange();
-      toast({ title: "Starting a new computer", description: `${bot.name} keeps the conversation.` });
+      toast({ title: t("chatStartingComputer"), description: t("chatKeepsConversation", { name: bot.name }) });
     },
-    onError: failed("Could not restart the computer"),
+    onError: failed(t("computerRestartFailed")),
   });
   const removeChat = useMutation({
     mutationFn: () => deleteBotConversation(bot.id),
     onSuccess: onChange,
-    onError: failed("Could not delete the conversation"),
+    onError: failed(t("chatDeleteConversationFailed")),
   });
   const clearChat = useMutation({
     mutationFn: () => deleteBotConversation(bot.id),
     onSuccess: () => {
       onChange();
-      toast({ title: "Conversation cleared", description: "The next message starts a new session." });
+      toast({ title: t("chatCleared"), description: t("chatClearedHint") });
     },
-    onError: failed("Could not clear the conversation"),
+    onError: failed(t("chatClearFailed")),
   });
   const [confirm, setConfirm] = useState<"restart" | "delete" | null>(null);
 
@@ -245,10 +275,10 @@ export function BotChat({
   const runs = (feed?.runs ?? []).filter((r) => !(isNexusNotice(r.prompt) && r.result?.startsWith("· ")));
   // Teammates' replies to this bot's handoffs, grouped under the run that sent them.
   const threadsByRun = new Map<string, BotThreadReply[]>();
-  for (const t of feed?.threads ?? []) {
-    threadsByRun.set(t.sourceRunId, [
-      ...(threadsByRun.get(t.sourceRunId) ?? []),
-      t,
+  for (const reply of feed?.threads ?? []) {
+    threadsByRun.set(reply.sourceRunId, [
+      ...(threadsByRun.get(reply.sourceRunId) ?? []),
+      reply,
     ]);
   }
   const runsById = new Map(runs.map((r) => [r.id, r]));
@@ -425,7 +455,7 @@ export function BotChat({
       {dragging && (
         <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-3xl border-2 border-dashed border-foreground/30 bg-background/80 text-[14px] font-medium backdrop-blur-sm">
           <Paperclip className="mr-2 h-4 w-4" />
-          Drop to attach for {bot.name}
+          {t("chatDropToAttach", { name: bot.name })}
         </div>
       )}
       {/* Floating title */}
@@ -437,6 +467,18 @@ export function BotChat({
         />
         {/* The name centres in whatever room the buttons leave, and gives way
             (truncates) before it ever runs under them. */}
+        {onBack && (
+          <Button
+            variant="secondary"
+            size="icon-sm"
+            className="pointer-events-auto shrink-0 rounded-full"
+            onClick={onBack}
+            aria-label={t("chatBack")}
+            title={t("chatBack")}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+        )}
         <div className="flex min-w-0 flex-1 justify-center">
           <button
             type="button"
@@ -445,10 +487,16 @@ export function BotChat({
             className="group pointer-events-auto flex min-w-0 items-center gap-2 rounded-full border border-border bg-card/90 py-1 pr-3.5 pl-1.5 text-[13.5px] shadow-sm backdrop-blur transition-colors hover:bg-card"
           >
             <BotAvatar shape={bot.shape} color={bot.color} size={24} />
-            <span className="truncate">{bot.name}</span>
+            <span className={cn("truncate", conversationLabel && "shrink-0 text-muted-foreground")}>
+              {bot.name}
+              {conversationLabel && " /"}
+            </span>
+            {conversationLabel && <span className="truncate">{conversationLabel}</span>}
           </button>
+          {titleMenu}
         </div>
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1.5">
+          {headerAction}
           {/* Where to keep the screen: nowhere (it opens as a dialog), beside
               the chat, or under the bot's details — so you can watch it work
               while you type. */}
@@ -458,30 +506,32 @@ export function BotChat({
               render={
                 <Button
                   variant={dockMode === "off" ? "secondary" : "default"}
-                  size="sm"
-                  className="rounded-full px-3"
-                  title="Where to keep the bot's screen"
+                  size={compact ? "icon-sm" : "sm"}
+                  className={cn("rounded-full", !compact && "px-3")}
+                  title={t("chatScreenTitle")}
+                  aria-label={t("panelScreen")}
                 />
               }
             >
               <MonitorPlay className="h-3.5 w-3.5" />
-              Screen
-              <ChevronDown className="h-3 w-3 opacity-70" />
+              {!compact && t("panelScreen")}
+              {!compact && <ChevronDown className="h-3 w-3 opacity-70" />}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuItem onClick={() => onOpenComputer()}>
                 <Maximize2 />
-                Open the big screen
+                {t("chatOpenBigScreen")}
               </DropdownMenuItem>
+              {!compact && (<>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => onDockMode("right")}>
                 <PanelRight />
-                <span className="flex-1">Anchor right of the chat</span>
+                <span className="flex-1">{t("chatAnchorRight")}</span>
                 {dockMode === "right" && <Check className="h-3.5 w-3.5 text-primary" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onDockMode("panel")}>
                 <PanelBottom />
-                <span className="flex-1">Anchor under the details</span>
+                <span className="flex-1">{t("chatAnchorPanel")}</span>
                 {dockMode === "panel" && <Check className="h-3.5 w-3.5 text-primary" />}
               </DropdownMenuItem>
               {dockMode !== "off" && (
@@ -489,13 +539,17 @@ export function BotChat({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => onDockMode("off")}>
                     <X />
-                    Put the screen away
+                    {t("chatPutScreenAway")}
                   </DropdownMenuItem>
                 </>
               )}
+              </>)}
             </DropdownMenuContent>
           </DropdownMenu>
           )}
+          {/* A project's chat starts over with a new conversation, and deletes
+              one from the inbox (spec 44): nothing to start over here. */}
+          {!conversationId && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -503,8 +557,8 @@ export function BotChat({
                   variant="secondary"
                   size="icon-sm"
                   className="rounded-full"
-                  title="Start over"
-                  aria-label="Start over"
+                  title={t("chatStartOver")}
+                  aria-label={t("chatStartOver")}
                 />
               }
             >
@@ -514,9 +568,9 @@ export function BotChat({
               <DropdownMenuItem disabled={clearMemory.isPending} onClick={() => clearMemory.mutate()}>
                 <Brain />
                 <span className="flex-1">
-                  Clear the memory
+                  {t("chatClearMemory")}
                   <span className="block text-[11px] text-muted-foreground">
-                    It forgets this conversation; the messages stay
+                    {t("chatClearMemoryHint")}
                   </span>
                 </span>
               </DropdownMenuItem>
@@ -524,9 +578,9 @@ export function BotChat({
               <DropdownMenuItem disabled={restart.isPending} onClick={() => setConfirm("restart")}>
                 <RotateCcw />
                 <span className="flex-1">
-                  Restart the computer
+                  {t("chatRestartComputer")}
                   <span className="block text-[11px] text-muted-foreground">
-                    A fresh machine; it keeps the conversation
+                    {t("chatRestartComputerHint")}
                   </span>
                 </span>
               </DropdownMenuItem>
@@ -538,14 +592,22 @@ export function BotChat({
                 className="text-destructive"
               >
                 <Trash2 />
-                Delete the conversation
+                {t("chatDeleteConversation")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          )}
           {!panelOpen && (!nexus || bot.projectId) && (
-            <Button variant="secondary" size="sm" className="rounded-full px-3" onClick={onTogglePanel}>
+            <Button
+              variant="secondary"
+              size={compact ? "icon-sm" : "sm"}
+              className={cn("rounded-full", !compact && "px-3")}
+              onClick={onTogglePanel}
+              aria-label={t("chatDetails")}
+              title={t("chatDetails")}
+            >
               <PanelRight className="h-3.5 w-3.5" />
-              Details
+              {!compact && t("chatDetails")}
             </Button>
           )}
         </div>
@@ -558,9 +620,11 @@ export function BotChat({
               <BotAvatar shape={bot.shape} color={bot.color} size={72} />
               <p className="text-[15px] font-medium">{bot.name}</p>
               <p className="max-w-sm text-[12.5px] text-muted-foreground">
-                {bot.role ? `${bot.role}. ` : ""}Ask for something and{" "}
-                {bot.name} wakes up its own computer and works in the browser
-                while you watch.
+                {conversationId
+                  ? t("conversationsEmpty", { name: bot.name })
+                  : bot.role
+                    ? t("chatEmptyWithRole", { role: bot.role, name: bot.name })
+                    : t("chatEmpty", { name: bot.name })}
               </p>
             </div>
           )}
@@ -595,7 +659,7 @@ export function BotChat({
                 {r.id === firstUnreadId && (
                   <div className="flex items-center gap-3 py-2 text-[11px] font-medium text-rose-400">
                     <span className="h-px flex-1 bg-rose-400/40" />
-                    NEW
+                    {t("chatNew")}
                     <span className="h-px flex-1 bg-rose-400/40" />
                   </div>
                 )}
@@ -603,12 +667,12 @@ export function BotChat({
                 {newSession && !clearedHere && (
                   <p className="py-1 text-center text-[11.5px] text-muted-foreground">
                     <MonitorPlay className="mr-1 inline h-3 w-3 align-[-2px]" />
-                    New computer · fresh memory
+                    {t("chatNewComputer")}
                   </p>
                 )}
                 {newGap && (
                   <p className="pt-3 pb-1 text-center text-[11.5px] text-muted-foreground">
-                    {stamp(r.createdAt)}
+                    {stamp(t, r.createdAt)}
                   </p>
                 )}
                 <RunMessages
@@ -634,10 +698,15 @@ export function BotChat({
           })}
           {/* Cleared and nothing said since: the line belongs at the end. */}
           {cleared !== null && last && new Date(last.createdAt) < cleared && <MemoryCleared />}
+          {/* A team's chat: what its teammates prepared for you to approve, right here. */}
+          <TeamApprovals approvals={feed?.approvals ?? []} onOpenBot={onOpenBot} onChange={onChange} />
         </div>
       </div>
 
-      <div className="shrink-0 px-6 pb-5" style={insetRight ? { paddingRight: insetRight + 24 } : undefined}>
+      <div
+        className={cn("shrink-0", compact ? "px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]" : "px-6 pb-5")}
+        style={insetRight ? { paddingRight: insetRight + 24 } : undefined}
+      >
         {aboveComposer && <div className="mx-auto w-full max-w-[960px]">{aboveComposer}</div>}
         <div className="relative mx-auto w-full max-w-[960px] rounded-2xl border border-border bg-card/70 px-3 pt-3 pb-2 shadow-sm focus-within:border-foreground/25">
           <MentionMenu
@@ -656,11 +725,11 @@ export function BotChat({
             <div className="flex px-1.5 pt-1.5 pb-0.5">
               <span className="flex items-center gap-1.5 rounded-full border border-border bg-background/60 py-1 pr-1 pl-2.5 text-[12px]">
                 <Wand2 className="h-3.5 w-3.5 text-muted-foreground" />
-                Using <span className="font-mono">{pickedSkill}</span>
+                {t.rich("chatUsingSkill", { skill: pickedSkill }, { mono: (c) => <span className="font-mono">{c}</span> })}
                 <button
                   type="button"
                   onClick={() => setPickedSkill(null)}
-                  aria-label="Don't use this skill"
+                  aria-label={t("chatDropSkill")}
                   className="flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <X className="h-3 w-3" />
@@ -763,26 +832,27 @@ export function BotChat({
             }}
             placeholder={
               pickedSkill
-                ? `What should ${bot.name} do with ${pickedSkill}? (or just send)`
+                ? t("chatPlaceholderSkill", { name: bot.name, skill: pickedSkill })
                 : busy
-                  ? `${bot.name} is busy. This will run next…`
+                  ? t("chatPlaceholderBusy", { name: bot.name })
                   : nexus
                     ? ""
-                    : `Message ${bot.name} — / for skills, @ for teammates`
+                    : t("chatPlaceholder", { name: bot.name })
             }
-            className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-1 text-[13.5px] leading-5 outline-none placeholder:text-muted-foreground"
+            className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-1 text-base leading-6 outline-none placeholder:text-muted-foreground sm:text-[13.5px] sm:leading-5"
           />
           <div className="mt-1 flex items-center gap-1">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            aria-label="Attach files"
-            title="Attach files — or paste or drop them here"
+            aria-label={t("chatAttach")}
+            title={t("chatAttachHint")}
             className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <Paperclip className="h-4 w-4" />
           </button>
             <div className="flex-1" />
+            {composerChip}
             <ModelPicker key={bot.id} bot={bot} />
           {/* While it works, send becomes Stop — until something is typed,
               which then queues as the next message. */}
@@ -791,8 +861,8 @@ export function BotChat({
               type="button"
               onClick={() => cancel.mutate(activeRun.id)}
               disabled={cancel.isPending}
-              aria-label="Stop"
-              title={activeRun.status === "running" ? "Stop" : "Cancel the queued message"}
+              aria-label={tc("stop")}
+              title={activeRun.status === "running" ? tc("stop") : t("chatCancelQueued")}
               className="flex h-8 w-8 shrink-0 animate-in items-center justify-center rounded-full text-white transition-opacity duration-200 zoom-in-75 disabled:opacity-60"
               style={{ background: bot.color }}
             >
@@ -807,8 +877,8 @@ export function BotChat({
             type="button"
             onClick={submit}
             disabled={!canSend || send.isPending}
-            aria-label="Send"
-            title="Send (Enter)"
+            aria-label={tc("send")}
+            title={t("chatSendEnter")}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
             style={{ background: bot.color }}
           >
@@ -832,17 +902,17 @@ export function BotChat({
       <ConfirmDialog
         open={confirm === "restart"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title={`Restart ${bot.name}'s computer?`}
-        description="Its current computer is deleted and a fresh one starts. The conversation stays, and so do its files in the shared workspace and its sign-ins — anything else on the machine is lost, and work in progress stops."
-        confirmLabel="Restart the computer"
+        title={t("chatRestartConfirm", { name: bot.name })}
+        description={t("chatRestartConfirmHint")}
+        confirmLabel={t("chatRestartComputer")}
         onConfirm={() => restart.mutate()}
       />
       <ConfirmDialog
         open={confirm === "delete"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title={`Delete the conversation with ${bot.name}?`}
-        description="Every message and the files it handed over here go for good, and the bot forgets them. Its routines, its sign-ins and the shared workspace stay."
-        confirmLabel="Delete the conversation"
+        title={t("chatDeleteConfirm", { name: bot.name })}
+        description={t("chatDeleteConfirmHint")}
+        confirmLabel={t("chatDeleteConversation")}
         onConfirm={() => removeChat.mutate()}
       />
     </section>
@@ -855,10 +925,11 @@ export function BotChat({
  * past, and the messages above stay because they are the user's record.
  */
 function MemoryCleared() {
+  const t = useT("bots");
   return (
     <p className="py-1 text-center text-[11.5px] text-muted-foreground">
       <Brain className="mr-1 inline h-3 w-3 align-[-2px]" />
-      Memory cleared · the bot starts fresh here
+      {t("chatMemoryCleared")}
     </p>
   );
 }
@@ -934,6 +1005,8 @@ function Bubble({
   copyable?: boolean;
   copyText?: string | null;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   // What the bubble reads as on screen, which is what "copy" should mean for
   // a reply rendered from Markdown.
   const body = useRef<HTMLDivElement>(null);
@@ -960,8 +1033,8 @@ function Bubble({
         <button
           type="button"
           onClick={copy}
-          aria-label={copied ? "Copied" : "Copy text"}
-          title={copied ? "Copied" : "Copy"}
+          aria-label={copied ? tc("copied") : t("chatCopyText")}
+          title={copied ? tc("copied") : tc("copy")}
           className={cn(
             "absolute -top-2.5 -right-2.5 flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100",
             copied ? "opacity-100" : "opacity-0 group-hover/bubble:opacity-100",
@@ -979,7 +1052,7 @@ function Bubble({
       <ContextMenuContent>
         <ContextMenuItem onClick={copy}>
           <Copy />
-          Copy text
+          {t("chatCopyText")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -987,9 +1060,10 @@ function Bubble({
 }
 
 function BotTag() {
+  const t = useT("bots");
   return (
     <span className="rounded bg-muted px-1 py-px text-[9.5px] font-semibold tracking-wide text-muted-foreground">
-      BOT
+      {t("chatBotTag")}
     </span>
   );
 }
@@ -1017,6 +1091,7 @@ function BotPost({
   hideImages?: boolean;
   children?: ReactNode;
 }) {
+  const t = useT("bots");
   const images = hideImages
     ? (message.match(/!\[[^\]]*\]\([^)]*\)/g) ?? []).length
     : 0;
@@ -1033,7 +1108,7 @@ function BotPost({
         type="button"
         className="group mt-0.5 shrink-0"
         onClick={() => author && onOpenBot(author.id)}
-        title={author ? `Open ${author.name}` : undefined}
+        title={author ? t("chatOpenBot", { name: author.name }) : undefined}
       >
         <BotAvatar
           shape={author?.shape ?? "blob"}
@@ -1046,7 +1121,7 @@ function BotPost({
           <span className="text-[13px] font-semibold">{authorName}</span>
           <BotTag />
           <span className="text-[11px] text-muted-foreground">
-            {format(new Date(time), "h:mm a")}
+            {new Date(time).toLocaleTimeString(t.locale, { hour: "numeric", minute: "2-digit" })}
           </span>
         </div>
         <div className="text-[13.5px] [&_p]:text-foreground/90">
@@ -1055,9 +1130,7 @@ function BotPost({
         {images > 0 && (
           <p className="mt-0.5 text-[11.5px] text-muted-foreground">
             📎{" "}
-            {images === 1
-              ? "Attached the image above"
-              : `Attached the ${images} images above`}
+            {t("chatAttachedImages", { count: images })}
           </p>
         )}
         {note && <p className="mt-1 text-[11.5px] text-destructive">{note}</p>}
@@ -1077,6 +1150,7 @@ function Thread({
   replies: BotThreadReply[];
   onOpenBot: (id: string) => void;
 }) {
+  const t = useT("bots");
   if (replies.length === 0) return null;
   return (
     <div className="mt-2 space-y-2.5 border-l-2 border-border pl-3">
@@ -1095,10 +1169,14 @@ function Thread({
               </span>
               <BotTag />
               <span className="text-[11px] text-muted-foreground">
-                {format(new Date(r.finishedAt ?? r.createdAt), "h:mm a")}
+                {new Date(r.finishedAt ?? r.createdAt).toLocaleTimeString(t.locale, { hour: "numeric", minute: "2-digit" })}
               </span>
             </div>
-            {r.status === "queued" || r.status === "running" ? (
+            {r.status === "queued" && r.error ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                {t("chatNotDeliveredYet", { error: r.error })}
+              </p>
+            ) : r.status === "queued" || r.status === "running" ? (
               <p className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                 <span className="flex gap-0.5" aria-hidden>
                   {[0, 150, 300].map((d) => (
@@ -1109,19 +1187,19 @@ function Thread({
                     />
                   ))}
                 </span>
-                {r.status === "queued" ? "Got it, starting soon…" : "On it…"}
+                {r.status === "queued" ? t("chatThreadQueued") : t("chatThreadOnIt")}
               </p>
             ) : r.status === "error" ? (
               <p className="text-[12.5px] text-destructive">
-                {r.error ?? "Could not finish."}
+                {r.error ?? t("chatCouldNotFinish")}
               </p>
             ) : r.status === "canceled" ? (
               <p className="text-[12.5px] text-muted-foreground italic">
-                Stopped.
+                {t("chatStopped")}
               </p>
             ) : (
               <div className="line-clamp-6 text-[13px] [&_p]:text-foreground/90">
-                <MarkdownReport variant="chat">{r.text ?? "Done."}</MarkdownReport>
+                <MarkdownReport variant="chat">{r.text ?? t("chatDone")}</MarkdownReport>
               </div>
             )}
             <button
@@ -1129,7 +1207,7 @@ function Thread({
               onClick={() => onOpenBot(teammate.id)}
               className="mt-0.5 text-[11px] text-muted-foreground hover:text-foreground"
             >
-              Open {teammate.name}&apos;s chat →
+              {t("chatOpenTeammate", { name: teammate.name })}
             </button>
           </div>
         </div>
@@ -1152,6 +1230,8 @@ function ChoicesCard({
   disabled: boolean;
   onChoose: (option: string) => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const letter = (i: number) => CHOICE_LETTERS[i] ?? "•";
   const picked = answer ? choices.options.indexOf(answer) : -1;
   const [other, setOther] = useState<string | null>(null);
@@ -1195,7 +1275,7 @@ function ChoicesCard({
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border text-[11px]">
                 {letter(choices.options.length)}
               </span>
-              Something else
+              {t("chatSomethingElse")}
             </button>
           ) : (
             <form
@@ -1218,13 +1298,13 @@ function ChoicesCard({
                 onChange={(e) => setOther(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setOther(null)}
                 onBlur={() => !other.trim() && setOther(null)}
-                placeholder="Tell it what you need…"
+                placeholder={t("chatTellItPlaceholder")}
                 className="h-7 min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
               />
               <button
                 type="submit"
                 disabled={disabled || !other.trim()}
-                aria-label="Send"
+                aria-label={tc("send")}
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
                 style={{ background: bot.color }}
               >
@@ -1277,31 +1357,36 @@ const RunMessages = memo(function RunMessages({
   onOpenComputer: (takeControl?: boolean) => void;
   onChoose: (option: string) => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const reply = run.status === "completed" ? splitReply(run.result) : null;
   // Messages to teammates (with their threads) read right after the bot's
   // own words and before any question it asks you — the order things happened.
   const posts = reply?.handoffs.map((h, i) => {
-    const to = findTeammate(team, h.to);
+    // Addressed by name, or by a link to a chat and one of its conversations.
+    const link = parseBotLink(h.to);
+    const to = link ? (team.find((b) => b.id === link.botId) ?? null) : findTeammate(team, h.to);
+    const conversation = link?.conversationId ? to?.conversations?.find((c) => c.id === link.conversationId) : undefined;
     return (
       <BotPost
         key={`h${i}`}
         author={bot}
         authorName={bot.name}
         time={run.finishedAt ?? run.createdAt}
-        mention={to?.name ?? h.to}
+        mention={to ? (conversation?.title ? `${to.name} · ${conversation.title}` : to.name) : h.to}
         message={h.message}
         hideImages={Boolean(reply.body)}
         onOpenBot={onOpenBot}
         note={
           to
             ? undefined
-            : `No teammate named “${h.to}”, so this was not delivered.`
+            : t("chatNoTeammate", { name: h.to })
         }
       >
         {to && (
           <Thread
             teammate={to}
-            replies={(threads ?? []).filter((t) => t.botId === to.id)}
+            replies={(threads ?? []).filter((x) => x.botId === to.id)}
             onOpenBot={onOpenBot}
           />
         )}
@@ -1374,21 +1459,35 @@ const RunMessages = memo(function RunMessages({
     );
   // Messages waiting for a yes (spec 43), the same shape as the email cards.
   const touchState = parseTouchState(run.touchState);
-  const touches = reply?.touches.map((t, i) => (
-    <TouchCard
-      key={`t${i}`}
-      botId={bot.id}
-      runId={run.id}
-      index={i}
-      draft={t}
-      state={touchState[i]}
-      sendRun={(() => {
-        const s = touchState[i];
-        return s?.status === "sent" ? runsById.get(s.runId) : undefined;
-      })()}
-      onChange={onChange}
-    />
-  ));
+  const touchSendRun = (i: number) => {
+    const s = touchState[i];
+    return s?.status === "sent" ? runsById.get(s.runId) : undefined;
+  };
+  // Two or more read as one list and are approved once (D-126), like the emails.
+  const touches =
+    (reply?.touches.length ?? 0) > 1 ? (
+      <TouchBatch
+        botId={bot.id}
+        runId={run.id}
+        drafts={reply!.touches}
+        state={touchState}
+        sendRunFor={touchSendRun}
+        onChange={onChange}
+      />
+    ) : (
+      reply?.touches.map((touch, i) => (
+        <TouchCard
+          key={`t${i}`}
+          botId={bot.id}
+          runId={run.id}
+          index={i}
+          draft={touch}
+          state={touchState[i]}
+          sendRun={touchSendRun(i)}
+          onChange={onChange}
+        />
+      ))
+    );
   const hidden = hidePrompt || quiet;
   return (
     <>
@@ -1405,32 +1504,35 @@ const RunMessages = memo(function RunMessages({
         />
       ) : answerBack ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
-          ↳ Continuing with {answerBack.teammateName}&apos;s answer
+          {t("chatContinuingWith", { name: answerBack.teammateName })}
         </p>
       ) : isHandback(run.prompt) ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
           <Hand className="h-3 w-3" />
-          You gave {bot.name} its computer back
+          {t("chatHandedBack", { name: bot.name })}
         </p>
       ) : isPageMoved(run.prompt) ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
           <Globe className="h-3 w-3" />
-          {bot.name}&apos;s browser moved on while it waited, so it is checking
+          {t("chatPageMoved", { name: bot.name })}
         </p>
       ) : sending ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
           <Mail className="h-3 w-3" />
-          {sending.mode === "send" ? "You sent" : "You saved as a draft"} “{sending.mail.subject || sending.mail.to}”
+          {sending.mode === "send"
+            ? t("chatYouSent", { subject: sending.mail.subject || sending.mail.to })
+            : t("chatYouSavedDraft", { subject: sending.mail.subject || sending.mail.to })}
         </p>
       ) : restarted ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
           <RotateCcw className="h-3 w-3" />
-          {bot.name} restarted its computer
-          {restarted.reason ? ` ${restarted.reason}` : ""}
+          {restarted.reason
+            ? t("chatRestartedReason", { name: bot.name, reason: restarted.reason })
+            : t("chatRestarted", { name: bot.name })}
         </p>
       ) : routine ? (
         <p className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground">
-          Routine
+          {t("routineTitle")}
           <Clock className="h-3 w-3" />
           {routine.name}
         </p>
@@ -1439,7 +1541,7 @@ const RunMessages = memo(function RunMessages({
           {usedSkill && (
             <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground">
               <Wand2 className="h-3 w-3" />
-              Using <span className="font-mono">{usedSkill}</span>
+              {t.rich("chatUsingSkill", { skill: usedSkill }, { mono: (c) => <span className="font-mono">{c}</span> })}
             </span>
           )}
           {attached.length > 0 && <SentAttachments files={attached} />}
@@ -1454,23 +1556,23 @@ const RunMessages = memo(function RunMessages({
                 />
               }
             >
-              {ownText}
+              <WithChatLinks text={ownText} />
             </ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem onClick={() => copyToClipboard(ownText)}>
                 <Copy />
-                Copy text
+                {t("chatCopyText")}
               </ContextMenuItem>
               <ContextMenuItem onClick={() => onRetry(run.prompt)}>
                 <RotateCcw />
-                Send again
+                {t("chatSendAgain")}
               </ContextMenuItem>
               {(run.status === "queued" || run.status === "running") && (
                 <>
                   <ContextMenuSeparator />
                   <ContextMenuItem variant="destructive" onClick={() => onCancel(run.id)}>
                     <Square className="fill-current" />
-                    Stop this run
+                    {t("chatStopRun")}
                   </ContextMenuItem>
                 </>
               )}
@@ -1479,22 +1581,26 @@ const RunMessages = memo(function RunMessages({
           )}
           {run.status === "queued" && (
             <span className="text-[11px] text-muted-foreground">
-              Queued ·{" "}
+              {t("chatQueued")}{" "}
               <button
                 type="button"
                 className="hover:text-destructive"
                 onClick={() => onCancel(run.id)}
               >
-                Cancel
+                {tc("cancel")}
               </button>
             </span>
           )}
         </div>
       )}
 
-      {run.status === "queued" && (quiet || incoming) && (
-        <RunIndicator color={bot.color} label="Waking up" />
-      )}
+      {run.status === "queued" && run.error ? (
+        <p className="text-[12.5px] text-muted-foreground">
+          {t("chatWaitingComputer", { error: run.error })}
+        </p>
+      ) : run.status === "queued" && (quiet || incoming) ? (
+        <RunIndicator color={bot.color} label={t("chatWakingUp")} />
+      ) : null}
 
       {/* Helpers it started for parts of the work, each with its own steps. */}
       {run.subagents?.length ? <SubagentsCard subagents={run.subagents} /> : null}
@@ -1509,11 +1615,11 @@ const RunMessages = memo(function RunMessages({
           bubble={(content) => <Bubble copyable={false}>{content}</Bubble>}
           label={
             isIntro(run.prompt) ? (
-              "Typing…"
+              t("runIndicatorTyping")
             ) : run.steps.length ? (
               <CurrentStep key={run.steps.length} step={run.steps.at(-1)!} />
             ) : (
-              "Thinking it through"
+              t("chatThinking")
             )
           }
         />
@@ -1521,7 +1627,7 @@ const RunMessages = memo(function RunMessages({
 
       {run.status === "canceled" && (
         <p className="px-1 text-[12px] text-muted-foreground italic">
-          Stopped.
+          {t("chatStopped")}
         </p>
       )}
 
@@ -1532,11 +1638,11 @@ const RunMessages = memo(function RunMessages({
           canChoose ? (
             <ClaudeSetupCard color={bot.color} disabled={false} onSaved={() => onRetry(run.prompt)} />
           ) : (
-            <p className="px-1 text-[12px] text-muted-foreground">Not sent — Claude Code wasn&apos;t connected yet.</p>
+            <p className="px-1 text-[12px] text-muted-foreground">{t("chatNotSentNoClaude")}</p>
           )
         ) : (
           <Bubble className="text-destructive">
-            {run.error ?? "Something went wrong."}
+            {run.error ?? t("chatSomethingWrong")}
           </Bubble>
         ))}
 
@@ -1616,7 +1722,7 @@ const RunMessages = memo(function RunMessages({
                 {reply?.body ? (
                   <MarkdownReport variant="chat">{reply.body}</MarkdownReport>
                 ) : (
-                  "I need your input."
+                  t("chatNeedInput")
                 )}
               </div>
               {bot.kind !== "nexus" && (
@@ -1631,7 +1737,7 @@ const RunMessages = memo(function RunMessages({
                 >
                   <Hand className="h-3.5 w-3.5 text-white" />
                 </span>
-                Take control of the computer
+                {t("chatTakeControl")}
               </button>
               )}
             </Bubble>
@@ -1650,7 +1756,7 @@ const RunMessages = memo(function RunMessages({
                 {reply?.body ? (
                   <MarkdownReport variant="chat">{reply.body}</MarkdownReport>
                 ) : (
-                  "Done."
+                  t("chatDone")
                 )}
               </Bubble>
             )}
@@ -1677,7 +1783,7 @@ const RunMessages = memo(function RunMessages({
           key={i}
           className="flex items-center justify-center gap-1.5 py-1 text-[11.5px] text-muted-foreground"
         >
-          {r.delete ? "Removed routine" : "Updated routine"}
+          {r.delete ? t("chatRoutineRemoved") : t("chatRoutineUpdated")}
           <Clock className="h-3 w-3" />
           {r.name}
         </p>
@@ -1768,6 +1874,7 @@ function loadPending(botId: string) {
  * They stay with the bot's draft until sent or removed, across bots and reloads.
  */
 function usePendingFiles(botId: string) {
+  const t = useT("bots");
   const all = useSyncExternalStore(subscribePending, () => pendingFiles, () => NO_FILES);
   useEffect(() => loadPending(botId), [botId]);
   const items = all.filter((f) => f.botId === botId);
@@ -1795,11 +1902,11 @@ function usePendingFiles(botId: string) {
         setPending(botId, (xs) => [...xs, { key, botId, name: file.name, size: file.size, preview, status: "uploading" }]);
         uploadBotFile(botId, file).then(
           (r) => patch(key, { status: "ready", url: r.url, name: r.name }),
-          (err) => patch(key, { status: "error", error: err instanceof Error ? err.message : "Upload failed" }),
+          (err) => patch(key, { status: "error", error: err instanceof Error ? err.message : t("chatUploadFailed") }),
         );
       }
-      if (tooBig.length) return `${tooBig.map((f) => f.name).join(", ")}: files can be up to 25 MB`;
-      if (files.length > ok.length) return `Up to ${MAX_ATTACHMENTS} files per message`;
+      if (tooBig.length) return t("chatFilesTooBig", { names: tooBig.map((f) => f.name).join(", ") });
+      if (files.length > ok.length) return t("chatTooManyFiles", { max: MAX_ATTACHMENTS });
       return null;
     },
     remove: (key: string) => drop((x) => x.key !== key),
@@ -1827,6 +1934,7 @@ function fileSize(n: number): string {
 }
 
 function PendingFileChip({ file, onRemove }: { file: PendingFile; onRemove: () => void }) {
+  const t = useT("bots");
   const failed = file.status === "error";
   return (
     <div
@@ -1846,7 +1954,7 @@ function PendingFileChip({ file, onRemove }: { file: PendingFile; onRemove: () =
           <span className="min-w-0">
             <span className="block max-w-[180px] truncate text-[12.5px]">{file.name}</span>
             <span className={cn("block text-[11px]", failed ? "text-destructive" : "text-muted-foreground")}>
-              {failed ? "Not uploaded" : fileSize(file.size)}
+              {failed ? t("chatNotUploaded") : fileSize(file.size)}
             </span>
           </span>
         </>
@@ -1858,13 +1966,13 @@ function PendingFileChip({ file, onRemove }: { file: PendingFile; onRemove: () =
       )}
       {failed && file.preview && (
         <span className="absolute inset-x-0 bottom-0 rounded-b-xl bg-destructive/90 text-center text-[10px] text-white">
-          Failed
+          {t("chatFileFailed")}
         </span>
       )}
       <button
         type="button"
         onClick={onRemove}
-        aria-label={`Remove ${file.name}`}
+        aria-label={t("chatRemoveFile", { name: file.name })}
         className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm hover:text-foreground"
       >
         <X className="h-3 w-3" />
@@ -1875,6 +1983,7 @@ function PendingFileChip({ file, onRemove }: { file: PendingFile; onRemove: () =
 
 /** What you attached to a message, above its bubble: images to open, files to download. */
 function SentAttachments({ files }: { files: Attachment[] }) {
+  const tc = useT("common");
   const [open, setOpen] = useState<number | null>(null);
   const images = files.filter((f) => f.image).map((f) => ({ src: f.url, alt: f.name }));
   const others = files.filter((f) => !f.image);
@@ -1910,7 +2019,7 @@ function SentAttachments({ files }: { files: Attachment[] }) {
           type="button"
           onClick={() => void openExternal(new URL(f.url, window.location.origin).toString())}
           className="flex max-w-[320px] items-center gap-2 rounded-2xl border border-border bg-card/70 px-3 py-2 text-left hover:bg-card"
-          title="Open"
+          title={tc("open")}
         >
           <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="truncate text-[12.5px]">{f.name}</span>

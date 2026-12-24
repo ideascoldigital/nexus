@@ -57,6 +57,8 @@ export type InstallTeamResult = {
   bots: { id?: string; name: string; kind: string; role?: string | null }[];
   skills: string[];
   routines: number;
+  /** The order the bots work in, when the team has one. */
+  chain?: string[];
   notes: string[];
   /** Problems worth showing the user: a skill the file names but did not travel. */
   warnings: string[];
@@ -82,8 +84,12 @@ export type UpdateTeamInput = {
   perProspectPerDay?: number;
   /** "08:00-12:00", or null for any time of day. */
   hours?: string | null;
+  /** The wait between one message and the next, like "5m" or "3-6m"; null to spread them over the hours. */
+  pause?: string | null;
   /** Messages in a row with no reply before the channel stops. */
   stopAfter?: number;
+  /** The order the bots work in, by name; empty for none. */
+  chain?: string[];
   /** Which channel or source, when the team has more than one. */
   channelId?: string;
   sourceId?: string;
@@ -316,6 +322,8 @@ export type NexuxContext = {
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;
   listDockerEndpoints(): Promise<DockerEndpointSummary[]>;
   sandboxOptions(projectId: string): Promise<SandboxOptions>;
+  /** Where the project chat's new conversations work by default (spec 44). */
+  setConversationPlace(input: { projectId: string; place: string; dockerEndpoint?: string }): Promise<unknown>;
   getTask(taskId: string): Promise<TaskSummary | null>;
   getTaskLogs(taskId: string, tailLines?: number): Promise<string | null>;
   createTask(input: CreateTaskInput): Promise<TaskSummary>;

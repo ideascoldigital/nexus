@@ -140,6 +140,15 @@ whether it sounds written by a model — it is grading its own accent. Handoffs
 between bots already work (`handoff` → `deliverHandoffs`, spec 31), so the
 reviewer is a teammate holding only the filter, with no stake in closing.
 
+## The order they work in
+
+`chain: [Explorador, Redactor, Revisor, Enviador]` — optional, for a team where
+each bot needs what the one before leaves (D-130). With each message, a bot of
+the chain is reminded who comes next and sends them a handoff when it leaves
+work ready; the team's chat starts the chain at its first bot instead of writing
+to all of them. Set it in `TEAM.md`, by asking the team's chat, or with
+`PATCH /api/teams/:id`; the detail sheet shows it. `lib/bot-chain.ts`.
+
 ## Grouping is derived, and invisible until it earns its place
 
 A team is the only thing that groups bots: `Bot.teamId`, written at install or
@@ -505,12 +514,14 @@ skills. A team names the skills it carries, so installing it installs them.
   not make it allowed; it makes it indistinguishable from normal use and
   harmless to anyone. The quotas keep it there and `on_challenge: stop_and_tell`
   is the line: the system asking you to stop is respected.
-- The touch cards have the same shape as the email cards, so they have the
-  batch problem too and still draw one card per message. The list and the pace
-  are written to be shared; nothing reads them for touches yet.
+- ~~The touch cards still draw one card per message.~~ Done (D-133): two or
+  more touches in a reply are one list with one approval, paced like email.
 - A routine that failed at 9am on a Tuesday is invisible today. A team that
   replaces a CRM needs a broken routine to show in `/bots` ("Lucía no pudo con
   lo de ayer").
+- ~~A team is frozen at the bots it was installed with.~~ Done (D-136): any bot
+  moves in, to another team or out, from its settings or the team's sheet; a
+  project's chat can be a member.
 - No team versioning or updates: installing twice is two teams. Probably right
   for now, since what is installed is ordinary bots the user then edits.
 - Telegram Web's `cold_open: limited` is not verified against real privacy

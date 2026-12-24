@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import { Check, Container, Copy, FlaskConical, KeyRound, Loader2, RefreshCw, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import {
   type DockerEndpoint,
 } from "@/services/docker-endpoints";
 import { copyText } from "@/lib/clipboard";
+import { useT } from "@/i18n/provider";
 
 const QUERY_KEY = ["docker-endpoints"];
 
@@ -41,6 +43,8 @@ function formatMem(mb: number): string {
  */
 export function DockerEndpointsSection() {
   const qc = useQueryClient();
+  const t = useT("settings");
+  const tc = useT("common");
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
 
@@ -69,24 +73,20 @@ export function DockerEndpointsSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Container className="h-5 w-5" />
-          Docker endpoints
+          {t("dockerEndpointsTitle")}
         </CardTitle>
         <CardDescription>
-          Docker daemons other than the one your <code>docker</code> context
-          points at, for sandboxes and for bots&apos; computers to run on. Another
-          machine over SSH — its CPU and memory, this dashboard, and the SSH user
-          must be in the <code>docker</code> group there, which is root on that
-          machine — or a daemon on this one behind its own socket.
+          {t.rich("dockerEndpointsDescription", undefined, { code: (c) => <code>{c}</code> })}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {endpoints.isLoading ? (
-          <div className="text-sm text-muted-foreground">Loading endpoints...</div>
+          <div className="text-sm text-muted-foreground">{t("dockerEndpointsLoading")}</div>
         ) : list.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {isHost
-              ? "None yet — this Nexus host has no Docker of its own, so local sandboxes need one: add the machine it runs on (or another)."
-              : "None yet — sandboxes run on this machine\u2019s Docker."}
+              ? t("dockerEndpointsEmptyHost")
+              : t("dockerEndpointsEmpty")}
           </p>
         ) : (
           <div className="space-y-2">
@@ -115,32 +115,32 @@ export function DockerEndpointsSection() {
             add.mutate({ name: name.trim(), host: host.trim() });
           }}
         >
-          <Label className="text-xs font-medium">Add endpoint</Label>
+          <Label className="text-xs font-medium">{t("dockerEndpointsAddTitle")}</Label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               {...NO_AUTOFILL}
-              placeholder="workstation"
+              placeholder={t("dockerEndpointsNamePlaceholder")}
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="sm:w-40"
-              aria-label="Name"
+              aria-label={tc("name")}
             />
             <Input
               {...NO_AUTOFILL}
-              placeholder={isHost ? "ssh://user@192.168.1.35" : "ssh://user@host or unix:///path/to.sock"}
+              placeholder={isHost ? "ssh://user@192.168.1.35" : t("dockerEndpointsHostPlaceholder")}
               value={host}
               onChange={(e) => setHost(e.target.value)}
               className="font-mono text-xs"
-              aria-label="Docker host"
+              aria-label={t("dockerEndpointsHostAria")}
             />
             <Button type="submit" disabled={add.isPending || !name.trim() || !host.trim()}>
               {add.isPending ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Probing…
+                  {t("dockerEndpointsProbing")}
                 </>
               ) : (
-                "Add"
+                tc("add")
               )}
             </Button>
           </div>
@@ -151,27 +151,21 @@ export function DockerEndpointsSection() {
           )}
           {isHost ? (
             <p className="text-[11px] text-muted-foreground">
-              Use an address <strong>this host</strong> can reach — the machine&apos;s LAN IP or DNS name, not
-              an alias from your laptop&apos;s <code>~/.ssh/config</code> (it doesn&apos;t exist here), and not a
-              Tailscale address (unreachable from inside the host). Its host key is recorded on the first
-              connection.
+              {t.rich("dockerEndpointsHostHint", undefined, {
+                b: (c) => <strong>{c}</strong>,
+                code: (c) => <code>{c}</code>,
+              })}
             </p>
           ) : (
             <div className="space-y-1 text-[11px] text-muted-foreground">
               <p>
-                <code>ssh://</code> for another machine — key auth only, and
-                accept its host key once from a terminal first. The browser
-                session is forwarded through the same connection.
+                {t.rich("dockerEndpointsHintSsh", undefined, { code: (c) => <code>{c}</code> })}
               </p>
               <p>
-                <code>unix:///path/to.sock</code> for a daemon on this machine
-                that your docker context does not point at — an orchestrator&apos;s
-                dev cluster, say. Its socket only exists while the cluster runs.
-                Whether a mount from here reaches it is checked, not assumed.
+                {t.rich("dockerEndpointsHintUnix", undefined, { code: (c) => <code>{c}</code> })}
               </p>
               <p>
-                No <code>tcp://</code>: it hands root on that machine to anyone
-                who reaches the port.
+                {t.rich("dockerEndpointsHintTcp", undefined, { code: (c) => <code>{c}</code> })}
               </p>
             </div>
           )}
@@ -196,6 +190,7 @@ function EndpointRow({
 }) {
   const healthy = !ep.lastError;
   const qc = useQueryClient();
+  const t = useT("settings");
   const [showCheck, setShowCheck] = useState(false);
   const sandboxTest = useMutation({
     mutationFn: () => checkEndpointForSandboxes(ep.id),
@@ -205,13 +200,19 @@ function EndpointRow({
     },
   });
   const check = sandboxTest.data ?? ep.sandboxCheck ?? null;
+  const readiness = (status: "ok" | "warn" | "fail") =>
+    ({
+      ok: t("dockerEndpointsReadinessOk"),
+      warn: t("dockerEndpointsReadinessWarn"),
+      fail: t("dockerEndpointsReadinessFail"),
+    })[status];
   const dot = check ? { ok: "bg-emerald-400", warn: "bg-amber-400", fail: "bg-destructive" }[check.status] : null;
   return (
     <div className="rounded-md border border-border/50 bg-muted/20 px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${healthy ? "bg-emerald-400" : "bg-destructive"}`}
-          title={healthy ? "Answered the last check" : "The last check failed"}
+          title={healthy ? t("dockerEndpointsAnswered") : t("dockerEndpointsCheckFailed")}
         />
         <span className="text-sm font-medium">{ep.name}</span>
         <code className="text-[11px] text-muted-foreground">{ep.host}</code>
@@ -221,11 +222,11 @@ function EndpointRow({
             className="text-[10px]"
             title={
               ep.kind === "remote"
-                ? "Another machine: its paths and its ports are its own, so a sandbox there clones instead of mounting and its browser session is forwarded over SSH."
-                : "A daemon on this machine, behind its own socket."
+                ? t("dockerEndpointsRemoteTitle")
+                : t("dockerEndpointsLocalTitle")
             }
           >
-            {ep.kind === "remote" ? "remote" : "local"}
+            {ep.kind === "remote" ? t("dockerEndpointsRemote") : t("dockerEndpointsLocal")}
           </Badge>
         )}
         {ep.serverVersion && (
@@ -245,30 +246,35 @@ function EndpointRow({
         )}
         {ep.sandboxCount > 0 && (
           <Badge variant="outline" className="text-[10px]">
-            {ep.sandboxCount} sandbox{ep.sandboxCount === 1 ? "" : "es"}
+            {t("dockerEndpointsSandboxes", { count: ep.sandboxCount })}
           </Badge>
         )}
         {ep.hostCount > 0 && (
           <Badge variant="outline" className="text-[10px]">
-            {ep.hostCount} Nexus host{ep.hostCount === 1 ? "" : "s"}
+            {t("dockerEndpointsHosts", { count: ep.hostCount })}
           </Badge>
         )}
         {ep.botCount > 0 && (
           <Badge variant="outline" className="text-[10px]">
-            {ep.botCount} bot computer{ep.botCount === 1 ? "" : "s"}
+            {t("dockerEndpointsBotComputers", { count: ep.botCount })}
           </Badge>
         )}
         <div className="ml-auto flex items-center gap-1">
           {ep.lastCheckedAt && (
             <span className="text-[10px] text-muted-foreground">
-              checked {formatDistanceToNow(new Date(ep.lastCheckedAt), { addSuffix: true })}
+              {t("dockerEndpointsChecked", {
+                when: formatDistanceToNow(new Date(ep.lastCheckedAt), {
+                  addSuffix: true,
+                  locale: t.locale === "es" ? es : undefined,
+                }),
+              })}
             </span>
           )}
           {dot && (
             <button
               type="button"
               onClick={() => setShowCheck((v) => !v)}
-              title={`Sandbox readiness: ${check!.status}`}
+              title={t("dockerEndpointsReadiness", { status: readiness(check!.status) })}
               className="flex items-center"
             >
               <span className={`h-2 w-2 rounded-full ${dot}`} />
@@ -280,15 +286,15 @@ function EndpointRow({
             className="h-6 px-2 text-xs"
             onClick={() => sandboxTest.mutate()}
             disabled={sandboxTest.isPending}
-            title="Run throwaway containers there: could a sandbox work on this machine?"
+            title={t("dockerEndpointsTestTitle")}
           >
             {sandboxTest.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <FlaskConical className="h-3 w-3" />}
-            {sandboxTest.isPending ? "Testing…" : "Test for sandboxes"}
+            {sandboxTest.isPending ? t("dockerEndpointsTesting") : t("dockerEndpointsTest")}
           </Button>
           <Button
             size="icon-sm"
             variant="ghost"
-            title="Check again"
+            title={t("dockerEndpointsCheckAgain")}
             onClick={onCheck}
             disabled={checking}
           >
@@ -299,8 +305,8 @@ function EndpointRow({
             variant="ghost"
             title={
               ep.sandboxCount + ep.hostCount + ep.botCount > 0
-                ? "Destroy what runs on it first"
-                : "Remove endpoint"
+                ? t("dockerEndpointsDestroyFirst")
+                : t("dockerEndpointsRemove")
             }
             onClick={onRemove}
             disabled={removing || ep.sandboxCount + ep.hostCount + ep.botCount > 0}
@@ -329,6 +335,8 @@ function EndpointRow({
  * authorizes it on a target. The private half stays in the host's data volume.
  */
 function HostKeyCard({ publicKey }: { publicKey: string }) {
+  const t = useT("settings");
+  const tc = useT("common");
   const [copied, setCopied] = useState<"key" | "cmd" | null>(null);
   const command = `echo '${publicKey}' >> ~/.ssh/authorized_keys`;
   const copy = async (what: "key" | "cmd") => {
@@ -339,30 +347,29 @@ function HostKeyCard({ publicKey }: { publicKey: string }) {
   return (
     <div className="space-y-2 rounded-md border border-border/50 p-3">
       <Label className="flex items-center gap-1.5 text-xs font-medium">
-        <KeyRound className="h-3.5 w-3.5" /> This host&apos;s SSH key
+        <KeyRound className="h-3.5 w-3.5" /> {t("dockerEndpointsHostKeyTitle")}
       </Label>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11px]" title={publicKey}>
           {publicKey}
         </code>
         <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void copy("key")}>
-          {copied === "key" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} Copy
+          {copied === "key" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {tc("copy")}
         </Button>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        On the target machine, as the user you will connect as, run once:
+        {t("dockerEndpointsHostKeyRunOnce")}
       </p>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11px]" title={command}>
           {command}
         </code>
         <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void copy("cmd")}>
-          {copied === "cmd" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} Copy
+          {copied === "cmd" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {tc("copy")}
         </Button>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        That user must be in the <code>docker</code> group there — root-equivalent on that machine, like your
-        laptop&apos;s access. On a shared machine, use a dedicated user.
+        {t.rich("dockerEndpointsHostKeyGroup", undefined, { code: (c) => <code>{c}</code> })}
       </p>
     </div>
   );

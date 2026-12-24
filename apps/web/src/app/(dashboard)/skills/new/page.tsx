@@ -20,6 +20,9 @@ import { z } from "zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createSkill } from "@/services/skills";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
+import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Sparkles, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -44,22 +47,26 @@ const AssistantChat = dynamic(
   }
 );
 
-const createSkillSchema = z.object({
-  name: z
-    .string()
-    .min(1, "Name is required")
-    .regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, digits, hyphens"),
-  description: z.string().min(1, "Description is required"),
-  scope: z.enum(["user", "project"]),
-  body: z.string().min(1, "Body is required"),
-});
+const createSkillSchema = (t: Translator<"layout">) =>
+  z.object({
+    name: z
+      .string()
+      .min(1, t("formNameRequired"))
+      .regex(/^[a-z0-9][a-z0-9-]*$/, t("skillNameFormat")),
+    description: z.string().min(1, t("skillDescriptionRequired")),
+    scope: z.enum(["user", "project"]),
+    body: z.string().min(1, t("skillBodyRequired")),
+  });
 
-type CreateSkillForm = z.infer<typeof createSkillSchema>;
+type CreateSkillForm = z.infer<ReturnType<typeof createSkillSchema>>;
 
 export default function NewSkillPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("layout");
+  const tc = useT("common");
+  const schema = useMemo(() => createSkillSchema(t), [t]);
 
   const {
     register,
@@ -68,7 +75,7 @@ export default function NewSkillPage() {
     formState: { errors },
     setValue,
   } = useForm<CreateSkillForm>({
-    resolver: zodResolver(createSkillSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       scope: "user",
     },
@@ -79,15 +86,15 @@ export default function NewSkillPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["skills"] });
       toast({
-        title: "Success",
-        description: "Skill created successfully",
+        title: t("toastSuccess"),
+        description: t("skillCreated"),
       });
       router.push("/skills");
     },
     onError: (error: Error) => {
       toast({
-        title: "Error",
-        description: error.message || "Failed to create skill",
+        title: tc("error"),
+        description: error.message || t("skillCreateFailed"),
         variant: "destructive",
       });
     },
@@ -116,7 +123,7 @@ export default function NewSkillPage() {
 
   return (
     <div className="flex flex-col h-svh">
-      <AppHeader title="Create New Skill" />
+      <AppHeader title={t("skillNewTitle")} />
       <div className="flex-1 overflow-hidden">
         <ResizableGroup persistId="skill-new" className="h-full">
           {/* Left Side - Manual Form */}
@@ -132,23 +139,23 @@ export default function NewSkillPage() {
                   className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-6"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Back to Skills
+                  {t("skillBack")}
                 </Link>
 
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <Sparkles className="h-5 w-5" />
-                      Skill Configuration
+                      {t("skillConfiguration")}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
                       <div className="space-y-2">
-                        <Label htmlFor="name">Name</Label>
+                        <Label htmlFor="name">{tc("name")}</Label>
                         <Input
                           id="name"
-                          placeholder="e.g., api-testing"
+                          placeholder={t("skillNamePlaceholder")}
                           {...register("name")}
                         />
                         {errors.name && (
@@ -159,10 +166,10 @@ export default function NewSkillPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="description">Description</Label>
+                        <Label htmlFor="description">{t("formDescription")}</Label>
                         <Textarea
                           id="description"
-                          placeholder="Describe what this skill enables agents to do..."
+                          placeholder={t("skillDescriptionPlaceholder")}
                           rows={3}
                           {...register("description")}
                         />
@@ -174,10 +181,10 @@ export default function NewSkillPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="body">SKILL.md Body</Label>
+                        <Label htmlFor="body">{t("skillNewBodyLabel")}</Label>
                         <Textarea
                           id="body"
-                          placeholder={"# My Skill\n\nDetailed instructions..."}
+                          placeholder={t("skillBodyPlaceholder")}
                           rows={14}
                           className="font-mono text-xs"
                           {...register("body")}
@@ -190,7 +197,7 @@ export default function NewSkillPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="scope">Scope</Label>
+                        <Label htmlFor="scope">{t("skillScopeLabel")}</Label>
                         <Controller
                           name="scope"
                           control={control}
@@ -200,8 +207,8 @@ export default function NewSkillPage() {
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="user">User (~/.claude/skills)</SelectItem>
-                                <SelectItem value="project">Project (./.claude/skills)</SelectItem>
+                                <SelectItem value="user">{t("skillScopeUser")} (~/.claude/skills)</SelectItem>
+                                <SelectItem value="project">{t("skillScopeProject")} (./.claude/skills)</SelectItem>
                               </SelectContent>
                             </Select>
                           )}
@@ -214,10 +221,10 @@ export default function NewSkillPage() {
                           variant="outline"
                           onClick={() => router.push("/skills")}
                         >
-                          Cancel
+                          {tc("cancel")}
                         </Button>
                         <Button type="submit" disabled={createMutation.isPending}>
-                          {createMutation.isPending ? "Creating..." : "Create Skill"}
+                          {createMutation.isPending ? t("formCreating") : t("skillCreate")}
                         </Button>
                       </div>
                     </form>
@@ -239,17 +246,17 @@ export default function NewSkillPage() {
             <div className="p-4 border-b bg-background shrink-0">
               <h3 className="font-semibold text-sm flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-primary" />
-                AI Assistant
+                {t("assistantTitle")}
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Describe the skill you want and watch the form auto-fill
+                {t("skillAssistantHint")}
               </p>
             </div>
             <div className="flex-1 min-h-0 p-4">
               <AssistantChat
                 type="skill"
                 onConfigGenerated={handleConfigGenerated}
-                placeholder="Tell me what functionality this skill should provide..."
+                placeholder={t("skillAssistantPlaceholder")}
                 initialMessage="Hello! I can help you create a custom skill. Tell me what capability you want to add - for example: 'Create a skill for testing REST APIs' or 'I need a skill for database migrations'."
               />
             </div>

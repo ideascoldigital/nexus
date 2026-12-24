@@ -46,6 +46,8 @@ import {
   type AssistantThread,
   type AssistantThreadSummary,
 } from "@/services/assistant";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 
 const THREAD_KEY = "nexux:assistant:thread";
 
@@ -75,6 +77,7 @@ export function projectIdFromPath(pathname: string | null): string | null {
 
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
+  const t = useT("integrations");
   const pathname = usePathname();
   const routeProjectId = projectIdFromPath(pathname);
   // The chip can be dropped; it comes back when the page changes.
@@ -106,7 +109,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       void qc.invalidateQueries({ queryKey: ["assistant-threads"] });
     },
   });
-  const current = threads.data?.find((t) => t.id === threadId);
+  const current = threads.data?.find((th) => th.id === threadId);
 
   return (
     <aside className="fixed inset-0 z-50 flex flex-col border-l bg-background md:static md:z-auto md:w-[420px] md:shrink-0">
@@ -114,18 +117,18 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         <Sparkles className="h-4 w-4 shrink-0 text-primary" />
         <DropdownMenu>
           <DropdownMenuTrigger className="flex min-w-0 flex-1 items-center gap-1 text-left text-sm font-medium">
-            <span className="truncate">{current?.title ?? (threadId ? "Conversation" : "New conversation")}</span>
+            <span className="truncate">{current?.title ?? (threadId ? t("asstConversation") : t("asstNewConversation"))}</span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-80">
             <DropdownMenuItem onClick={() => setThreadId(null)}>
-              <MessageSquarePlus className="mr-2 h-4 w-4" /> New conversation
+              <MessageSquarePlus className="mr-2 h-4 w-4" /> {t("asstNewConversation")}
             </DropdownMenuItem>
             {(threads.data?.length ?? 0) > 0 && <DropdownMenuSeparator />}
-            {threads.data?.slice(0, 20).map((t) => (
-              <DropdownMenuItem key={t.id} onClick={() => setThreadId(t.id)} className="gap-2">
-                <span className="min-w-0 flex-1 truncate">{t.title ?? "Untitled"}</span>
-                {t.id === threadId && <Check className="h-3.5 w-3.5 shrink-0" />}
+            {threads.data?.slice(0, 20).map((th) => (
+              <DropdownMenuItem key={th.id} onClick={() => setThreadId(th.id)} className="gap-2">
+                <span className="min-w-0 flex-1 truncate">{th.title ?? t("asstUntitled")}</span>
+                {th.id === threadId && <Check className="h-3.5 w-3.5 shrink-0" />}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -134,14 +137,14 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
           <Button
             variant="ghost"
             size="icon-sm"
-            title="Delete this conversation"
+            title={t("asstDeleteConversation")}
             disabled={remove.isPending}
             onClick={() => remove.mutate(threadId)}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         )}
-        <Button variant="ghost" size="icon-sm" title="Close (⌘I)" onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" title={t("asstClose")} onClick={onClose}>
           <X className="h-4 w-4" />
         </Button>
       </header>
@@ -157,10 +160,10 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         contextChip={
           contextProjectId ? (
             <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs">
-              <span className="truncate">Project: {contextProject.data?.name ?? "…"}</span>
+              <span className="truncate">{t("asstProjectChip", { name: contextProject.data?.name ?? "…" })}</span>
               <button
                 type="button"
-                title="Don't send this page's project"
+                title={t("asstDropProject")}
                 className="text-muted-foreground hover:text-foreground"
                 onClick={() => setContextDropped(true)}
               >
@@ -171,10 +174,9 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         }
         emptyState={
           <div className="space-y-2 pt-6 text-center text-muted-foreground">
-            <p className="font-medium text-foreground">What should Nexus do?</p>
+            <p className="font-medium text-foreground">{t("asstEmptyTitle")}</p>
             <p className="text-xs">
-              Ask about your projects, sandboxes and tasks, or have it launch a sandbox, start a task, validate a
-              stack. Anything that changes something asks you first.
+              {t("asstEmptyBody")}
             </p>
           </div>
         }
@@ -197,7 +199,7 @@ export function AssistantChat({
   emptyState,
   renderAssistant,
   starters,
-  placeholder = "Ask or tell Nexus… (Enter to send)",
+  placeholder,
   className = "",
 }: {
   threadId: string | null;
@@ -215,6 +217,7 @@ export function AssistantChat({
   className?: string;
 }) {
   const qc = useQueryClient();
+  const t = useT("integrations");
   const thread = useQuery({
     queryKey: ["assistant-thread", threadId],
     queryFn: () => getAssistantThread(threadId!),
@@ -232,8 +235,8 @@ export function AssistantChat({
   const [draft, setDraft] = useState("");
   const [sentText, setSentText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const setThread = (t: AssistantThread) => {
-    qc.setQueryData(["assistant-thread", t.id], t);
+  const setThread = (next: AssistantThread) => {
+    qc.setQueryData(["assistant-thread", next.id], next);
     void qc.invalidateQueries({ queryKey: ["assistant-threads"] });
   };
   // Each step as the server stores it — the thread grows while the turn runs.
@@ -248,7 +251,7 @@ export function AssistantChat({
     mutationFn: async (message: string) => {
       let id = threadId;
       if (!id) {
-        if (!onNeedThread) throw new Error("No conversation to send to.");
+        if (!onNeedThread) throw new Error(t("asstNoConversation"));
         const created = await onNeedThread();
         id = created.id;
         qc.setQueryData<AssistantThread>(["assistant-thread", id], { ...created, events: [], actions: [], watches: [] });
@@ -274,8 +277,8 @@ export function AssistantChat({
         ? streamApproveAction(threadId!, actionId, appendEvent(threadId!))
         : decideAssistantAction(threadId!, actionId, decision),
     onMutate: () => setError(null),
-    onSuccess: (t) => {
-      setThread(t);
+    onSuccess: (next) => {
+      setThread(next);
       // A write changed something the rest of the app shows.
       void qc.invalidateQueries({ queryKey: ["sandboxes"] });
       void qc.invalidateQueries({ queryKey: ["activity"] });
@@ -340,7 +343,7 @@ export function AssistantChat({
         {sentText && <UserBubble text={sentText} />}
         {busy && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {decide.isPending ? "Running…" : "Thinking…"}
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {decide.isPending ? t("asstRunning") : t("asstThinking")}
           </p>
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -354,12 +357,15 @@ export function AssistantChat({
               <div key={w.id} className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Eye className="h-3 w-3 shrink-0 text-primary" />
                 <span className="min-w-0 flex-1 truncate">
-                  Watching {w.kind} <span className="font-mono">{w.targetId.slice(0, 12)}</span> until{" "}
-                  {w.until.replace("_", " ")}
+                  {t.rich(
+                    "asstWatching",
+                    { kind: watchKindLabel(t, w.kind), id: w.targetId.slice(0, 12), until: watchUntilLabel(t, w.until) },
+                    { code: (c) => <span className="font-mono">{c}</span> },
+                  )}
                 </span>
                 <button
                   type="button"
-                  title="Stop watching"
+                  title={t("asstStopWatching")}
                   className="hover:text-foreground"
                   disabled={unwatch.isPending}
                   onClick={() => unwatch.mutate(w.id)}
@@ -374,7 +380,7 @@ export function AssistantChat({
         <Textarea
           value={draft}
           rows={3}
-          placeholder={pending ? "Run or cancel the action above first" : placeholder}
+          placeholder={pending ? t("asstPendingPlaceholder") : (placeholder ?? t("asstPlaceholder"))}
           disabled={pending}
           className="resize-none text-sm"
           onChange={(e) => setDraft(e.target.value)}
@@ -413,6 +419,7 @@ function Transcript({
   busy: boolean;
   renderAssistant?: (event: AssistantEvent) => React.ReactNode;
 }) {
+  const t = useT("integrations");
   const items: React.ReactNode[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
@@ -431,7 +438,8 @@ function Transcript({
       // The raw report is for the model; the reply after it is for the user.
       items.push(
         <p key={e.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <Eye className="h-3 w-3" /> Update on {e.content.tool} {String(e.content.args?.id ?? "").slice(0, 12)}
+          <Eye className="h-3 w-3" />{" "}
+          {t("asstUpdateOn", { tool: e.content.tool ?? "", id: String(e.content.args?.id ?? "").slice(0, 12) })}
         </p>,
       );
     else if (e.kind === "tool_call") {
@@ -481,13 +489,31 @@ function ToolStep({ call, result }: { call: AssistantEvent; result: AssistantEve
   );
 }
 
-const STATUS_LABEL: Record<AssistantAction["status"], string> = {
-  pending: "Waiting for you",
-  running: "Running…",
-  done: "Done",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
+function watchKindLabel(t: Translator<"integrations">, kind: string): string {
+  if (kind === "task") return t("asstWatchTask");
+  if (kind === "sandbox") return t("asstWatchSandbox");
+  return kind;
+}
+
+function watchUntilLabel(t: Translator<"integrations">, until: string): string {
+  if (until === "finished") return t("asstUntilFinished");
+  if (until === "needs_input") return t("asstUntilNeedsInput");
+  if (until === "running") return t("asstUntilRunning");
+  if (until === "any_change") return t("asstUntilAnyChange");
+  return until.replace("_", " ");
+}
+
+function actionStatusLabel(
+  t: Translator<"integrations">,
+  tc: Translator<"common">,
+  status: AssistantAction["status"],
+): string {
+  if (status === "pending") return t("asstActionPending");
+  if (status === "running") return t("asstRunning");
+  if (status === "done") return tc("done");
+  if (status === "failed") return t("asstActionFailed");
+  return t("asstActionCancelled");
+}
 
 function ActionCard({
   action,
@@ -500,6 +526,8 @@ function ActionCard({
   disabled: boolean;
   onDecide: (decision: "approve" | "cancel") => void;
 }) {
+  const t = useT("integrations");
+  const tc = useT("common");
   const error =
     action.result && typeof action.result === "object" && "error" in (action.result as Record<string, unknown>)
       ? String((action.result as Record<string, unknown>).error)
@@ -521,17 +549,17 @@ function ActionCard({
             action.status === "failed" ? "text-destructive" : action.status === "done" ? "text-emerald-500" : "text-muted-foreground"
           }`}
         >
-          {STATUS_LABEL[action.status]}
+          {actionStatusLabel(t, tc, action.status)}
         </span>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
       {action.status === "pending" && (
         <div className="flex gap-2">
           <Button size="sm" className="h-7 gap-1 px-3 text-xs" disabled={disabled} onClick={() => onDecide("approve")}>
-            {deciding ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />} Run
+            {deciding ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />} {t("asstRun")}
           </Button>
           <Button size="sm" variant="ghost" className="h-7 px-3 text-xs" disabled={disabled} onClick={() => onDecide("cancel")}>
-            Cancel
+            {tc("cancel")}
           </Button>
         </div>
       )}

@@ -34,6 +34,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Key, Translator } from "@/i18n/translate";
 import { API_SCOPES, type ApiScope } from "@/lib/api-scopes";
 
 /**
@@ -64,92 +66,40 @@ type IssuedToken = ApiTokenSummary & {
 };
 
 /** What each scope lets a holder do, in the terms of the thing it affects. */
-const SCOPE_COPY: Record<ApiScope, { label: string; detail: string }> = {
-  "projects:read": {
-    label: "Read projects",
-    detail: "List projects, features and phases.",
-  },
-  "projects:write": {
-    label: "Create projects",
-    detail: "Create projects, clone their repositories and recognise their stack.",
-  },
-  "files:read": {
-    label: "Read project files",
-    detail: "List and read the files in a project's folders — never .env files, keys or other secrets.",
-  },
-  "files:write": {
-    label: "Edit project files",
-    detail: "Create and edit files in a project's folders on this machine — never .env files, keys or .git.",
-  },
-  "tasks:read": {
-    label: "Read runs",
-    detail: "Activity, run status and logs — what is blocked or finished.",
-  },
-  "tasks:write": {
-    label: "Send tasks",
-    detail: "Queue work onto a sandbox that already exists.",
-  },
-  "sandboxes:read": {
-    label: "Read sandboxes",
-    detail: "List machines, their health and bootstrap logs.",
-  },
-  "sandboxes:write": {
-    label: "Control sandboxes",
-    detail: "Launch, pause and resume machines — this provisions real infrastructure and costs money.",
-  },
-  "drive:read": {
-    label: "Read Google Drive",
-    detail: "Search and read files in the connected Google Drive — only in the Nexus chat, as its access allows.",
-  },
-  "drive:write": {
-    label: "Add to Google Drive",
-    detail: "Create new files and folders in the connected Google Drive. Never edits or deletes existing ones.",
-  },
-  "gmail:read": {
-    label: "Read Gmail",
-    detail: "Search and read the connected Gmail — only in the Nexus chat, as its access allows.",
-  },
-  "gmail:write": {
-    label: "Draft and send email",
-    detail: "Save drafts and send email from the connected Gmail — only in the Nexus chat.",
-  },
-  "calendar:read": {
-    label: "Read Google Calendar",
-    detail: "Read the agenda and free time of the connected Google Calendar — only in the Nexus chat.",
-  },
-  "calendar:write": {
-    label: "Change Google Calendar",
-    detail: "Create, move and cancel events in the connected Google Calendar — only in the Nexus chat.",
-  },
-  "sheets:read": {
-    label: "Read Google Sheets",
-    detail: "Read the tabs and values of the connected account's spreadsheets — only in the Nexus chat.",
-  },
-  "sheets:write": {
-    label: "Edit Google Sheets",
-    detail: "Add rows and change cells in the connected account's spreadsheets — only in the Nexus chat.",
-  },
-  "calls:write": {
-    label: "Phone you",
-    detail: "Call your phone with the chat's voice agent (Settings → Channels → Calls) — only in the Nexus chat.",
-  },
-  "teams:write": {
-    label: "Install work teams",
-    detail: "Create the bots, skills and routines of a work team you agreed to (spec 43).",
-  },
+const SCOPE_COPY: Record<ApiScope, { label: Key<"settings">; detail: Key<"settings"> }> = {
+  "projects:read": { label: "apiTokensScopeProjectsRead", detail: "apiTokensScopeProjectsReadDetail" },
+  "projects:write": { label: "apiTokensScopeProjectsWrite", detail: "apiTokensScopeProjectsWriteDetail" },
+  "files:read": { label: "apiTokensScopeFilesRead", detail: "apiTokensScopeFilesReadDetail" },
+  "files:write": { label: "apiTokensScopeFilesWrite", detail: "apiTokensScopeFilesWriteDetail" },
+  "tasks:read": { label: "apiTokensScopeTasksRead", detail: "apiTokensScopeTasksReadDetail" },
+  "tasks:write": { label: "apiTokensScopeTasksWrite", detail: "apiTokensScopeTasksWriteDetail" },
+  "sandboxes:read": { label: "apiTokensScopeSandboxesRead", detail: "apiTokensScopeSandboxesReadDetail" },
+  "sandboxes:write": { label: "apiTokensScopeSandboxesWrite", detail: "apiTokensScopeSandboxesWriteDetail" },
+  "drive:read": { label: "apiTokensScopeDriveRead", detail: "apiTokensScopeDriveReadDetail" },
+  "drive:write": { label: "apiTokensScopeDriveWrite", detail: "apiTokensScopeDriveWriteDetail" },
+  "gmail:read": { label: "apiTokensScopeGmailRead", detail: "apiTokensScopeGmailReadDetail" },
+  "gmail:write": { label: "apiTokensScopeGmailWrite", detail: "apiTokensScopeGmailWriteDetail" },
+  "calendar:read": { label: "apiTokensScopeCalendarRead", detail: "apiTokensScopeCalendarReadDetail" },
+  "calendar:write": { label: "apiTokensScopeCalendarWrite", detail: "apiTokensScopeCalendarWriteDetail" },
+  "sheets:read": { label: "apiTokensScopeSheetsRead", detail: "apiTokensScopeSheetsReadDetail" },
+  "sheets:write": { label: "apiTokensScopeSheetsWrite", detail: "apiTokensScopeSheetsWriteDetail" },
+  "calls:write": { label: "apiTokensScopeCallsWrite", detail: "apiTokensScopeCallsWriteDetail" },
+  "teams:write": { label: "apiTokensScopeTeamsWrite", detail: "apiTokensScopeTeamsWriteDetail" },
 };
 
 /** The one scope worth a second look before handing the token to something. */
 const COSTS_MONEY: ApiScope = "sandboxes:write";
 
-function formatWhen(value: string | null): string {
-  if (!value) return "never";
-  return new Date(value).toLocaleString();
+function formatWhen(t: Translator<"settings">, value: string | null): string {
+  if (!value) return t("apiTokensNever");
+  return new Date(value).toLocaleString(t.locale);
 }
 
 export function ApiTokensSection() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -175,7 +125,7 @@ export function ApiTokensSection() {
         body: JSON.stringify({ name, scopes }),
       });
       const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error ?? "Could not create the token");
+      if (!res.ok) throw new Error(body?.error ?? t("apiTokensCreateFailed"));
       return body as IssuedToken;
     },
     onSuccess: (body) => {
@@ -187,22 +137,22 @@ export function ApiTokensSection() {
       setIssued(body);
     },
     onError: (err: Error) => {
-      toast({ title: "Could not create the token", description: err.message });
+      toast({ title: t("apiTokensCreateFailed"), description: err.message });
     },
   });
 
   const revoke = useMutation({
     mutationFn: async (id: string) => {
       const res = await fetch(`/api/api-tokens/${id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Could not revoke the token");
+      if (!res.ok) throw new Error(t("apiTokensRevokeFailed"));
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["api-tokens"] });
-      toast({ title: "Token revoked" });
+      toast({ title: t("apiTokensRevoked") });
     },
     onError: (err: Error) => {
-      toast({ title: "Could not revoke the token", description: err.message });
+      toast({ title: t("apiTokensRevokeFailed"), description: err.message });
     },
   });
 
@@ -226,31 +176,23 @@ export function ApiTokensSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <KeyRound className="h-5 w-5" />
-          API tokens
+          {t("apiTokensTitle")}
         </CardTitle>
-        <CardDescription>
-          Bearer tokens for the MCP control surface — how a local Claude, or
-          another system, drives this Nexus. Each token carries only the scopes
-          you tick, so one handed to an external system need not be able to do
-          everything you can.
-        </CardDescription>
+        <CardDescription>{t("apiTokensDescription")}</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4">
         <div className="flex justify-end">
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus className="h-4 w-4 mr-1.5" />
-            New token
+            {t("apiTokensNew")}
           </Button>
         </div>
 
         {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <p className="text-sm text-muted-foreground">{tc("loading")}</p>
         ) : tokens.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No tokens yet. Nothing outside this dashboard can reach Nexus until
-            you create one.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("apiTokensEmpty")}</p>
         ) : (
           <ul className="divide-y rounded-md border">
             {tokens.map((token) => (
@@ -262,7 +204,7 @@ export function ApiTokensSection() {
                   <div className="flex items-center gap-2">
                     <span className="font-medium truncate">{token.name}</span>
                     {token.revokedAt && (
-                      <Badge variant="outline">revoked</Badge>
+                      <Badge variant="outline">{t("apiTokensRevokedBadge")}</Badge>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -279,8 +221,10 @@ export function ApiTokensSection() {
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Last used {formatWhen(token.lastUsedAt)} · created{" "}
-                    {formatWhen(token.createdAt)}
+                    {t("apiTokensUsage", {
+                      lastUsed: formatWhen(t, token.lastUsedAt),
+                      created: formatWhen(t, token.createdAt),
+                    })}
                   </p>
                 </div>
 
@@ -301,31 +245,28 @@ export function ApiTokensSection() {
 
       {/* Create */}
       <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent>
+        {/* The scope list outgrows a laptop screen: it scrolls between a
+            header and footer that stay in view. */}
+        <DialogContent className="max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>New API token</DialogTitle>
-            <DialogDescription>
-              The token is shown once, when it is created. It is stored hashed,
-              so it cannot be shown again — losing it means issuing a new one.
-            </DialogDescription>
+            <DialogTitle>{t("apiTokensNewTitle")}</DialogTitle>
+            <DialogDescription>{t("apiTokensNewDescription")}</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="-mx-4 min-h-0 space-y-4 overflow-y-auto px-4">
             <div className="space-y-2">
-              <Label htmlFor="token-name">Name</Label>
+              <Label htmlFor="token-name">{tc("name")}</Label>
               <Input
                 id="token-name"
                 value={name}
-                placeholder="local claude"
+                placeholder={t("apiTokensNamePlaceholder")}
                 onChange={(e) => setName(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">
-                What holds it — so a token you find later is one you can place.
-              </p>
+              <p className="text-xs text-muted-foreground">{t("apiTokensNameHint")}</p>
             </div>
 
             <div className="space-y-2">
-              <Label>Scopes</Label>
+              <Label>{t("apiTokensScopes")}</Label>
               <div className="space-y-2">
                 {API_SCOPES.map((scope) => (
                   <label
@@ -340,7 +281,7 @@ export function ApiTokensSection() {
                     />
                     <span className="space-y-0.5">
                       <span className="flex items-center gap-2 text-sm font-medium">
-                        {SCOPE_COPY[scope].label}
+                        {t(SCOPE_COPY[scope].label)}
                         <code className="text-xs text-muted-foreground font-normal">
                           {scope}
                         </code>
@@ -352,7 +293,7 @@ export function ApiTokensSection() {
                             : "text-muted-foreground"
                         }`}
                       >
-                        {SCOPE_COPY[scope].detail}
+                        {t(SCOPE_COPY[scope].detail)}
                       </span>
                     </span>
                   </label>
@@ -363,7 +304,7 @@ export function ApiTokensSection() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreating(false)}>
-              Cancel
+              {tc("cancel")}
             </Button>
             <Button
               onClick={() => create.mutate()}
@@ -372,7 +313,7 @@ export function ApiTokensSection() {
               {create.isPending && (
                 <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
               )}
-              Create token
+              {t("apiTokensCreate")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -387,24 +328,20 @@ export function ApiTokensSection() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Connect your client</DialogTitle>
-            <DialogDescription>
-              This is the only time the token is shown. Nexus stores only its
-              hash, so if you lose it you issue a new one.
-            </DialogDescription>
+            <DialogTitle>{t("apiTokensConnectTitle")}</DialogTitle>
+            <DialogDescription>{t("apiTokensConnectDescription")}</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Run this where your Claude lives</Label>
+              <Label>{t("apiTokensRunThis")}</Label>
               <code className="block rounded-md border bg-muted p-3 text-xs font-mono break-all">
                 {issued?.command}
               </code>
               <p className="text-xs text-muted-foreground">
-                Pointing at <code>{issued?.mcpUrl}</code> — the address you are
-                reading this dashboard on. If your client reaches Nexus by
-                another route (a tailnet name, a proxy), swap the URL for that
-                one; the token is the same.
+                {t.rich("apiTokensPointingAt", { url: issued?.mcpUrl ?? "" }, {
+                  code: (c) => <code>{c}</code>,
+                })}
               </p>
               <Button size="sm" onClick={() => copy("command")}>
                 {copied === "command" ? (
@@ -412,13 +349,13 @@ export function ApiTokensSection() {
                 ) : (
                   <Copy className="h-4 w-4 mr-1.5" />
                 )}
-                Copy command
+                {t("apiTokensCopyCommand")}
               </Button>
             </div>
 
             <div className="space-y-2 border-t pt-3">
               <Label className="text-xs text-muted-foreground">
-                Or the bare token, for a client configured by hand
+                {t("apiTokensBareToken")}
               </Label>
               <code className="block rounded-md border bg-muted p-3 text-xs font-mono break-all">
                 {issued?.token}
@@ -429,13 +366,13 @@ export function ApiTokensSection() {
                 ) : (
                   <Copy className="h-4 w-4 mr-1.5" />
                 )}
-                Copy token
+                {t("apiTokensCopyToken")}
               </Button>
             </div>
           </div>
 
           <DialogFooter>
-            <Button onClick={() => setIssued(null)}>Done</Button>
+            <Button onClick={() => setIssued(null)}>{tc("done")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -450,16 +387,12 @@ export function ApiTokensSection() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Revoke “{revokeTarget?.name}”?
+              {t("apiTokensRevokeTitle", { name: revokeTarget?.name ?? "" })}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              Anything using this token stops working immediately. The record of
-              it — when it was created and last used — is kept, which is what
-              you want if you are revoking because it leaked.
-            </AlertDialogDescription>
+            <AlertDialogDescription>{t("apiTokensRevokeDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 if (revokeTarget) revoke.mutate(revokeTarget.id);
@@ -467,7 +400,7 @@ export function ApiTokensSection() {
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Revoke token
+              {t("apiTokensRevokeAction")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -17,6 +17,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { GitBranch, Lock } from "lucide-react";
+import { useT } from "@/i18n/provider";
 
 export interface PickedGitHubRepo {
   name: string;
@@ -57,6 +58,7 @@ export function GitHubRepoPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [accountId, setAccountId] = useState("");
+  const t = useT("integrations");
 
   // Shared cache key with the import dialogs — opening this after one of those
   // costs nothing.
@@ -93,7 +95,7 @@ export function GitHubRepoPicker({
             type="button"
             size="icon-sm"
             variant="outline"
-            title="Pick from a connected GitHub account"
+            title={t("ghRepoPickerTitle")}
           />
         }
       >
@@ -105,17 +107,17 @@ export function GitHubRepoPicker({
           <SimpleSelect
             size="sm"
             className="rounded-none border-0 border-b border-border text-xs"
-            aria-label="GitHub account"
+            aria-label={t("ghRepoPickerAccount")}
             value={activeAccountId}
             onChange={setAccountId}
             options={accounts.map((a) => ({ value: a.id, label: a.label }))}
           />
         )}
         <Command>
-          <CommandInput placeholder="Search repositories..." />
+          <CommandInput placeholder={t("ghSearchRepositories")} />
           <CommandList>
             <CommandEmpty>
-              {isLoading ? "Loading repositories..." : "No repository found."}
+              {isLoading ? t("ghRepoPickerLoading") : t("ghNoRepositoryFound")}
             </CommandEmpty>
             {repos.map((r) => (
               <CommandItem
@@ -142,8 +144,7 @@ export function GitHubRepoPicker({
               the answer for anything older. */}
           {repos.length === PER_PAGE && (
             <p className="border-t border-border px-2 py-1.5 text-[11px] text-muted-foreground">
-              Showing the {PER_PAGE} most recently updated. Paste the URL
-              directly for anything older.
+              {t("ghRepoPickerPageCap", { count: PER_PAGE })}
             </p>
           )}
         </Command>

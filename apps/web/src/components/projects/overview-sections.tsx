@@ -7,6 +7,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   Boxes,
   ChevronDown,
@@ -19,6 +20,7 @@ import { Card } from "@/components/ui/card";
 import { StackCanvas } from "@/components/stack/stack-canvas";
 import { OrchestrationCanvas } from "@/components/projects/orchestration-canvas";
 import { ProjectSearchSetup } from "@/components/projects/project-search-setup";
+import { useT } from "@/i18n/provider";
 import { getStack, getStackStatus } from "@/services/stack";
 import {
   getIndexStatus,
@@ -38,6 +40,7 @@ export function SetupSections({
   onToggle: (section: SetupSection | null) => void;
   onOpenSandboxes?: () => void;
 }) {
+  const t = useT("projects");
   const stack = useQuery({
     queryKey: ["project-stack", projectId],
     queryFn: () => getStack(projectId),
@@ -71,44 +74,45 @@ export function SetupSections({
   }> = [
     {
       key: "stack",
-      title: "Stack",
+      title: t("overviewStack"),
       icon: Boxes,
       meta:
         stackNodes.length === 0
-          ? "no stack — drag repos and services in"
-          : `${stackNodes.length - services.length} repo${stackNodes.length - services.length !== 1 ? "s" : ""} · ${
+          ? t("overviewStackEmpty")
+          : `${t("overviewRepos", { count: stackNodes.length - services.length })} · ${
               services.length > 0
                 ? services.map((s) => s.name).slice(0, 3).join(", ")
-                : "no services"
+                : t("overviewNoServices")
             }`,
       state: stackStatus.data?.running
-        ? { label: "● up", className: "text-primary" }
+        ? { label: t("overviewStackUp"), className: "text-primary" }
         : stackNodes.length > 0
-          ? { label: "down", className: "text-muted-foreground" }
+          ? { label: t("overviewStackDown"), className: "text-muted-foreground" }
           : null,
     },
     {
       key: "orchestration",
-      title: "Orchestrate",
+      title: t("overviewOrchestrate"),
       icon: Workflow,
       meta:
         agents === 0 && skills === 0
-          ? "no agents or skills — drag them in from the catalog"
-          : `${agents} agente${agents !== 1 ? "s" : ""} · ${skills} skill${skills !== 1 ? "s" : ""} adjuntas`,
+          ? t("overviewOrchestrateEmpty")
+          : `${t("overviewAgents", { count: agents })} · ${t("overviewSkillsAttached", { count: skills })}`,
       state: null,
     },
     {
       key: "search",
-      title: "Search",
+      title: t("overviewSearch"),
       icon: ScanSearch,
       meta:
         indexed === 0
-          ? "not indexed — indexing runs automatically"
-          : `${indexed} sources · 3 buckets · incremental by hash`,
+          ? t("overviewSearchEmpty")
+          : t("overviewSearchMeta", { count: indexed }),
       state: index.data?.lastIndexedAt
         ? {
             label: formatDistanceToNow(new Date(index.data.lastIndexedAt), {
               addSuffix: true,
+              locale: t.locale === "es" ? es : undefined,
             }),
             className: "text-muted-foreground",
           }

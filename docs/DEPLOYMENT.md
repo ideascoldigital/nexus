@@ -99,8 +99,12 @@ NEXUX_WEB_ORIGIN=http://100.x.y.z:3030
 neither can work it out on its own — the container binds to `0.0.0.0`, so the
 server genuinely does not know how you reach it (D-53):
 
-- the terminal server sends it as the CORS origin; a mismatch is a terminal
-  that never connects while the rest of the app works.
+- the terminal server only opens a shell for a page of this origin (or of the
+  host the socket was opened on); a mismatch is a terminal that never connects
+  while the rest of the app works.
+- the API guard (D-138) serves `/api` only on loopback, an IP address or this
+  origin's host name. Reaching Nexus by any other name answers 403 until that
+  name is here or in `NEXUX_ALLOWED_HOSTS` (comma-separated).
 - outward-facing URLs, above all the ClickUp OAuth `redirect_uri`; a mismatch
   is a "Connect" that dies on ClickUp's consent screen. Settings →
   Integrations → ClickUp shows the exact callback URL derived from this value —

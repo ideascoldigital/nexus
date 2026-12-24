@@ -21,6 +21,11 @@ export type CredentialCheck = {
   scopes: string[] | null;
   checks: CheckLine[];
   checkedAt: string;
+  /**
+   * Whether the secret itself is accepted could not be told from here — only
+   * its form. Shown as "not verified", never as "works".
+   */
+  unverified?: boolean;
 };
 
 /** fetch, injected so every provider is testable without a network. */

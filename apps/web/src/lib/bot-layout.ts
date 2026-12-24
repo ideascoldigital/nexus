@@ -18,12 +18,22 @@ export const BOTS_KEYS = {
   inboxWidth: "nexux:bots-inbox-width",
   /** Which teams the viewer has folded shut in the inbox, by id. */
   teamsClosed: "nexux:bots-teams-closed",
+  /** Which project chats are unfolded into their conversations (spec 44), by bot id. */
+  projectsOpen: "nexux:bots-projects-open",
+  /** The conversation last open in each project chat, by bot id. */
+  conversationOf: "nexux:bots-conversation-of",
+  /** Groups and the Done group the viewer has folded, as "<botId>:<group>". */
+  conversationGroupsClosed: "nexux:bots-conversation-groups-closed",
   /** The order the viewer dragged the teams into, by id. */
   teamOrder: "nexux:bots-team-order",
+  /** Whether the Deactivated section at the foot of the inbox is unfolded. */
+  disabledOpen: "nexux:bots-disabled-open",
   /** Where each bot keeps its computer anchored, if anywhere. */
   dock: "nexux:bots-dock",
   /** How wide that anchored computer is, in CSS pixels. */
   dockWidth: "nexux:bots-dock-width",
+  /** How wide a project chat's side panel (terminals, files, preview) is, in CSS pixels. */
+  projectPanelWidth: "nexux:bots-project-panel-width",
 } as const;
 
 export const PANEL_DEFAULT_WIDTH = 380;
@@ -48,6 +58,8 @@ export function clampInboxWidth(width: number): number {
 }
 
 export const DOCK_DEFAULT_WIDTH = 520;
+/** A project chat's side panel starts wider: files and an editor sit side by side in it. */
+export const PROJECT_PANEL_DEFAULT_WIDTH = 600;
 export const DOCK_MIN_WIDTH = 320;
 /** The chat keeps at least this much room, so you can still read and type. */
 export const CHAT_MIN_WIDTH = 560;

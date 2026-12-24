@@ -4,12 +4,22 @@ import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import * as pty from "node-pty";
 import { getConfig } from "@nexux/config";
+import { terminalToken, upgradeRejection } from "./access";
 import { defaultShellId, parseShellId, spawnPlan } from "./shells";
 import { DETACHED_TTL_MS, isSessionId, Scrollback, sessionHello, terminalRegistry } from "./sessions";
+import {
+  SCREEN_PREFIX,
+  parseScreenPath,
+  pipeScreenUpgrade,
+  proxyScreenRequest,
+  type ScreenPortResolver,
+} from "./screen-proxy";
 
 export interface TerminalServerHandle {
   /** The port actually bound; meaningful once `ready` has resolved. */
   port: number;
+  /** The interface it listens on. */
+  address: string;
   /** Resolves with the bound port — the only reliable read when PORT is 0. */
   ready: Promise<number>;
   close: () => Promise<void>;
@@ -117,6 +127,8 @@ export type DockerHostResolver = (endpointId: string) => Promise<string | null>;
 
 export interface TerminalServerOptions {
   resolveDockerHost?: DockerHostResolver;
+  /** Bots' screens under /screen/<session>/ (screen-proxy.ts); off without it. */
+  resolveScreenPort?: ScreenPortResolver;
 }
 
 /**
@@ -153,9 +165,28 @@ export function startTerminalServer(
 ): TerminalServerHandle {
   const PORT = Number(process.env.NEXUX_TERMINAL_PORT ?? 3002);
   const CORS_ORIGIN = process.env.NEXUX_WEB_ORIGIN ?? "http://localhost:3000";
+  // Loopback unless told otherwise: a shell must not be one port scan away on
+  // the LAN. The Docker image sets 0.0.0.0, where the published port decides.
+  const BIND = process.env.NEXUX_TERMINAL_BIND?.trim() || "127.0.0.1";
+  const TOKEN = terminalToken();
   const { shell: shellConfig } = getConfig();
 
-  const server = http.createServer((req, res) => {
+  /** The screen a `/screen/…` request names, if this server relays it. */
+  const screenTarget = async (rawUrl: string | undefined) => {
+    if (!options.resolveScreenPort || !rawUrl?.startsWith(SCREEN_PREFIX)) return null;
+    const url = new URL(rawUrl, "http://localhost");
+    const parsed = parseScreenPath(url.pathname);
+    if (!parsed) return "not-found" as const;
+    const port = await options.resolveScreenPort(parsed.sessionId).catch(() => null);
+    return port ? { ...parsed, port, search: url.search } : ("not-found" as const);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const screen = await screenTarget(req.url);
+    if (screen && screen !== "not-found") {
+      proxyScreenRequest(req, res, screen);
+      return;
+    }
     res.setHeader("Access-Control-Allow-Origin", CORS_ORIGIN);
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -166,7 +197,32 @@ export function startTerminalServer(
     res.end();
   });
 
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", async (req, socket, head) => {
+    const screen = await screenTarget(req.url);
+    if (screen === "not-found") {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    if (screen) {
+      pipeScreenUpgrade(req, socket, head, screen);
+      return;
+    }
+    const refused = upgradeRejection(
+      {
+        origin: req.headers.origin,
+        host: req.headers.host,
+        token: new URL(req.url || "", "ws://localhost").searchParams.get("token"),
+      },
+      { token: TOKEN, webOrigin: process.env.NEXUX_WEB_ORIGIN },
+    );
+    if (refused) {
+      console.warn(`[terminal] upgrade refused: ${refused}`);
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+  });
   /** Shells opened with a session id, alive while their tab is (sessions.ts). */
   const sessions = new Map<string, Session>();
 
@@ -378,7 +434,7 @@ export function startTerminalServer(
   // published back into the environment because /api/terminal/info reads it
   // from there at request time, and the browser client asks that route.
   const ready = new Promise<number>((resolve) => {
-    server.listen(PORT, () => {
+    server.listen(PORT, BIND, () => {
       const addr = server.address();
       const bound = typeof addr === "object" && addr ? addr.port : PORT;
       process.env.NEXUX_TERMINAL_PORT = String(bound);
@@ -399,6 +455,7 @@ export function startTerminalServer(
       const addr = server.address();
       return typeof addr === "object" && addr ? addr.port : PORT;
     },
+    address: BIND,
     ready,
     close,
   };
@@ -607,7 +664,7 @@ if (isMain) {
 export function shellEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = {} as NodeJS.ProcessEnv;
   for (const [k, v] of Object.entries(from)) {
-    if (/^(npm_|pnpm_)/i.test(k) || k === "INIT_CWD") continue;
+    if (/^(npm_|pnpm_)/i.test(k) || k === "INIT_CWD" || k === "NEXUX_TERMINAL_TOKEN") continue;
     env[k] = v;
   }
   if (env.PATH) {

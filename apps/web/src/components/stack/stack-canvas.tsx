@@ -24,6 +24,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Loader2, SlidersHorizontal, Sparkles } from "lucide-react";
 
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { getProject } from "@/services/projects";
 import {
   detectAllRepositories,
@@ -164,7 +165,6 @@ const FIT_VIEW_OPTIONS = { padding: 0.04, maxZoom: 1.75, minZoom: 0.15 };
 const DEFAULT_EDGE_OPTIONS = {
   type: "smoothstep" as const,
   animated: true,
-  label: "depends on",
   labelShowBg: true,
   labelBgPadding: [6, 3] as [number, number],
   labelBgBorderRadius: 4,
@@ -190,6 +190,7 @@ function CanvasInner({
   onOpenSandboxes?: () => void;
 }) {
   const theme = useResolvedTheme();
+  const t = useT("features");
   const qc = useQueryClient();
   const { toast } = useToast();
   const { screenToFlowPosition, fitView } = useReactFlow();
@@ -255,6 +256,12 @@ function CanvasInner({
 
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  // The label is added at render so it follows the language picker.
+  const dependsOnLabel = t("canvasDependsOn");
+  const labeledEdges = useMemo(
+    () => edges.map((e) => ({ ...e, label: dependsOnLabel })),
+    [edges, dependsOnLabel]
+  );
   const [dirty, setDirty] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
@@ -327,14 +334,14 @@ function CanvasInner({
         edges: edges.map((e) => ({ sourceId: e.source, targetId: e.target })),
       }),
     onSuccess: () => {
-      toast({ title: "Stack saved" });
+      toast({ title: t("canvasSaved") });
       selectedIdRef.current = null;
       setSelectedId(null);
       qc.invalidateQueries({ queryKey: ["project-stack", projectId] });
     },
     onError: (err: Error) => {
       toast({
-        title: "Save failed",
+        title: t("canvasSaveFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -362,7 +369,7 @@ function CanvasInner({
     },
     onError: (err: Error) =>
       toast({
-        title: "Detection failed",
+        title: t("canvasDetectionFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -619,7 +626,7 @@ function CanvasInner({
           ? SERVICE_CATALOG.find((d) => d.key === s.createService!.catalogKey)
           : undefined;
         if (!def && !s.createService.image) {
-          toast({ title: "Unknown service in suggestion", variant: "destructive" });
+          toast({ title: t("canvasUnknownService"), variant: "destructive" });
           return false;
         }
         const position = freePosition();
@@ -692,7 +699,7 @@ function CanvasInner({
       if (s.repositoryId) {
         const repo = repositories.find((r) => r.id === s.repositoryId);
         if (!repo) {
-          toast({ title: "Repository not found", variant: "destructive" });
+          toast({ title: t("canvasRepoNotFound"), variant: "destructive" });
           return false;
         }
         const detection = detections[repo.id] ?? null;
@@ -740,19 +747,19 @@ function CanvasInner({
       }
 
       toast({
-        title: "Suggestion targets a node that no longer exists",
+        title: t("canvasNodeGone"),
         variant: "destructive",
       });
       return false;
     },
-    [nodes, repositories, detections, setNodes, setEdges, toast]
+    [nodes, repositories, detections, setNodes, setEdges, toast, t]
   );
 
   if (stackQuery.isLoading || projectQuery.isLoading) {
     return (
       <div className="flex h-[600px] items-center justify-center text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading stack...
+        {t("canvasLoading")}
       </div>
     );
   }
@@ -761,7 +768,7 @@ function CanvasInner({
     return (
       <div className="flex h-[600px] items-center justify-center text-destructive">
         <AlertCircle className="h-4 w-4 mr-2" />
-        Failed to load stack.
+        {t("canvasLoadFailed")}
       </div>
     );
   }
@@ -820,7 +827,7 @@ function CanvasInner({
           >
             <ReactFlow
               nodes={nodes}
-              edges={edges}
+              edges={labeledEdges}
               nodeTypes={stackNodeTypes}
               onNodesChange={handleNodesChange}
               onEdgesChange={handleEdgesChange}
@@ -851,12 +858,11 @@ function CanvasInner({
               {stackQuery.isSuccess && nodes.length === 0 && (
                 <Panel position="top-center" className="pointer-events-none mt-16">
                   <div className="max-w-sm rounded-lg border border-border/60 bg-background/90 p-4 text-center shadow-lg backdrop-blur">
-                    <p className="text-sm font-medium">Your stack is empty</p>
+                    <p className="text-sm font-medium">{t("canvasEmptyTitle")}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Drag a repository or a service (PostgreSQL, Redis, …)
-                      from the sidebar. Services defined here run locally with{" "}
-                      <span className="font-medium">Run stack</span> and are
-                      provisioned automatically into every sandbox.
+                      {t.rich("canvasEmptyHint", undefined, {
+                        b: (c) => <span className="font-medium">{c}</span>,
+                      })}
                     </p>
                     {onOpenSandboxes && (
                       <button
@@ -864,7 +870,7 @@ function CanvasInner({
                         onClick={onOpenSandboxes}
                         className="pointer-events-auto mt-2 text-xs underline underline-offset-2 text-sky-400 hover:text-sky-300"
                       >
-                        Configure sandboxes →
+                        {t("canvasConfigureSandboxes")}
                       </button>
                     )}
                   </div>
@@ -903,7 +909,7 @@ function CanvasInner({
       {rightPanel === "propose" ? (
         <FloatingPanel
           id="stack-propose"
-          title="What do you need?"
+          title={t("canvasProposeTitle")}
           icon={<Sparkles className="h-4 w-4 shrink-0 text-primary" />}
           onClose={() => setRightPanel(null)}
         >
@@ -923,7 +929,7 @@ function CanvasInner({
       {rightPanel === "inspector" && selectedNode ? (
         <FloatingPanel
           id="stack-inspector"
-          title={selectedNode.data.name || "Node"}
+          title={selectedNode.data.name || t("canvasNode")}
           icon={<SlidersHorizontal className="h-4 w-4 shrink-0 text-primary" />}
           onClose={() => {
             selectedIdRef.current = null;
@@ -953,7 +959,7 @@ function CanvasInner({
       {rightPanel === "assistant" ? (
         <FloatingPanel
           id="stack-assistant"
-          title="Stack assistant"
+          title={t("canvasAssistantTitle")}
           icon={<Sparkles className="h-4 w-4 shrink-0 text-primary" />}
           onClose={() => setRightPanel(null)}
         >

@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Globe, Loader2 } from "lucide-react";
 
 import { VncScreen } from "@/components/projects/vnc-screen";
+import { useT } from "@/i18n/provider";
 import { getBrowserSession } from "@/services/sandbox";
 
 export default function SandboxBrowserPage({
@@ -24,6 +25,7 @@ export default function SandboxBrowserPage({
   params: Promise<{ projectId: string; sandboxId: string }>;
 }) {
   const { projectId, sandboxId } = use(params);
+  const t = useT("layout");
 
   const { data: session, isLoading } = useQuery({
     queryKey: ["browser-session", projectId, sandboxId],
@@ -43,13 +45,19 @@ export default function SandboxBrowserPage({
           className="tap-target inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to the project
+          {t("browserBack")}
         </Link>
         <Globe className="ml-2 h-3.5 w-3.5 text-muted-foreground" />
-        <span className="text-xs font-medium">Browser</span>
+        <span className="text-xs font-medium">{t("browserTitle")}</span>
         {session?.status && session.status !== "stopped" ? (
           <span className="text-[10px] text-muted-foreground">
-            {session.status}
+            {session.status === "starting"
+              ? t("browserStarting")
+              : session.status === "running"
+                ? t("browserRunning")
+                : session.status === "error"
+                  ? t("browserError")
+                  : session.status}
           </span>
         ) : null}
       </div>
@@ -57,7 +65,7 @@ export default function SandboxBrowserPage({
       {isLoading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Loading the session…
+          {t("browserLoading")}
         </div>
       ) : live ? (
         <div className="min-h-0 flex-1">
@@ -72,10 +80,9 @@ export default function SandboxBrowserPage({
         // Starting one from here would leave the card that owns this session
         // showing a stale "stopped", so the start button stays in one place.
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
-          <p className="text-sm">No browser is running on this sandbox.</p>
+          <p className="text-sm">{t("browserNone")}</p>
           <p className="max-w-sm text-xs text-muted-foreground">
-            Start one from the sandbox card on the project&apos;s Sandboxes
-            tab, then open this tab again.
+            {t("browserNoneHint")}
           </p>
         </div>
       )}

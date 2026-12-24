@@ -47,6 +47,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { GoogleAccounts } from "@/components/vault/google-accounts";
 import { BotAccess } from "@/components/vault/vault-item-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import { voiceAccents } from "@/lib/elevenlabs-calls";
 import { APP_CONNECTORS, CONNECTOR_CATEGORIES, CONNECTORS, googleAppOf, type ConnectorCategory, type ConnectorDef } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
@@ -114,6 +116,16 @@ export function AppIcon({ id, size = 40 }: { id: string; size?: number }) {
   );
 }
 
+const CATEGORY_KEYS: Record<ConnectorCategory, Key<"settings">> = {
+  Communication: "connectAppsCategoryCommunication",
+  Productivity: "connectAppsCategoryProductivity",
+  Developer: "connectAppsCategoryDeveloper",
+  Data: "connectAppsCategoryData",
+  Sales: "connectAppsCategorySales",
+  Payments: "connectAppsCategoryPayments",
+  Search: "connectAppsCategorySearch",
+};
+
 const field =
   "w-full rounded-lg border border-input bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-muted-foreground focus:border-ring";
 
@@ -141,20 +153,23 @@ export function ConnectApps({ className }: { className?: string }) {
 function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined; onOpen: (id: string) => void }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "All" | "Connected">("All");
+  const t = useT("settings");
+  const label = (c: ConnectorCategory | "All" | "Connected") =>
+    c === "All" ? t("connectAppsAll") : c === "Connected" ? t("connectAppsConnected") : t(CATEGORY_KEYS[c]);
   const connected = APP_CONNECTORS.filter((c) => statuses?.find((s) => s.id === c.id)?.connected);
   const q = query.trim().toLowerCase();
   const matches = (c: ConnectorDef) => !q || `${c.name} ${c.tagline} ${c.category}`.toLowerCase().includes(q);
 
   const sections: { title: string; items: ConnectorDef[] }[] =
     category === "Connected"
-      ? [{ title: "Connected", items: connected.filter(matches) }]
+      ? [{ title: t("connectAppsConnected"), items: connected.filter(matches) }]
       : category !== "All"
-        ? [{ title: category, items: APP_CONNECTORS.filter((c) => c.category === category && matches(c)) }]
+        ? [{ title: label(category), items: APP_CONNECTORS.filter((c) => c.category === category && matches(c)) }]
         : q
-          ? [{ title: "Results", items: APP_CONNECTORS.filter(matches) }]
+          ? [{ title: t("connectAppsResults"), items: APP_CONNECTORS.filter(matches) }]
           : [
-              ...(connected.length ? [{ title: "Connected", items: connected }] : []),
-              ...CONNECTOR_CATEGORIES.map((cat) => ({ title: cat, items: APP_CONNECTORS.filter((c) => c.category === cat) })),
+              ...(connected.length ? [{ title: t("connectAppsConnected"), items: connected }] : []),
+              ...CONNECTOR_CATEGORIES.map((cat) => ({ title: label(cat), items: APP_CONNECTORS.filter((c) => c.category === cat) })),
             ];
 
   return (
@@ -165,7 +180,7 @@ function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search apps"
+            placeholder={t("connectAppsSearch")}
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
           />
         </div>
@@ -180,7 +195,7 @@ function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined
                 <AppIcon key={c.id} id={c.id} size={20} />
               ))}
             </span>
-            {connected.length} connected
+            {t("connectAppsConnectedCount", { count: connected.length })}
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         )}
@@ -197,7 +212,7 @@ function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined
               category === c ? "bg-foreground text-background" : "bg-accent text-muted-foreground hover:text-foreground",
             )}
           >
-            {c}
+            {label(c)}
           </button>
         ))}
       </div>
@@ -215,13 +230,14 @@ function Catalog({ statuses, onOpen }: { statuses: ConnectorStatus[] | undefined
           </section>
         ))}
       {sections.every((s) => !s.items.length) && (
-        <p className="py-8 text-center text-[12.5px] text-muted-foreground">No app matches “{query}”.</p>
+        <p className="py-8 text-center text-[12.5px] text-muted-foreground">{t("connectAppsNoMatch", { query })}</p>
       )}
     </div>
   );
 }
 
 function AppRow({ def, status, onOpen }: { def: ConnectorDef; status: ConnectorStatus | undefined; onOpen: () => void }) {
+  const t = useT("settings");
   return (
     <button
       type="button"
@@ -234,10 +250,10 @@ function AppRow({ def, status, onOpen }: { def: ConnectorDef; status: ConnectorS
         <span className="block truncate text-[12px] text-muted-foreground">{def.tagline}</span>
       </span>
       {status?.connected ? (
-        <span className="shrink-0 px-3 text-[12.5px] font-medium text-emerald-500">Connected</span>
+        <span className="shrink-0 px-3 text-[12.5px] font-medium text-emerald-500">{t("connectAppsConnected")}</span>
       ) : (
         <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-[12.5px] font-medium group-hover:bg-accent/80">
-          Connect
+          {t("connectAppsConnect")}
         </span>
       )}
     </button>
@@ -245,11 +261,12 @@ function AppRow({ def, status, onOpen }: { def: ConnectorDef; status: ConnectorS
 }
 
 function AppDetail({ def, status, onBack }: { def: ConnectorDef; status: ConnectorStatus | undefined; onBack: () => void }) {
+  const t = useT("settings");
   return (
     <div className="space-y-5">
       <button type="button" onClick={onBack} className="flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground">
         <ChevronLeft className="h-3.5 w-3.5" />
-        Connect Apps
+        {t("connectAppsTitle")}
       </button>
       <div className="flex items-center gap-3">
         <AppIcon id={def.id} size={48} />
@@ -257,7 +274,7 @@ function AppDetail({ def, status, onBack }: { def: ConnectorDef; status: Connect
           <h3 className="text-[16px] font-semibold">{def.name}</h3>
           <p className="text-[12.5px] text-muted-foreground">{def.tagline}</p>
         </div>
-        {status?.connected && <span className="text-[12.5px] font-medium text-emerald-500">Connected</span>}
+        {status?.connected && <span className="text-[12.5px] font-medium text-emerald-500">{t("connectAppsConnected")}</span>}
       </div>
       {def.kind === "native" ? (
         <GoogleAccounts app={googleAppOf(def.id) ?? "gmail"} />
@@ -289,6 +306,8 @@ export function McpSetup({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("settings");
+  const tc = useT("common");
   const connected = status?.connected ?? false;
   const [values, setValues] = useState<Record<string, string | boolean>>(() =>
     Object.fromEntries(
@@ -304,10 +323,16 @@ export function McpSetup({
 
   // Calls: what Nexus did in ElevenLabs (agents made, the number it calls from), or what stopped it.
   const reportCalls = (r: SaveResult) => {
-    if (r.warning) toast({ title: "Saved, but ElevenLabs isn't ready", description: r.warning, variant: "destructive" });
+    if (r.warning) toast({ title: t("connectAppsElevenNotReady"), description: r.warning, variant: "destructive" });
     else if (r.calls && (r.calls.made || r.calls.removed)) {
-      const parts = [r.calls.made && `${r.calls.made} voice agent${r.calls.made === 1 ? "" : "s"} made`, r.calls.removed && `${r.calls.removed} removed`];
-      toast({ title: "ElevenLabs updated", description: `${parts.filter(Boolean).join(", ")}. Calls come from ${r.calls.from}.` });
+      const parts = [
+        r.calls.made && t("connectAppsCallsMade", { count: r.calls.made }),
+        r.calls.removed && t("connectAppsCallsRemoved", { count: r.calls.removed }),
+      ];
+      toast({
+        title: t("connectAppsElevenUpdated"),
+        description: t("connectAppsCallsSummary", { changes: parts.filter(Boolean).join(", "), from: r.calls.from }),
+      });
     }
   };
   const save = useMutation({
@@ -315,13 +340,18 @@ export function McpSetup({
     onSuccess: (r) => {
       refresh();
       toast({
-        title: connected ? `${def.name} updated` : `${def.name} connected`,
-        description: def.kind === "alert" ? (r.calls ? `Calls come from ${r.calls.from}.` : undefined) : "Bots get it on their next message.",
+        title: connected ? t("connectAppsUpdated", { name: def.name }) : t("connectAppsConnectedName", { name: def.name }),
+        description:
+          def.kind === "alert"
+            ? r.calls
+              ? t("connectAppsCallsFrom", { from: r.calls.from })
+              : undefined
+            : t("connectAppsNextMessage"),
       });
       reportCalls(r);
       onSaved?.();
     },
-    onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("connectAppsNotSaved"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   const access = useMutation({
     mutationFn: (ids: string[] | null) => setConnectorBots(def.id, ids),
@@ -329,7 +359,7 @@ export function McpSetup({
       refresh();
       reportCalls(r);
     },
-    onError: (err) => toast({ title: "Not saved", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("connectAppsNotSaved"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
   // Calls ring the user; WhatsApp messages them — once they gave their number.
   const testable = connected && (def.kind === "alert" || (def.id === "whatsapp" && Boolean(status?.values.notifyTo)));
@@ -338,12 +368,12 @@ export function McpSetup({
     onSuccess: (r) =>
       toast(
         def.kind === "alert"
-          ? { title: "Calling you now", description: "ElevenLabs accepted the call." }
-          : { title: "Message sent", description: `With the template ${r.template}: ${r.text}` },
+          ? { title: t("connectAppsCallingYou"), description: t("connectAppsCallAccepted") }
+          : { title: t("connectAppsMessageSent"), description: t("connectAppsMessageSentWith", { template: r.template ?? "", text: r.text ?? "" }) },
       ),
     onError: (err) =>
       toast({
-        title: def.kind === "alert" ? "The call didn't go out" : "The message didn't go out",
+        title: def.kind === "alert" ? t("connectAppsCallFailed") : t("connectAppsMessageFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -354,7 +384,7 @@ export function McpSetup({
       refresh();
       onDisconnected?.();
     },
-    onError: (err) => toast({ title: "Could not disconnect", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+    onError: (err) => toast({ title: t("connectAppsDisconnectFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
   });
 
   const missing = def.fields.some(
@@ -376,7 +406,7 @@ export function McpSetup({
                     onClick={() => void openExternal(s.url!)}
                     className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
                   >
-                    {s.label ?? "open"}
+                    {s.label ?? t("connectAppsStepOpen")}
                     <ExternalLink className="h-3 w-3" />
                   </button>
                 </>
@@ -432,7 +462,7 @@ export function McpSetup({
                 type={f.type === "secret" ? "password" : "text"}
                 value={String(values[f.key] ?? "")}
                 onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-                placeholder={f.type === "secret" && status?.secretsSet.includes(f.key) ? "Saved — type to replace" : f.placeholder}
+                placeholder={f.type === "secret" && status?.secretsSet.includes(f.key) ? t("connectAppsSecretSaved") : f.placeholder}
                 spellCheck={false}
                 autoComplete="off"
               />
@@ -444,7 +474,7 @@ export function McpSetup({
 
       <BotAccess
         value={botIds}
-        label={def.kind === "alert" ? "Bots whose tasks call you" : undefined}
+        label={def.kind === "alert" ? t("connectAppsCallBots") : undefined}
         onChange={(v) => {
           setBotIds(v);
           if (connected) access.mutate(v);
@@ -455,13 +485,13 @@ export function McpSetup({
         {connected ? (
           <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirm(true)}>
             <Trash2 className="h-3.5 w-3.5" />
-            Disconnect
+            {t("connectAppsDisconnect")}
           </Button>
         ) : (
           <span className="text-[11.5px] text-muted-foreground">
             {def.kind === "alert"
-              ? "Stored encrypted on this Mac. Only Nexus uses it: it makes a voice agent per chosen bot in your ElevenLabs and places the calls. Bots never see it."
-              : "Stored encrypted on this Mac. It goes into the computers of the bots you allow, while they work — prefer read-only tokens."}
+              ? t("connectAppsStoredAlert")
+              : t("connectAppsStoredMcp")}
           </span>
         )}
         {testable && (
@@ -473,21 +503,21 @@ export function McpSetup({
             ) : (
               <Send className="h-3.5 w-3.5" />
             )}
-            {def.kind === "alert" ? "Test call" : "Send test message"}
+            {def.kind === "alert" ? t("connectAppsTestCall") : t("connectAppsTestMessage")}
           </Button>
         )}
         <Button size="sm" disabled={missing || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {connected ? "Save" : "Connect"}
+          {connected ? tc("save") : t("connectAppsConnect")}
         </Button>
       </div>
 
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title={`Disconnect ${def.name}?`}
-        description="Nexus forgets the token. Bots lose this app on their next message."
-        confirmLabel="Disconnect"
+        title={t("connectAppsDisconnectTitle", { name: def.name })}
+        description={t("connectAppsDisconnectDescription")}
+        confirmLabel={t("connectAppsDisconnect")}
         onConfirm={() => remove.mutate()}
       />
     </div>
@@ -516,6 +546,7 @@ function VoiceSelect({
   placeholder?: string;
 }) {
   const { toast } = useToast();
+  const t = useT("settings");
   const qc = useQueryClient();
   const key = apiKey.trim();
   const usable = key.length > 10 || hasSavedKey;
@@ -543,9 +574,9 @@ function VoiceSelect({
       const added = await addElevenVoice({ ownerId: v.ownerId, voiceId: v.id, name: v.name }, key || undefined);
       onChange(added);
       await qc.invalidateQueries({ queryKey: ["elevenlabs-voices"] });
-      toast({ title: `${v.name} added to your ElevenLabs voices` });
+      toast({ title: t("connectAppsVoiceAdded", { name: v.name }) });
     } catch (err) {
-      toast({ title: "Couldn't add that voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      toast({ title: t("connectAppsVoiceAddFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" });
     } finally {
       setAdding(false);
     }
@@ -566,20 +597,20 @@ function VoiceSelect({
       await audio.play();
     } catch (err) {
       setPlaying(false);
-      toast({ title: "Couldn't play the voice", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      toast({ title: t("connectAppsVoicePlayFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" });
     }
   };
-  const empty = !usable ? "Paste the API key to see your voices" : voices.isLoading ? "Loading voices…" : (placeholder ?? "—");
+  const empty = !usable ? t("connectAppsVoicesNeedKey") : voices.isLoading ? t("connectAppsVoicesLoading") : (placeholder ?? "—");
   return (
     <div className="space-y-1.5">
       {accents.length > 1 && (
         <SimpleSelect
           size="sm"
           className="w-auto min-w-48"
-          aria-label="Accent"
+          aria-label={t("connectAppsAccent")}
           value={accent}
           onChange={setAccent}
-          emptyLabel={`Every accent (${all.length})`}
+          emptyLabel={t("connectAppsEveryAccent", { count: all.length })}
           options={accents.map((a) => ({ value: a, label: `${a[0]!.toUpperCase()}${a.slice(1)} (${all.filter((v) => v.accent === a).length})` }))}
         />
       )}
@@ -588,7 +619,7 @@ function VoiceSelect({
           value={value}
           onChange={(v) => void pick(v)}
           disabled={!usable || voices.isLoading || adding}
-          emptyLabel={adding ? "Adding the voice…" : empty}
+          emptyLabel={adding ? t("connectAppsVoiceAdding") : empty}
           options={[
             // A saved voice that the list doesn't have (another language): still shown.
             ...(value && !all.some((v) => v.id === value) ? [{ value, label: value }] : []),
@@ -602,22 +633,23 @@ function VoiceSelect({
           className="h-9 w-9 shrink-0"
           disabled={!value || playing || adding}
           onClick={() => void play()}
-          title="Hear this voice"
+          title={t("connectAppsHearVoice")}
         >
           {playing || adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
         </Button>
       </div>
-      {voices.error && <span className="block text-[12px] text-destructive">{voices.error instanceof Error ? voices.error.message : "Couldn't read the voices"}</span>}
+      {voices.error && <span className="block text-[12px] text-destructive">{voices.error instanceof Error ? voices.error.message : t("connectAppsVoicesFailed")}</span>}
     </div>
   );
 }
 
 /** Connect Apps as a dialog (the bots view). */
 export function ConnectAppsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useT("settings");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 p-0 sm:max-w-[880px]">
-        <DialogTitle className="px-8 pt-7 pb-4 text-[19px] font-semibold">Connect Apps</DialogTitle>
+        <DialogTitle className="px-8 pt-7 pb-4 text-[19px] font-semibold">{t("connectAppsTitle")}</DialogTitle>
         <ConnectApps className="max-h-[72vh] overflow-y-auto px-8 pb-8" />
       </DialogContent>
     </Dialog>

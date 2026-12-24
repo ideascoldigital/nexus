@@ -37,12 +37,14 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 
 interface FeatureListProps {
   projectId: string;
 }
 
 export function FeatureList({ projectId }: FeatureListProps) {
+  const t = useT("features");
   const [editingFeature, setEditingFeature] =
     useState<FeatureWithCounts | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -75,7 +77,7 @@ export function FeatureList({ projectId }: FeatureListProps) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Sync failed");
+        throw new Error(err.error || t("listSyncFailed"));
       }
       return res.json() as Promise<{ checked: number; updated: number }>;
     },
@@ -83,14 +85,14 @@ export function FeatureList({ projectId }: FeatureListProps) {
       toast({
         title:
           data.updated === 0
-            ? "Board already in sync"
-            : `Updated ${data.updated} feature${data.updated === 1 ? "" : "s"} from the GitHub board`,
+            ? t("listBoardInSync")
+            : t("listBoardUpdated", { count: data.updated }),
       });
       qc.invalidateQueries({ queryKey: ["features", projectId] });
       qc.invalidateQueries({ queryKey: ["dev-phases", projectId] });
     },
     onError: (err: Error) => {
-      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+      toast({ title: t("listSyncFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -173,7 +175,7 @@ export function FeatureList({ projectId }: FeatureListProps) {
     return (
       <div className="flex items-center justify-center py-16">
         <p className="text-sm text-destructive">
-          {error.message || "Failed to load features"}
+          {error.message || t("listLoadFailed")}
         </p>
       </div>
     );
@@ -204,7 +206,7 @@ export function FeatureList({ projectId }: FeatureListProps) {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {totalCount} feature{totalCount !== 1 ? "s" : ""}
+          {t("listCount", { count: totalCount })}
         </p>
         <div className="flex items-center gap-2 flex-wrap justify-end">
           {ghProjectLink && (
@@ -214,14 +216,14 @@ export function FeatureList({ projectId }: FeatureListProps) {
               className="gap-1.5"
               onClick={() => ghSyncMutation.mutate()}
               disabled={ghSyncMutation.isPending}
-              title={`Pull column/iteration changes from "${ghProjectLink.title}"`}
+              title={t("listSyncBoardTitle", { title: ghProjectLink.title })}
             >
               {ghSyncMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="h-4 w-4" />
               )}
-              Sync board
+              {t("listSyncBoard")}
             </Button>
           )}
           <DropdownMenu>
@@ -229,21 +231,21 @@ export function FeatureList({ projectId }: FeatureListProps) {
               render={<Button size="sm" variant="outline" className="gap-1.5" />}
             >
               <Import className="h-4 w-4" />
-              Import
+              {t("listImport")}
               <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => setImportSource("github-project")}>
-                <KanbanSquare className="h-3.5 w-3.5" /> GitHub Project board
+                <KanbanSquare className="h-3.5 w-3.5" /> {t("listImportGithubProject")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setImportSource("github-issues")}>
-                <GitBranch className="h-3.5 w-3.5" /> GitHub issues
+                <GitBranch className="h-3.5 w-3.5" /> {t("listImportGithubIssues")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setImportSource("gitlab")}>
-                <BrandIcon brand="gitlab" className="h-3.5 w-3.5" /> GitLab issues
+                <BrandIcon brand="gitlab" className="h-3.5 w-3.5" /> {t("listImportGitlabIssues")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setImportSource("clickup")}>
-                <CheckSquare className="h-3.5 w-3.5" /> ClickUp tasks
+                <CheckSquare className="h-3.5 w-3.5" /> {t("listImportClickupTasks")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -272,13 +274,13 @@ export function FeatureList({ projectId }: FeatureListProps) {
             variant="outline"
             className="gap-1.5"
             onClick={() => setRoadmapOpen(true)}
-            title="AI proposes dev phases and features from the definition document — you review before anything is created"
+            title={t("listGenerateTitle")}
           >
-            Generate from definition
+            {t("listGenerate")}
           </Button>
           <CreateFeatureDialog projectId={projectId}>
             <Button size="sm" className="gap-1.5">
-              Add Feature
+              {t("listAddFeature")}
             </Button>
           </CreateFeatureDialog>
         </div>
@@ -339,7 +341,7 @@ export function FeatureList({ projectId }: FeatureListProps) {
                   )}
                 />
                 <h3 className="font-mono text-[11px] uppercase tracking-[0.1em] text-foreground/80">
-                  {config.label}
+                  {t(config.labelKey)}
                 </h3>
                 <span className="font-mono text-[10.5px] text-muted-foreground">
                   {items.length}
@@ -353,7 +355,7 @@ export function FeatureList({ projectId }: FeatureListProps) {
                   </p>
                 ) : (
                   <p className="mb-2 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[10px] text-amber-300/90">
-                    No dev sandbox — items wait here until one is running
+                    {t("listNoDevSandbox")}
                   </p>
                 ))}
 
@@ -372,7 +374,7 @@ export function FeatureList({ projectId }: FeatureListProps) {
                 ))}
                 {dropTarget === status ? (
                   <div className="rounded-lg border-2 border-dashed border-primary/50 bg-primary/5 py-4 text-center text-xs font-medium text-primary">
-                    Drop here — {config.label}
+                    {t("listDropHere", { status: t(config.labelKey) })}
                   </div>
                 ) : (
                   items.length === 0 && (

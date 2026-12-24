@@ -12,9 +12,11 @@ import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { NexusLogoTile } from "@/components/brand/nexus-mark";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { useT } from "@/i18n/provider";
 
 export function AppHeader({ title }: { title?: string }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const t = useT("layout");
 
   usePaletteShortcut(setPaletteOpen);
 
@@ -44,10 +46,10 @@ export function AppHeader({ title }: { title?: string }) {
         <Link
           href="/bots"
           className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-[12px] font-medium text-accent-foreground transition-colors hover:bg-primary/20"
-          title="Open the simple view: your bots and nothing else"
+          title={t("headerBotsTitle")}
         >
           <BotMessageSquare className="h-3.5 w-3.5" strokeWidth={1.75} />
-          Bots
+          {t("navBots")}
         </Link>
         <button
           type="button"
@@ -55,9 +57,9 @@ export function AppHeader({ title }: { title?: string }) {
           // h-9 below sm so the one control every screen carries is a real
           // target; py-1.5 (31px) is fine for a cursor and thin for a thumb.
           className="flex h-9 w-[21rem] max-w-[40vw] items-center gap-2 rounded-lg border border-border/70 px-3 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-accent-foreground sm:h-auto sm:py-1.5"
-          title="Search everything"
+          title={t("headerSearchTitle")}
         >
-          ⌕ search
+          ⌕ {t("headerSearch")}
           <kbd className="ml-auto rounded bg-muted px-1.5 text-[10px]">⌘K</kbd>
         </button>
         <ActivityIndicator />

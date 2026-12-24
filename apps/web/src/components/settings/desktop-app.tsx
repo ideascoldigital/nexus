@@ -21,6 +21,7 @@ import {
   saveDesktopConfig,
   type DesktopConfigView,
 } from "@/services/desktop-config";
+import { useT } from "@/i18n/provider";
 
 const QUERY_KEY = ["desktop-config"];
 
@@ -32,6 +33,8 @@ const QUERY_KEY = ["desktop-config"];
  */
 export function DesktopAppSection() {
   const qc = useQueryClient();
+  const t = useT("settings");
+  const tc = useT("common");
   const config = useQuery({ queryKey: QUERY_KEY, queryFn: getDesktopConfig });
   const [databasePath, setDatabasePath] = useState("");
   const [dataDir, setDataDir] = useState("");
@@ -63,33 +66,29 @@ export function DesktopAppSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <AppWindow className="h-5 w-5" />
-          Desktop app data
+          {t("desktopAppTitle")}
         </CardTitle>
         <CardDescription>
-          Which database and data folder the desktop app opens. Point it at the
-          same database as <code>pnpm dev</code> to test the packaged app on
-          your real projects and settings. Only one Nexux can run against a
-          database at a time — the second one says which is running.
+          {t.rich("desktopAppDescription", undefined, { code: (c) => <code>{c}</code> })}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {config.isLoading || !view ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <p className="text-sm text-muted-foreground">{tc("loading")}</p>
         ) : (
           <>
             {view.fileError && (
               <p className="flex items-start gap-1.5 text-xs text-destructive">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  {view.fileError} The desktop app won&apos;t start until this is
-                  fixed — saving below replaces the file.
+                  {view.fileError} {t("desktopAppFileErrorNote")}
                 </span>
               </p>
             )}
 
             <div className="grid gap-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="desktop-db">Database file</Label>
+                <Label htmlFor="desktop-db">{t("desktopAppDatabaseFile")}</Label>
                 {view.thisServer.databasePath !== view.effective?.databasePath && (
                   <Button
                     type="button"
@@ -101,7 +100,7 @@ export function DesktopAppSection() {
                       setSaved(false);
                     }}
                   >
-                    Use this server&apos;s database
+                    {t("desktopAppUseThisServer")}
                   </Button>
                 )}
               </div>
@@ -109,7 +108,7 @@ export function DesktopAppSection() {
                 id="desktop-db"
                 {...NO_AUTOFILL}
                 className="font-mono text-xs"
-                placeholder={`default: ${view.effective?.dataDir ?? "~/.nexux"}/nexux.db`}
+                placeholder={t("desktopAppDefaultPath", { path: `${view.effective?.dataDir ?? "~/.nexux"}/nexux.db` })}
                 value={databasePath}
                 onChange={(e) => {
                   setDatabasePath(e.target.value);
@@ -119,12 +118,12 @@ export function DesktopAppSection() {
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="desktop-data">Data folder</Label>
+              <Label htmlFor="desktop-data">{t("desktopAppDataFolder")}</Label>
               <Input
                 id="desktop-data"
                 {...NO_AUTOFILL}
                 className="font-mono text-xs"
-                placeholder="default: ~/.nexux"
+                placeholder={t("desktopAppDefaultPath", { path: "~/.nexux" })}
                 value={dataDir}
                 onChange={(e) => {
                   setDataDir(e.target.value);
@@ -132,26 +131,29 @@ export function DesktopAppSection() {
                 }}
               />
               <p className="text-[11px] text-muted-foreground">
-                SSH keys, sandbox working folders and search indexes. Leave it
-                empty unless you know you want them elsewhere — <code>pnpm dev</code>{" "}
-                uses <code>{view.thisServer.dataDir}</code>.
+                {t.rich("desktopAppDataFolderHint", { dir: view.thisServer.dataDir }, {
+                  code: (c) => <code>{c}</code>,
+                })}
               </p>
             </div>
 
             {view.effective && (
               <div className="rounded-md border border-border/50 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
                 <div>
-                  Next launch opens{" "}
-                  <code className="break-all">{view.effective.databasePath}</code>
+                  {t.rich("desktopAppNextLaunch", { path: view.effective.databasePath }, {
+                    code: (c) => <code className="break-all">{c}</code>,
+                  })}
                   {!view.effective.databaseExists && (
                     <span className="text-amber-300/90">
                       {" "}
-                      — doesn&apos;t exist yet; the app will create an empty one
+                      — {t("desktopAppNotYet")}
                     </span>
                   )}
                 </div>
                 <div>
-                  Saved in <code className="break-all">{view.configPath}</code>
+                  {t.rich("desktopAppSavedIn", { path: view.configPath }, {
+                    code: (c) => <code className="break-all">{c}</code>,
+                  })}
                 </div>
               </div>
             )}
@@ -169,7 +171,7 @@ export function DesktopAppSection() {
                 onClick={() => save.mutate({ databasePath, dataDir })}
               >
                 {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Save
+                {tc("save")}
               </Button>
               {view.file && (
                 <Button
@@ -178,14 +180,12 @@ export function DesktopAppSection() {
                   disabled={busy}
                   onClick={() => reset.mutate()}
                 >
-                  Back to defaults
+                  {t("desktopAppBackToDefaults")}
                 </Button>
               )}
               {saved && !dirty && (
                 <span className="text-xs text-muted-foreground">
-                  {isApp
-                    ? "Saved. Quit and reopen Nexus to switch."
-                    : "Saved. Applies the next time the desktop app opens."}
+                  {isApp ? t("desktopAppSavedReopen") : t("desktopAppSavedNextLaunch")}
                 </span>
               )}
             </div>

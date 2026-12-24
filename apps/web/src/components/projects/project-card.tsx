@@ -11,10 +11,28 @@ import {
   Sparkles,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import type { ProjectWithCounts } from "@/services/projects";
 import { getBootstrapTemplate } from "@/lib/bootstrap/templates";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
+
+export const BOOTSTRAP_COPY: Record<
+  string,
+  { name: Key<"projects">; tagline: Key<"projects"> }
+> = {
+  frontend: { name: "templateFrontendName", tagline: "templateFrontendTagline" },
+  backend: { name: "templateBackendName", tagline: "templateBackendTagline" },
+  fullstack: { name: "templateFullstackName", tagline: "templateFullstackTagline" },
+  scripting: { name: "templateScriptingName", tagline: "templateScriptingTagline" },
+  "data-ai": { name: "templateDataAiName", tagline: "templateDataAiTagline" },
+  research: { name: "templateResearchName", tagline: "templateResearchTagline" },
+  mobile: { name: "templateMobileName", tagline: "templateMobileTagline" },
+  library: { name: "templateLibraryName", tagline: "templateLibraryTagline" },
+};
 
 export function ProjectCard({ project }: { project: ProjectWithCounts }) {
+  const t = useT("projects");
   const repoCount = project._count.repositories;
   const readyCount = project.repositories.filter(
     (r) => r.cloneStatus === "ready"
@@ -36,7 +54,9 @@ export function ProjectCard({ project }: { project: ProjectWithCounts }) {
                 className="text-[10px] shrink-0 gap-1 bg-purple-500/10 text-purple-400 border-purple-500/20"
               >
                 <Sparkles className="h-2.5 w-2.5" />
-                {bootstrapTemplate.name}
+                {BOOTSTRAP_COPY[bootstrapTemplate.key]
+                  ? t(BOOTSTRAP_COPY[bootstrapTemplate.key].name)
+                  : bootstrapTemplate.name}
               </Badge>
             )}
             {repoCount > 0 && (
@@ -48,7 +68,7 @@ export function ProjectCard({ project }: { project: ProjectWithCounts }) {
                     : "bg-muted text-muted-foreground border-border"
                 }`}
               >
-                {repoCount} repo{repoCount !== 1 ? "s" : ""}
+                {t("cardRepos", { count: repoCount })}
               </Badge>
             )}
           </div>
@@ -74,7 +94,7 @@ export function ProjectCard({ project }: { project: ProjectWithCounts }) {
               ))}
               {project.repositories.length > 4 && (
                 <span className="text-[10px] text-muted-foreground/60 px-1">
-                  +{project.repositories.length - 4} more
+                  {t("cardMoreRepos", { count: project.repositories.length - 4 })}
                 </span>
               )}
             </div>
@@ -95,6 +115,7 @@ export function ProjectCard({ project }: { project: ProjectWithCounts }) {
               <span>
                 {formatDistanceToNow(new Date(project.updatedAt), {
                   addSuffix: true,
+                  locale: t.locale === "es" ? es : undefined,
                 })}
               </span>
             </div>

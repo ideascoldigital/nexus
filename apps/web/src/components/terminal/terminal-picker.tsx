@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 
 export type PickerEntry = {
   id: string;
@@ -88,7 +90,8 @@ export function buildPickerEntries(
     localPath: string | null;
     isMain: boolean;
   }>,
-  workspacePath: string | null
+  workspacePath: string | null,
+  t: Translator<"integrations">
 ): PickerEntry[] {
   const out: PickerEntry[] = [];
   const seenCwd = new Set<string>();
@@ -101,7 +104,7 @@ export function buildPickerEntries(
     seenCwd.add(cwd);
     out.push({
       id: `repo:${r.id}`,
-      label: r.name + (r.isMain ? " (main)" : ""),
+      label: r.isMain ? t("termEntryMain", { name: r.name }) : r.name,
       cwd,
       hint: cwd,
     });
@@ -113,7 +116,7 @@ export function buildPickerEntries(
     seenCwd.add(parent);
     out.push({
       id: `parent:${r.id}`,
-      label: `${r.name} · parent`,
+      label: t("termEntryParent", { name: r.name }),
       cwd: parent,
       hint: parent,
     });
@@ -123,7 +126,7 @@ export function buildPickerEntries(
     seenCwd.add(workspacePath);
     out.push({
       id: "workspace",
-      label: "Workspace root",
+      label: t("termEntryWorkspaceRoot"),
       cwd: workspacePath,
       hint: workspacePath,
     });
@@ -166,9 +169,11 @@ export function TerminalPickerDialog({
   onPick,
   shells = [],
   defaultShellId,
-  title = "Open terminal in…",
-  description = "Pick a project directory or enter a custom path.",
+  title,
+  description,
 }: TerminalPickerDialogProps) {
+  const t = useT("integrations");
+  const tc = useT("common");
   const [customPath, setCustomPath] = useState("");
   const [customMode, setCustomMode] = useState(false);
   // Which directory's shell list is expanded. The dialog has no submenus, so
@@ -195,13 +200,15 @@ export function TerminalPickerDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>{title ?? t("termOpenIn")}</DialogTitle>
+          <DialogDescription>{description ?? t("termOpenInDescription")}</DialogDescription>
         </DialogHeader>
         {shellFor ? (
           <div className="flex flex-col gap-1 py-2 max-h-80 overflow-y-auto">
             <p className="px-2 pb-1 text-xs text-muted-foreground">
-              Shell for <span className="font-medium">{shellFor.label}</span>
+              {t.rich("termShellFor", { label: shellFor.label }, {
+                b: (c) => <span className="font-medium">{c}</span>,
+              })}
             </p>
             {shells.map((shell) => (
               <button
@@ -220,7 +227,7 @@ export function TerminalPickerDialog({
                 <span className="text-sm">{shell.label}</span>
                 {shell.id === defaultShellId && (
                   <span className="ml-auto text-[10px] text-muted-foreground">
-                    default
+                    {t("termDefaultBadge")}
                   </span>
                 )}
               </button>
@@ -230,14 +237,14 @@ export function TerminalPickerDialog({
               onClick={() => setShellFor(null)}
               className="mt-1 border-t border-border/40 px-2 pt-3 text-left text-sm hover:bg-accent"
             >
-              Back
+              {tc("back")}
             </button>
           </div>
         ) : !customMode ? (
           <div className="flex flex-col gap-1 py-2 max-h-80 overflow-y-auto">
             {entries.length === 0 && (
               <p className="text-xs text-muted-foreground px-2 py-3">
-                No repos available
+                {t("termNoRepos")}
               </p>
             )}
             {entries.map((entry) => (
@@ -268,13 +275,13 @@ export function TerminalPickerDialog({
               className="flex items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-accent mt-1 border-t border-border/40 pt-3"
             >
               <Folder className="h-3.5 w-3.5" />
-              <span className="text-sm">Other path…</span>
+              <span className="text-sm">{t("termOtherPath")}</span>
             </button>
           </div>
         ) : (
           <form onSubmit={pickCustom}>
             <div className="grid gap-2 py-4">
-              <Label htmlFor="custom-path-dialog">Path</Label>
+              <Label htmlFor="custom-path-dialog">{t("termPath")}</Label>
               <Input
                 id="custom-path-dialog"
                 value={customPath}
@@ -290,10 +297,10 @@ export function TerminalPickerDialog({
                 variant="ghost"
                 onClick={() => setCustomMode(false)}
               >
-                Back
+                {tc("back")}
               </Button>
               <Button type="submit" disabled={!customPath.trim()}>
-                Open
+                {tc("open")}
               </Button>
             </DialogFooter>
           </form>
@@ -308,8 +315,10 @@ export function TerminalPicker({
   onPick,
   shells = [],
   defaultShellId,
-  triggerLabel = "New",
+  triggerLabel,
 }: TerminalPickerProps) {
+  const t = useT("integrations");
+  const tc = useT("common");
   const [customOpen, setCustomOpen] = useState(false);
   const [customPath, setCustomPath] = useState("");
   const [customShellId, setCustomShellId] = useState<string | undefined>();
@@ -332,16 +341,16 @@ export function TerminalPicker({
           render={
             <Button variant="outline" size="sm" className="gap-1.5 h-7">
               <Plus className="h-3.5 w-3.5" />
-              {triggerLabel}
+              {triggerLabel ?? t("termNew")}
             </Button>
           }
         />
         <DropdownMenuContent align="start" className="min-w-56">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Open terminal in…</DropdownMenuLabel>
+            <DropdownMenuLabel>{t("termOpenIn")}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {entries.length === 0 && (
-              <DropdownMenuItem disabled>No repos available</DropdownMenuItem>
+              <DropdownMenuItem disabled>{t("termNoRepos")}</DropdownMenuItem>
             )}
             {entries.map((entry) => {
               const body = (
@@ -392,7 +401,7 @@ export function TerminalPicker({
                         <span className="text-sm">{shell.label}</span>
                         {shell.id === defaultShellId && (
                           <span className="ml-auto text-[10px] text-muted-foreground">
-                            default
+                            {t("termDefaultBadge")}
                           </span>
                         )}
                       </DropdownMenuItem>
@@ -407,7 +416,7 @@ export function TerminalPicker({
               className="gap-2"
             >
               <Folder className="h-3.5 w-3.5" />
-              <span className="text-sm">Other path…</span>
+              <span className="text-sm">{t("termOtherPath")}</span>
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
@@ -417,19 +426,19 @@ export function TerminalPicker({
         <DialogContent className="sm:max-w-md">
           <form onSubmit={pickCustom}>
             <DialogHeader>
-              <DialogTitle>Open terminal in path</DialogTitle>
+              <DialogTitle>{t("termOpenInPath")}</DialogTitle>
               <DialogDescription>
-                Enter an absolute path on this machine.
+                {t("termOpenInPathDescription")}
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-2 py-4">
-              <Label htmlFor="custom-path">Path</Label>
+              <Label htmlFor="custom-path">{t("termPath")}</Label>
               <Input
                 id="custom-path"
                 value={customPath}
                 onChange={(e) => setCustomPath(e.target.value)}
                 placeholder={
-                  multiShell ? "E:\\workspace\\proj or /home/you/proj" : "/Users/you/some/dir"
+                  multiShell ? t("termPathPlaceholderMulti") : "/Users/you/some/dir"
                 }
                 autoFocus
                 required
@@ -437,25 +446,24 @@ export function TerminalPicker({
               {multiShell && (
                 <>
                   <Label htmlFor="custom-shell" className="mt-2">
-                    Shell
+                    {t("termShell")}
                   </Label>
                   <SimpleSelect
                     id="custom-shell"
                     value={customShellId ?? ""}
                     onChange={(v) => setCustomShellId(v || undefined)}
-                    emptyLabel="Default"
+                    emptyLabel={t("termShellDefault")}
                     options={shells.map((s) => ({ value: s.id, label: s.label }))}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    A WSL shell reads the path from inside the distro — a
-                    Windows path is translated (E:\… → /mnt/e/…).
+                    {t("termWslHint")}
                   </p>
                 </>
               )}
             </div>
             <DialogFooter>
               <Button type="submit" disabled={!customPath.trim()}>
-                Open
+                {tc("open")}
               </Button>
             </DialogFooter>
           </form>

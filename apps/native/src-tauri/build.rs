@@ -1,11 +1,16 @@
 fn main() {
-    // `set_zoom` is the one app command, and it is declared here so it gets a
-    // permission of its own (`allow-set-zoom`). The sidecar's page is a
+    // The app's commands are declared here so each gets a permission of its
+    // own (`allow-set-zoom`, `allow-preview-show`…). The sidecar's page is a
     // *remote* origin to Tauri, and capabilities/sidecar.json grants that
-    // origin exactly this permission — nothing else of the IPC.
+    // origin exactly these — nothing else of the IPC.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["set_zoom"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&[
+                "set_zoom",
+                "preview_show",
+                "preview_hide",
+                "preview_reload",
+            ])),
     )
     .expect("failed to run tauri-build");
 }

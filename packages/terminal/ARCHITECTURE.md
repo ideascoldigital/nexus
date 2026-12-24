@@ -37,7 +37,9 @@ A socket opened with `session=<id>` (8–64 of `[A-Za-z0-9_-]`) keeps its shell 
 
 Normally started **in-process** by the Next server: `apps/web/src/instrumentation.ts` imports `./terminal-server` and calls `startTerminalServer()` on every boot (dev, `next start`, Tauri sidecar). Set `NEXUX_DISABLE_INPROC_TERMINAL=1` to skip it and run a standalone process instead.
 
-Env: `NEXUX_TERMINAL_PORT` (default **3002**; 3032 under Tauri, 3102 in native dev), `NEXUX_WEB_ORIGIN` (CORS `Access-Control-Allow-Origin`, default `http://localhost:3000`).
+Env: `NEXUX_TERMINAL_PORT` (default **3002**; 3032 under Tauri, 3102 in native dev), `NEXUX_WEB_ORIGIN` (CORS `Access-Control-Allow-Origin`, default `http://localhost:3000`), `NEXUX_TERMINAL_BIND` (interface, default `127.0.0.1`; the Docker image sets `0.0.0.0`), `NEXUX_TERMINAL_TOKEN` (only for the standalone server, which is a different process from the app).
+
+Access (`access.ts`, D-138): a shell upgrade needs the per-process token that `/api/terminal/info` hands out and, when a browser names its Origin, the dashboard's — the host the socket was opened on, or `NEXUX_WEB_ORIGIN`. The `/screen/` relay is not behind the token: it needs a live session id and the screen's own password.
 
 Scripts: `dev:terminal`, `start:terminal`, `dev:server`, `start:server`; `postinstall` runs `scripts/fix-pty-permissions.mjs`, which restores the executable bit on node-pty's `spawn-helper` (a POSIX-only concern — it was a `chmod … || true` one-liner, which is a parse error under cmd.exe and failed `pnpm install` on Windows). Consumed by the `apps/web` xterm UI, which resolves the live port from `/api/terminal/info` and speaks the `@nexux/core` WS protocol.
 

@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { updateProjectAgents, updateProjectSkills } from "@/services/skills";
 
 type Recommendation = {
@@ -32,13 +33,25 @@ type Recommendation = {
 
 const KIND_COPY = {
   skills: {
-    title: "Recommended skills",
+    title: "recommendSkillsTitle",
+    analyzing: "recommendAnalyzingSkills",
+    installed: "recommendInstalledSkill",
+    attached: "recommendAttachedSkill",
+    applied: "recommendAppliedSkills",
+    allApplied: "recommendAllAppliedSkills",
+    applyAll: "recommendApplyAllSkills",
     registryLabel: "skills.sh",
     installEndpoint: "/api/skills/registry/install",
     installBody: (id: string) => ({ id }),
   },
   agents: {
-    title: "Recommended agents",
+    title: "recommendAgentsTitle",
+    analyzing: "recommendAnalyzingAgents",
+    installed: "recommendInstalledAgent",
+    attached: "recommendAttachedAgent",
+    applied: "recommendAppliedAgents",
+    allApplied: "recommendAllAppliedAgents",
+    applyAll: "recommendApplyAllAgents",
     registryLabel: "aitmpl.com",
     installEndpoint: "/api/agents/registry/install",
     installBody: (id: string) => ({ path: id }),
@@ -61,6 +74,8 @@ export function SkillRecommendationsDialog({
   onApplied: () => void;
 }) {
   const { toast } = useToast();
+  const t = useT("projects");
+  const tc = useT("common");
   const qc = useQueryClient();
   const copy = KIND_COPY[kind];
   const [items, setItems] = useState<Recommendation[] | null>(null);
@@ -80,7 +95,7 @@ export function SkillRecommendationsDialog({
         },
       );
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Recommendation failed");
+      if (!res.ok) throw new Error(body.error ?? t("recommendFailed"));
       return body.recommendations as Recommendation[];
     },
     onSuccess: (recs) => setItems(recs),
@@ -104,9 +119,9 @@ export function SkillRecommendationsDialog({
     });
     const body = await res.json();
     if (!res.ok && res.status !== 409) {
-      throw new Error(body.error ?? `Install failed: ${rec.name}`);
+      throw new Error(body.error ?? t("recommendInstallFailed", { name: rec.name }));
     }
-    if (!body.id) throw new Error(`Installed but could not resolve ${rec.name}`);
+    if (!body.id) throw new Error(t("recommendInstalledUnresolved", { name: rec.name }));
     return body.id as string;
   };
 
@@ -132,11 +147,11 @@ export function SkillRecommendationsDialog({
       qc.invalidateQueries({ queryKey: ["catalog-skills"] });
       qc.invalidateQueries({ queryKey: ["catalog-agents"] });
       onApplied();
-      toast({ title: kind === "skills" ? "Skill attached" : "Agent attached", description: rec.name });
+      toast({ title: kind === "skills" ? t("recommendSkillAttached") : t("recommendAgentAttached"), description: rec.name });
     },
     onError: (err) =>
       toast({
-        title: "Could not apply",
+        title: t("recommendApplyFailed"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -156,7 +171,7 @@ export function SkillRecommendationsDialog({
           resolved.push({ rec, id: await resolveId(rec) });
         } catch (err) {
           failures.push(
-            `${rec.name}: ${err instanceof Error ? err.message : "failed"}`,
+            `${rec.name}: ${err instanceof Error ? err.message : t("recommendItemFailed")}`,
           );
         }
       }
@@ -174,9 +189,9 @@ export function SkillRecommendationsDialog({
       qc.invalidateQueries({ queryKey: ["catalog-agents"] });
       onApplied();
       toast({
-        title: `${resolved.length} applied`,
+        title: t(copy.applied, { count: resolved.length }),
         description:
-          failures.length > 0 ? `Failed: ${failures.join("; ")}` : undefined,
+          failures.length > 0 ? t("recommendFailures", { failures: failures.join("; ") }) : undefined,
         ...(failures.length > 0 ? { variant: "destructive" as const } : {}),
       });
     },
@@ -201,18 +216,15 @@ export function SkillRecommendationsDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
-            {copy.title}
+            {t(copy.title)}
           </DialogTitle>
-          <DialogDescription>
-            Ranked against this project&apos;s definition, dependencies and
-            stack — attach the ones that fit.
-          </DialogDescription>
+          <DialogDescription>{t("recommendDescription")}</DialogDescription>
         </DialogHeader>
 
         {analyze.isPending && (
           <p className="flex items-center gap-2 py-6 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Analyzing the project and ranking {kind}…
+            {t(copy.analyzing)}
           </p>
         )}
         {analyze.isError && (
@@ -221,14 +233,13 @@ export function SkillRecommendationsDialog({
               {(analyze.error as Error).message}
             </p>
             <Button size="sm" variant="outline" onClick={() => analyze.mutate()}>
-              Retry
+              {tc("retry")}
             </Button>
           </div>
         )}
         {items && items.length === 0 && (
           <p className="py-6 text-center text-xs text-muted-foreground">
-            Nothing to recommend — what&apos;s attached already covers this
-            project.
+            {t("recommendNothing")}
           </p>
         )}
         {items && items.length > 0 && (
@@ -247,7 +258,7 @@ export function SkillRecommendationsDialog({
                         variant={rec.source === "catalog" ? "secondary" : "outline"}
                         className="shrink-0 text-[10px]"
                       >
-                        {rec.source === "catalog" ? "installed" : copy.registryLabel}
+                        {rec.source === "catalog" ? t(copy.installed) : copy.registryLabel}
                       </Badge>
                     </div>
                     <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
@@ -264,17 +275,17 @@ export function SkillRecommendationsDialog({
                     {done ? (
                       <>
                         <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        Attached
+                        {t(copy.attached)}
                       </>
                     ) : apply.isPending && apply.variables?.id === rec.id ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : rec.source === "registry" ? (
                       <>
                         <Download className="h-3.5 w-3.5" />
-                        Install & attach
+                        {t("recommendInstallAttach")}
                       </>
                     ) : (
-                      "Attach"
+                      t("recommendAttach")
                     )}
                   </Button>
                 </div>
@@ -294,8 +305,8 @@ export function SkillRecommendationsDialog({
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
               {pendingCount === 0
-                ? "All applied"
-                : `Apply all (${pendingCount})`}
+                ? t(copy.allApplied)
+                : t(copy.applyAll, { count: pendingCount })}
             </Button>
           </DialogFooter>
         )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +20,8 @@ import {
   CornerDownLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
+import { completion, joinTyped, matchDirs, splitTyped } from "@/lib/path-suggest";
 
 interface DirEntry {
   name: string;
@@ -46,14 +48,25 @@ export function FolderPicker({
   onSelect,
   initialPath,
 }: FolderPickerProps) {
+  const t = useT("projects");
+  const tc = useT("common");
   const [currentPath, setCurrentPath] = useState(initialPath || "~");
   const [pathInput, setPathInput] = useState(initialPath || "~");
   const [data, setData] = useState<BrowseResult | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const browse = useCallback(async (dir: string) => {
-    setLoading(true);
+  // What is being typed after the last slash: it narrows the list to the
+  // folders it could become. Empty once a folder is opened.
+  const [fragment, setFragment] = useState("");
+  const [active, setActive] = useState(0);
+  // Only the latest answer counts: a slow listing of a folder typed past
+  // must not replace the one that is on screen now.
+  const asked = useRef(0);
+
+  const browse = useCallback(async (dir: string, typing?: { fragment: string }) => {
+    const mine = ++asked.current;
+    if (!typing) setLoading(true);
     setError("");
     try {
       const res = await fetch("/api/browse-directory", {
@@ -62,19 +75,28 @@ export function FolderPicker({
         body: JSON.stringify({ directory: dir }),
       });
       const result = await res.json();
+      if (mine !== asked.current) return;
       if (!res.ok) {
-        setError(result.error || "Failed to browse");
+        // Half a path is not a mistake to report: there is just nothing to offer yet.
+        if (typing) setData(null);
+        else setError(result.error || t("folderBrowseFailed"));
         return;
       }
       setData(result);
       setCurrentPath(result.current);
-      setPathInput(result.current);
+      if (!typing) {
+        setPathInput(result.current);
+        setFragment("");
+      }
+      setActive(0);
     } catch {
-      setError("Failed to browse directory");
+      if (mine !== asked.current) return;
+      if (typing) setData(null);
+      else setError(t("folderBrowseDirectoryFailed"));
     } finally {
-      setLoading(false);
+      if (mine === asked.current) setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (open) {
@@ -82,17 +104,62 @@ export function FolderPicker({
     }
   }, [open, initialPath, browse]);
 
+  const matches = useMemo(() => matchDirs(data?.dirs ?? [], fragment), [data, fragment]);
+  // With something typed, the folder it points at is the one that would be
+  // selected; with nothing, the folder being listed.
+  const chosen = fragment ? matches[Math.min(active, matches.length - 1)] : undefined;
+  const selected = chosen?.path ?? currentPath;
+
+  // The folder typed so far, as typed, and when it was last listed.
+  const listed = useRef<string | null>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (typingTimer.current && clearTimeout(typingTimer.current)), []);
+
+  function handleType(value: string) {
+    setPathInput(value);
+    const typed = splitTyped(value, currentPath);
+    setFragment(typed.fragment);
+    setActive(0);
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    if (typed.dir === listed.current || typed.dir === data?.current) return;
+    typingTimer.current = setTimeout(() => {
+      listed.current = typed.dir;
+      void browse(typed.dir, { fragment: typed.fragment });
+    }, 120);
+  }
+
   function handleNavigate(dir: string) {
+    listed.current = null;
     browse(dir);
   }
 
   function handlePathSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (pathInput.trim()) browse(pathInput.trim());
+    if (chosen) handleNavigate(chosen.path);
+    else if (pathInput.trim()) handleNavigate(pathInput.trim());
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (matches.length === 0) return;
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((i) => (Math.min(i, matches.length - 1) + step + matches.length) % matches.length);
+      return;
+    }
+    if (e.key !== "Tab" || e.shiftKey || !fragment) return;
+    const typed = splitTyped(pathInput, currentPath);
+    // Tab on a name already whole steps into it, as a shell does.
+    const whole = matches.length === 1 || completion(matches, fragment) === null ? chosen?.name : null;
+    const name = whole ?? completion(matches, fragment);
+    if (!name) return;
+    e.preventDefault();
+    const dir = pathInput.includes("/") ? typed.dir : currentPath;
+    handleType(whole ? `${joinTyped(dir, name)}/` : joinTyped(dir, name));
   }
 
   function handleSelect() {
-    onSelect(currentPath);
+    onSelect(selected);
     onOpenChange(false);
   }
 
@@ -100,14 +167,17 @@ export function FolderPicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Select Folder</DialogTitle>
+          <DialogTitle>{t("folderTitle")}</DialogTitle>
         </DialogHeader>
 
         {/* Path input with navigation */}
         <form onSubmit={handlePathSubmit} className="flex gap-2">
           <Input
             value={pathInput}
-            onChange={(e) => setPathInput(e.target.value)}
+            onChange={(e) => handleType(e.target.value)}
+            onKeyDown={handleKeyDown}
+            autoComplete="off"
+            spellCheck={false}
             className="h-8 text-xs font-mono flex-1"
             placeholder="/path/to/folder"
           />
@@ -138,13 +208,13 @@ export function FolderPicker({
                 </button>
               )}
 
-              {data.dirs.length === 0 && (
+              {matches.length === 0 && (
                 <p className="text-xs text-muted-foreground/60 text-center py-8">
-                  No subdirectories
+                  {fragment ? t("folderNoMatches", { name: fragment }) : t("folderNoSubdirectories")}
                 </p>
               )}
 
-              {data.dirs.map((dir) => (
+              {matches.map((dir) => (
                 <button
                   key={dir.path}
                   type="button"
@@ -152,10 +222,11 @@ export function FolderPicker({
                   onClick={() => {
                     setCurrentPath(dir.path);
                     setPathInput(dir.path);
+                    setFragment("");
                   }}
                   className={cn(
                     "w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
-                    currentPath === dir.path
+                    selected === dir.path
                       ? "bg-primary/10 ring-1 ring-primary/20"
                       : "hover:bg-muted/50"
                   )}
@@ -174,21 +245,28 @@ export function FolderPicker({
                 </button>
               ))}
             </div>
-          ) : null}
+          ) : (
+            !error && (
+              <p className="text-xs text-muted-foreground/60 text-center py-8">
+                {t("folderNoSuchFolder")}
+              </p>
+            )
+          )}
         </ScrollArea>
 
         <div className="flex items-center gap-2 pt-1 border-t border-border/50">
           <code className="text-[10px] text-muted-foreground font-mono truncate flex-1">
-            {currentPath}
+            {selected}
           </code>
+          <span className="text-[10px] text-muted-foreground/60 shrink-0">{t("folderTypeHint")}</span>
         </div>
 
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" size="sm" />}>
-            Cancel
+            {tc("cancel")}
           </DialogClose>
           <Button size="sm" onClick={handleSelect}>
-            Select this folder
+            {t("folderSelectThis")}
           </Button>
         </DialogFooter>
       </DialogContent>

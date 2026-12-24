@@ -67,7 +67,7 @@ type CachedRelease = {
   fetchedAt: number;
 };
 
-const CACHE_TTL_MS = 30 * 60 * 1000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
 let cache: CachedRelease | null = null;
 
 /** Thrown when the repo simply has no published release yet — not an error. */

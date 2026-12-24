@@ -16,6 +16,8 @@ import type {
 } from "@nexux/mcp";
 
 import { createTask } from "@/lib/task-manager";
+import { isPlaceKind } from "@/lib/conversation-places";
+import { setProjectDefaultPlace } from "@/services/conversation-places";
 import { runDriveTool, type DriveCall } from "@/services/drive-tools";
 import { gmailCallSchema, parseCall, runGmailTool, type ToolOutcome } from "@/services/gmail-tools";
 import { calendarCallSchema, runCalendarTool } from "@/services/calendar-tools";
@@ -32,6 +34,7 @@ import { describeStack, validateProject } from "@/services/stack-validation";
 import { repairProjectStack } from "@/services/stack-repair";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/workspace";
 import { createProject, BootstrapError, ProjectCreateError } from "@/lib/project-create";
+import { isSetupChat, isTeamChat } from "@/lib/bot-groups";
 import { parseTeam } from "@/lib/bot-teams";
 import type { LimitEdit } from "@/lib/bot-teams";
 import { installTeam as installWorkTeam, teamDetail, updateTeamLimits, workspaceName } from "@/services/teams";
@@ -281,6 +284,8 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       const { parsed, errors } = parseTeam(input.md);
       if (!parsed) throw new Error(`That TEAM.md does not parse: ${errors.join("; ")}`);
       const team = parsed.team;
+      const idle = team.bots.filter((b) => !b.role && !b.instructions.trim()).map((b) => b.name);
+      if (idle.length) throw new Error(`These bots have no job: ${idle.join(", ")}. Give each one a \`role\`.`);
       const wanted = new Set(team.bots.flatMap((b) => b.skills));
       const skills = input.skills.filter((s) => wanted.has(s.name));
       const warnings = [...wanted]
@@ -293,6 +298,7 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
           bots: team.bots.map((b) => ({ name: b.name, kind: b.kind, role: b.role ?? null })),
           skills: skills.map((s) => s.name),
           routines: team.bots.reduce((n, b) => n + b.routines.length, 0),
+          ...(team.chain?.length ? { chain: team.chain } : {}),
           notes: [],
           warnings,
         };
@@ -308,7 +314,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       // The chat that built the team joins it and takes its name (D-127). It
       // was a "New team" left loose at the top of the inbox once its one job
       // was done; as a member it is where you talk to the team about itself.
-      if (opts.botId) {
+      const builder = opts.botId
+        ? await prisma.bot.findUnique({ where: { id: opts.botId }, select: { kind: true, teamId: true, projectId: true } })
+        : null;
+      // Only a chat that belongs to nothing yet: a project's chat installing a
+      // team stays the project's, under its own name.
+      if (opts.botId && builder && isSetupChat(builder)) {
         await prisma.bot.update({
           where: { id: opts.botId },
           data: { teamId: done.teamId, name: team.name, role: `Looks after ${team.name}` },
@@ -328,9 +339,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       // In a team's own chat the team is the one this bot belongs to: a chat
       // that looks after a team should not have to name it, and naming someone
       // else's would be reaching past what it looks after.
-      const own = opts.botId
-        ? (await prisma.bot.findUnique({ where: { id: opts.botId }, select: { teamId: true } }))?.teamId ?? null
+      // Only the team's own chat: a project's chat that is a member (D-136) is a
+      // teammate, and names the team like any other caller.
+      const caller = opts.botId
+        ? await prisma.bot.findUnique({ where: { id: opts.botId }, select: { kind: true, teamId: true, projectId: true } })
         : null;
+      const own = caller && isTeamChat(caller) ? caller.teamId : null;
       const teamId = input.teamId ?? own;
       if (!teamId) throw new Error("Which team? This chat does not belong to one, so it needs a teamId.");
       if (own && input.teamId && input.teamId !== own) {
@@ -357,7 +371,9 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
         touches: d?.limits.channels[0]?.limits?.max_touches,
         perDay: d?.limits.channels[0]?.limits?.per_prospect_per_day,
         hours: d?.limits.channels[0]?.limits?.hours,
+        pause: d?.limits.channels[0]?.limits?.pause_between_actions,
         stop: d?.limits.channels[0]?.stop_if?.replies_in_last,
+        chain: d?.chain.join(" → ") || undefined,
       });
       const a = limitsOf(before);
       const b = limitsOf(after);
@@ -365,7 +381,9 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       say("touches per prospect", a.touches, b.touches);
       say("touches a day each", a.perDay, b.perDay);
       say("hours", a.hours, b.hours);
+      say("pause between messages", a.pause, b.pause);
       say("stops after", a.stop, b.stop);
+      say("work order", a.chain, b.chain);
       return { team: team.name, applied };
     },
     async localProcesses(projectId: string, processId?: string, tailLines = 200) {
@@ -678,6 +696,14 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
         saved: config,
         sandboxes,
       };
+    },
+
+    async setConversationPlace(input: { projectId: string; place: string; dockerEndpoint?: string }) {
+      await assertProject(input.projectId);
+      if (!isPlaceKind(input.place)) throw new Error("`place` must be host, sandbox, civo or aws");
+      const endpointId = input.place === "sandbox" ? ((await resolveEndpointArg(input.dockerEndpoint)) ?? null) : null;
+      await setProjectDefaultPlace(input.projectId, { kind: input.place, endpointId });
+      return { ok: true, place: input.place, dockerEndpointId: endpointId };
     },
 
     async getTask(taskId: string): Promise<TaskSummary | null> {

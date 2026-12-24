@@ -23,6 +23,7 @@ import {
   reorderDevPhases,
   type DevPhase,
 } from "@/services/dev-phases";
+import { useT } from "@/i18n/provider";
 import { DevPhaseDialog, devPhaseStatusConfig } from "./dev-phase-dialog";
 
 /** Filter value: "all" | "none" (features without phase) | a DevPhase id. */
@@ -45,6 +46,8 @@ export function DevPhaseBar({
   filter: DevPhaseFilter;
   onFilterChange: (filter: DevPhaseFilter) => void;
 }) {
+  const t = useT("features");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<DevPhase | null>(null);
@@ -108,7 +111,7 @@ export function DevPhaseBar({
           filter === "all",
           () => onFilterChange("all"),
           <>
-            All
+            {t("devPhaseAll")}
             <span className="font-mono text-[10px] opacity-70">
               {totalCount}
             </span>
@@ -140,7 +143,7 @@ export function DevPhaseBar({
               >
                 <span
                   className={cn("h-1.5 w-1.5 rounded-full", status.dotClassName)}
-                  title={status.label}
+                  title={t(status.labelKey)}
                 />
                 {phase.name}
                 <span className="font-mono text-[10px] opacity-70">
@@ -153,7 +156,7 @@ export function DevPhaseBar({
                     <button
                       type="button"
                       className="rounded-full p-1 pr-1.5 text-muted-foreground/50 hover:text-foreground"
-                      title={`Options for ${phase.name}`}
+                      title={t("devPhaseOptionsFor", { name: phase.name })}
                     />
                   }
                 >
@@ -166,13 +169,13 @@ export function DevPhaseBar({
                       setDialogOpen(true);
                     }}
                   >
-                    <Pencil className="h-3.5 w-3.5" /> Edit
+                    <Pencil className="h-3.5 w-3.5" /> {tc("edit")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => move(phase, -1)}>
-                    <ArrowLeft className="h-3.5 w-3.5" /> Move left
+                    <ArrowLeft className="h-3.5 w-3.5" /> {t("devPhaseMoveLeft")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => move(phase, 1)}>
-                    <ArrowRight className="h-3.5 w-3.5" /> Move right
+                    <ArrowRight className="h-3.5 w-3.5" /> {t("devPhaseMoveRight")}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -180,14 +183,14 @@ export function DevPhaseBar({
                     onClick={() => {
                       if (
                         window.confirm(
-                          `Delete phase "${phase.name}"? Its features are kept (they just lose the phase).`
+                          t("devPhaseDeleteConfirm", { name: phase.name })
                         )
                       ) {
                         deleteMutation.mutate(phase.id);
                       }
                     }}
                   >
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                    <Trash2 className="h-3.5 w-3.5" /> {tc("delete")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -200,7 +203,7 @@ export function DevPhaseBar({
             filter === "none",
             () => onFilterChange("none"),
             <>
-              No phase
+              {t("devPhaseNone")}
               <span className="font-mono text-[10px] opacity-70">
                 {noPhaseCount}
               </span>
@@ -215,7 +218,7 @@ export function DevPhaseBar({
           },
           <>
             <Plus className="h-3 w-3" />
-            Phase
+            {t("devPhaseNew")}
           </>,
           "new"
         )}

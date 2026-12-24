@@ -19,6 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import ReactMarkdown from "react-markdown";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/cjs/styles/prism";
+import { useT } from "@/i18n/provider";
 
 interface Message {
   role: "user" | "assistant";
@@ -44,6 +45,7 @@ export function AssistantChat<TConfig = unknown>({
   const [isInitialized, setIsInitialized] = useState(false);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const t = useT("integrations");
 
   const storageKey = `assistant-chat-${type}`;
 
@@ -97,7 +99,7 @@ export function AssistantChat<TConfig = unknown>({
 
       if (!res.ok) {
         const error = await res.json();
-        throw new Error(error.details || error.error || "Failed to send message");
+        throw new Error(error.details || error.error || t("chatSendFailed"));
       }
 
       return res.json();
@@ -207,7 +209,7 @@ export function AssistantChat<TConfig = unknown>({
       {messages.length > 0 && (
         <div className="flex shrink-0 items-center justify-between px-4 py-2 border-b bg-muted/30">
           <p className="text-xs text-muted-foreground">
-            {messages.length} message{messages.length !== 1 ? "s" : ""} in conversation
+            {t("chatMessageCount", { count: messages.length })}
           </p>
           <Button
             variant="ghost"
@@ -215,7 +217,7 @@ export function AssistantChat<TConfig = unknown>({
             onClick={clearConversation}
             className="h-7 text-xs gap-1"
           >
-            Clear
+            {t("chatClear")}
           </Button>
         </div>
       )}
@@ -229,7 +231,7 @@ export function AssistantChat<TConfig = unknown>({
                 <Bot className="mx-auto h-12 w-12 text-muted-foreground/50" />
                 <p className="mt-4 text-sm text-muted-foreground">
                   {placeholder ||
-                    `Start a conversation to configure your ${type === "agent" ? "agent" : "skill"}`}
+                    (type === "agent" ? t("chatEmptyAgent") : t("chatEmptySkill"))}
                 </p>
               </CardContent>
             </Card>
@@ -315,7 +317,7 @@ export function AssistantChat<TConfig = unknown>({
                 <CardContent className="p-3">
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Thinking...
+                    {t("chatThinking")}
                   </div>
                 </CardContent>
               </Card>
@@ -326,7 +328,7 @@ export function AssistantChat<TConfig = unknown>({
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                {chatMutation.error?.message || "Failed to send message"}
+                {chatMutation.error?.message || t("chatSendFailed")}
               </AlertDescription>
             </Alert>
           )}
@@ -335,7 +337,7 @@ export function AssistantChat<TConfig = unknown>({
             <Alert>
               <CheckCircle className="h-4 w-4" />
               <AlertDescription>
-                Configuration extracted! You can now save it.
+                {t("chatConfigExtracted")}
               </AlertDescription>
             </Alert>
           )}
@@ -352,7 +354,7 @@ export function AssistantChat<TConfig = unknown>({
             onKeyPress={handleKeyPress}
             placeholder={
               placeholder ||
-              `Ask about ${type === "agent" ? "agent" : "skill"} configuration...`
+              (type === "agent" ? t("chatPlaceholderAgent") : t("chatPlaceholderSkill"))
             }
             disabled={chatMutation.isPending}
             className="flex-1"

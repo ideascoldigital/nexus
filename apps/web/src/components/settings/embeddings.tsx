@@ -14,10 +14,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/i18n/provider";
+import type { Key, Translator } from "@/i18n/translate";
 import { describeSimilarity } from "@/lib/embedding-test";
 import {
   getEmbedderHealth,
   installEmbeddingModel,
+  installSearchEngine,
   testEmbeddings,
   type EmbedderHealth,
   type InstallProgress,
@@ -29,19 +32,31 @@ const QUERY_KEY = ["embedder-health"];
  * Where the address came from, so a wrong one is fixed in the right place:
  * the saved Ollama URL wins over OLLAMA_URL, which wins over localhost.
  */
-function hostHint(source: EmbedderHealth["hostSource"]) {
+function hostHint(t: Translator<"settings">, source: EmbedderHealth["hostSource"]) {
   if (source === "setting") {
-    return <>The address is the Ollama URL saved under AI Providers above.</>;
+    return <>{t("embeddingsHostSetting")}</>;
   }
-  const from =
-    source === "env" ? (
-      <>
-        the <code>OLLAMA_URL</code> environment variable of this server
-      </>
-    ) : (
-      <>the default, since neither an Ollama URL nor <code>OLLAMA_URL</code> is set</>
-    );
-  return <>The address comes from {from}; set an Ollama URL under AI Providers to point elsewhere.</>;
+  return (
+    <>
+      {t.rich(source === "env" ? "embeddingsHostFromEnv" : "embeddingsHostFromDefault", undefined, {
+        code: (c) => <code>{c}</code>,
+      })}
+    </>
+  );
+}
+
+/** describeSimilarity's bands, by the text it returns. */
+const SIMILARITY_LABEL: Record<string, Key<"settings">> = {
+  "very close — the model reads these as the same idea": "embeddingsSimVeryClose",
+  related: "embeddingsSimRelated",
+  "loosely related": "embeddingsSimLoose",
+  unrelated: "embeddingsSimUnrelated",
+};
+
+function similarityLabel(t: Translator<"settings">, score: number): string {
+  const text = describeSimilarity(score);
+  const key = SIMILARITY_LABEL[text];
+  return key ? t(key) : text;
 }
 
 /**
@@ -52,6 +67,7 @@ function hostHint(source: EmbedderHealth["hostSource"]) {
  */
 export function EmbeddingsSection() {
   const qc = useQueryClient();
+  const t = useT("settings");
   const health = useQuery({ queryKey: QUERY_KEY, queryFn: getEmbedderHealth });
   const [progress, setProgress] = useState<InstallProgress | null>(null);
   const [a, setA] = useState("How do I reset my password?");
@@ -64,6 +80,14 @@ export function EmbeddingsSection() {
       void qc.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
+  const [engineProgress, setEngineProgress] = useState<InstallProgress | null>(null);
+  const engine = useMutation({
+    mutationFn: () => installSearchEngine(setEngineProgress),
+    onSettled: () => {
+      setEngineProgress(null);
+      void qc.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
   const run = useMutation({
     mutationFn: () => testEmbeddings([a, b].map((t) => t.trim()).filter(Boolean)),
   });
@@ -72,41 +96,50 @@ export function EmbeddingsSection() {
   const ready = Boolean(h?.ollamaReachable && h?.modelPresent);
   const pct =
     progress?.total && progress.completed ? Math.round((progress.completed / progress.total) * 100) : null;
+  const enginePct =
+    engineProgress?.total && engineProgress.completed
+      ? Math.round((engineProgress.completed / engineProgress.total) * 100)
+      : null;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Sparkles className="h-5 w-5" />
-          Embeddings
+          {t("embeddingsTitle")}
         </CardTitle>
         <CardDescription>
-          The local model behind semantic search and ⌘K — {h?.modelName ?? "nomic-embed-text"} on
-          Ollama. Nothing leaves this machine.
+          {t("embeddingsDescription", { model: h?.modelName ?? "nomic-embed-text" })}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {health.isLoading ? (
-            <span className="text-muted-foreground">Checking…</span>
+            <span className="text-muted-foreground">{t("embeddingsChecking")}</span>
           ) : (
             <>
               <Badge variant="outline" className={h?.ollamaReachable ? "text-emerald-400" : "text-destructive"}>
-                Ollama {h?.ollamaReachable ? "answering" : "not answering"}
+                {h?.ollamaReachable ? t("embeddingsOllamaAnswering") : t("embeddingsOllamaNotAnswering")}
               </Badge>
               <Badge variant="outline" className={h?.modelPresent ? "text-emerald-400" : "text-amber-400"}>
-                model {h?.modelPresent ? "installed" : "missing"}
+                {h?.modelPresent ? t("embeddingsModelInstalled") : t("embeddingsModelMissing")}
               </Badge>
+              {h?.lance && h.lance !== "bundled" && (
+                <Badge variant="outline" className={h.lance === "installed" ? "text-emerald-400" : "text-amber-400"}>
+                  {h.lance === "installed" ? t("embeddingsEngineInstalled") : t("embeddingsEngineMissing")}
+                </Badge>
+              )}
               <code className="text-muted-foreground">{h?.host}</code>
               <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => health.refetch()}>
-                Check again
+                {t("embeddingsCheckAgain")}
               </Button>
             </>
           )}
         </div>
         {h && !h.ollamaReachable && (
           <p className="text-xs text-muted-foreground">
-            Start Ollama (the app, or <code>ollama serve</code>). {hostHint(h.hostSource)}
+            {t.rich("embeddingsStartOllama", undefined, { code: (c) => <code>{c}</code> })}{" "}
+            {hostHint(t, h.hostSource)}
           </p>
         )}
         {h?.ollamaReachable && !h.modelPresent && (
@@ -117,28 +150,50 @@ export function EmbeddingsSection() {
               <Download className="h-3.5 w-3.5" />
             )}
             {install.isPending
-              ? `Installing ${h.modelName}${pct !== null ? ` · ${pct}%` : ""}`
-              : `Install ${h.modelName} (~275 MB)`}
+              ? pct !== null
+                ? t("embeddingsInstallingPct", { model: h.modelName, pct })
+                : t("embeddingsInstalling", { model: h.modelName })
+              : t("embeddingsInstall", { model: h.modelName })}
           </Button>
         )}
         {install.isError && (
           <p className="text-xs text-destructive">{(install.error as Error).message}</p>
         )}
+        {h?.lance === "missing" && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">{t("embeddingsEngineHint")}</p>
+            <Button size="sm" onClick={() => engine.mutate()} disabled={engine.isPending}>
+              {engine.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {engine.isPending
+                ? enginePct !== null
+                  ? t("embeddingsEngineDownloadingPct", { pct: enginePct })
+                  : t("embeddingsEngineDownloading")
+                : t("embeddingsEngineDownload")}
+            </Button>
+          </div>
+        )}
+        {engine.isError && (
+          <p className="text-xs text-destructive">{(engine.error as Error).message}</p>
+        )}
 
         <div className="space-y-2 rounded-md border border-border/50 p-3">
           <div className="flex items-center gap-2 text-xs font-medium">
             <FlaskConical className="h-3.5 w-3.5" />
-            Try it
+            {t("embeddingsTryIt")}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Textarea value={a} onChange={(e) => setA(e.target.value)} rows={2} maxLength={2000} aria-label="First text" />
+            <Textarea value={a} onChange={(e) => setA(e.target.value)} rows={2} maxLength={2000} aria-label={t("embeddingsFirstText")} />
             <Textarea
               value={b}
               onChange={(e) => setB(e.target.value)}
               rows={2}
               maxLength={2000}
-              aria-label="Second text"
-              placeholder="Optional — leave empty to embed one text"
+              aria-label={t("embeddingsSecondText")}
+              placeholder={t("embeddingsSecondPlaceholder")}
             />
           </div>
           <Button
@@ -148,33 +203,33 @@ export function EmbeddingsSection() {
             disabled={!ready || run.isPending || !a.trim()}
           >
             {run.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Embed and compare
+            {t("embeddingsEmbedAndCompare")}
           </Button>
           {run.isError && <p className="text-xs text-destructive">{(run.error as Error).message}</p>}
           {run.data && (
             <div className="space-y-1 font-mono text-xs">
               {run.data.similarity !== null && (
                 <p className="text-sm">
-                  similarity <strong>{run.data.similarity.toFixed(3)}</strong>{" "}
+                  {t.rich("embeddingsSimilarity", { score: run.data.similarity.toFixed(3) }, {
+                    b: (c) => <strong>{c}</strong>,
+                  })}{" "}
                   <span className="font-sans text-muted-foreground">
-                    — {describeSimilarity(run.data.similarity)}
+                    — {similarityLabel(t, run.data.similarity)}
                   </span>
                 </p>
               )}
               <p className="text-muted-foreground">
-                {run.data.dimensions} dimensions ·{" "}
+                {t("embeddingsDimensions", { count: run.data.dimensions })} ·{" "}
                 {run.data.results.map((r) => `${r.latencyMs} ms`).join(" / ")}
-                {run.data.results[0]?.latencyMs > 300 && " (the first call loads the model)"}
+                {run.data.results[0]?.latencyMs > 300 && ` ${t("embeddingsFirstCallLoads")}`}
               </p>
-              <p className="truncate text-muted-foreground" title="The first values of the first vector">
+              <p className="truncate text-muted-foreground" title={t("embeddingsPreviewTitle")}>
                 [{run.data.results[0]?.preview.join(", ")}, …]
               </p>
             </div>
           )}
           <p className="text-[11px] text-muted-foreground">
-            For this model, related texts score around 0.65 and up; unrelated ones
-            well below 0.5. If related pairs don&apos;t beat unrelated ones,
-            search results won&apos;t either.
+            {t("embeddingsScoreHint")}
           </p>
         </div>
       </CardContent>

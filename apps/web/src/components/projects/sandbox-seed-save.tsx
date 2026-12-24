@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { getSandboxDatabases, saveSandboxDataAsSeed } from "@/services/seeds";
 
 function formatBytes(n: number): string {
@@ -47,6 +48,8 @@ export function SandboxSeedSaveDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { toast } = useToast();
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [picked, setPicked] = useState<string | null>(null);
   const dbs = useQuery({
@@ -64,13 +67,18 @@ export function SandboxSeedSaveDialog({
       qc.invalidateQueries({ queryKey: ["project-seeds", projectId] });
       qc.invalidateQueries({ queryKey: ["sandbox-databases", sandboxId] });
       toast({
-        title: `Saved as the seed for ${selected!.service}`,
-        description: `${seed.fileName} (${formatBytes(seed.sizeBytes)})${
-          previous ? ` replaces ${previous.fileName} (${formatBytes(previous.sizeBytes)})` : ""
-        }. New sandboxes start from it.`,
+        title: t("seedSaveSaved", { service: selected!.service }),
+        description: previous
+          ? t("seedSaveSavedReplaces", {
+              file: seed.fileName,
+              size: formatBytes(seed.sizeBytes),
+              previous: previous.fileName,
+              previousSize: formatBytes(previous.sizeBytes),
+            })
+          : t("seedSaveSavedNew", { file: seed.fileName, size: formatBytes(seed.sizeBytes) }),
       });
     },
-    onError: (err: Error) => toast({ title: "Could not save the data", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: t("seedSaveCouldNot"), description: err.message, variant: "destructive" }),
   });
 
   return (
@@ -78,17 +86,16 @@ export function SandboxSeedSaveDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <Database className="h-4 w-4" /> Save {sandboxName}&apos;s data as the seed?
+            <Database className="h-4 w-4" /> {t("seedSaveTitle", { name: sandboxName })}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            The database is dumped as it is now and becomes the project&apos;s seed for that service — every new
-            sandbox, and every Reset data, starts from it.
+            {t("seedSaveDescription")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {dbs.isLoading ? (
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         ) : list.length === 0 ? (
-          <p className="text-sm text-muted-foreground">This sandbox runs no PostgreSQL, MySQL/MariaDB or MongoDB service.</p>
+          <p className="text-sm text-muted-foreground">{t("seedSaveNoDatabases")}</p>
         ) : (
           <div className="space-y-1.5">
             {list.map((d) => (
@@ -105,24 +112,24 @@ export function SandboxSeedSaveDialog({
                 <span className="text-xs text-muted-foreground">{ENGINE[d.engine]}</span>
                 <span className="block text-xs text-muted-foreground">
                   {d.seed
-                    ? `Replaces ${d.seed.fileName} (${formatBytes(d.seed.sizeBytes)})`
-                    : "No seed yet — this becomes the first"}
+                    ? t("seedSaveReplaces", { file: d.seed.fileName, size: formatBytes(d.seed.sizeBytes) })
+                    : t("seedSaveNoSeedYet")}
                 </span>
               </button>
             ))}
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={save.isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={save.isPending}>{tc("cancel")}</AlertDialogCancel>
           <Button disabled={save.isPending || !selected} onClick={() => save.mutate()}>
             {save.isPending ? (
               <>
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Dumping…
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> {t("seedSaveDumping")}
               </>
             ) : selected?.seed ? (
-              "Replace the seed"
+              t("seedSaveReplaceButton")
             ) : (
-              "Save as seed"
+              t("seedSaveButton")
             )}
           </Button>
         </AlertDialogFooter>

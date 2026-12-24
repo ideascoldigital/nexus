@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import {
   AlertCircle,
   CheckCircle2,
@@ -19,9 +20,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { useT } from "@/i18n/provider";
 import {
   getEmbedderHealth,
   installEmbeddingModel,
+  installSearchEngine,
   getIndexStatus,
   runIndex,
   dropIndex,
@@ -34,6 +37,8 @@ import {
 type Props = { projectId: string };
 
 export function ProjectSearchSetup({ projectId }: Props) {
+  const t = useT("projects");
+  const tc = useT("common");
   const qc = useQueryClient();
 
   const health = useQuery({
@@ -53,6 +58,18 @@ export function ProjectSearchSetup({ projectId }: Props) {
       setInstallProgress({ status: "starting" });
       await installEmbeddingModel((p) => setInstallProgress(p));
       setInstallProgress({ done: true, status: "complete" });
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["embedder-health"] });
+    },
+  });
+
+  const [engineProgress, setEngineProgress] = useState<InstallProgress | null>(null);
+  const engineMutation = useMutation({
+    mutationFn: async () => {
+      setEngineProgress({ status: "starting" });
+      await installSearchEngine((p) => setEngineProgress(p));
+      setEngineProgress({ done: true, status: "complete" });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["embedder-health"] });
@@ -86,16 +103,18 @@ export function ProjectSearchSetup({ projectId }: Props) {
     onSuccess: (data) => setGroups(data),
   });
 
-  function toggleFilter(t: string) {
+  function toggleFilter(type: string) {
     setActiveFilters((prev) =>
-      prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t],
+      prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type],
     );
   }
 
   const ollamaOk = health.data?.ollamaReachable === true;
   const modelOk = health.data?.modelPresent === true;
   const indexedCount = status.data?.total ?? 0;
-  const ready = ollamaOk && modelOk;
+  const lance = health.data?.lance;
+  const engineOk = lance !== "missing";
+  const ready = ollamaOk && modelOk && engineOk;
 
   return (
     <div className="mt-4 space-y-4">
@@ -103,7 +122,7 @@ export function ProjectSearchSetup({ projectId }: Props) {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-violet-400" />
-            Semantic search setup
+            {t("searchSetupTitle")}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -117,41 +136,57 @@ export function ProjectSearchSetup({ projectId }: Props) {
             <StatusPill
               ok={modelOk}
               loading={health.isLoading}
-              label="Model"
+              label={t("searchModel")}
               detail={health.data?.modelName ?? "nomic-embed-text"}
             />
+            {lance && lance !== "bundled" && (
+              <StatusPill
+                ok={engineOk}
+                loading={health.isLoading}
+                label={t("searchEngine")}
+                detail="LanceDB"
+              />
+            )}
             <StatusPill
               ok={indexedCount > 0}
               loading={status.isLoading}
-              label="Index"
+              label={t("searchIndex")}
               detail={
                 indexedCount > 0
-                  ? `${indexedCount} sources`
-                  : "empty"
+                  ? t("searchSources", { count: indexedCount })
+                  : t("searchEmpty")
               }
             />
           </div>
 
           {!ollamaOk && (
             <div className="rounded-md border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-300/90">
-              Ollama not running at <code>{health.data?.host ?? "127.0.0.1:11434"}</code>.
-              Install from{" "}
-              <a
-                href="https://ollama.com/download"
-                target="_blank"
-                rel="noreferrer"
-                className="underline"
-              >
-                ollama.com/download
-              </a>
-              {" "}then refresh.
+              {t.rich(
+                "searchOllamaDown",
+                { host: health.data?.host ?? "127.0.0.1:11434" },
+                {
+                  code: (c) => <code>{c}</code>,
+                  a: (c) => (
+                    <a
+                      href="https://ollama.com/download"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      {c}
+                    </a>
+                  ),
+                },
+              )}
             </div>
           )}
 
           {ollamaOk && !modelOk && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
-                Model <code>nomic-embed-text</code> not installed (~274 MB).
+                {t.rich("searchModelMissing", undefined, {
+                  code: (c) => <code>{c}</code>,
+                })}
               </p>
               <Button
                 size="sm"
@@ -159,10 +194,30 @@ export function ProjectSearchSetup({ projectId }: Props) {
                 disabled={installMutation.isPending}
               >
                 {installMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-                Install model
+                {t("searchInstallModel")}
               </Button>
               {installProgress && (
-                <InstallProgressBar progress={installProgress} />
+                <InstallProgressBar progress={installProgress} pulling={t("searchPulling")} />
+              )}
+            </div>
+          )}
+
+          {!engineOk && (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">{t("searchEngineMissing")}</p>
+              <Button
+                size="sm"
+                onClick={() => engineMutation.mutate()}
+                disabled={engineMutation.isPending}
+              >
+                {engineMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
+                {t("searchEngineDownload")}
+              </Button>
+              {engineProgress && (
+                <InstallProgressBar progress={engineProgress} pulling={t("searchPulling")} />
+              )}
+              {engineMutation.error && (
+                <p className="text-xs text-destructive">{(engineMutation.error as Error).message}</p>
               )}
             </div>
           )}
@@ -173,14 +228,16 @@ export function ProjectSearchSetup({ projectId }: Props) {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">Index</p>
+                    <p className="text-sm font-medium">{t("searchIndex")}</p>
                     <p className="text-xs text-muted-foreground">
                       {status.data?.lastIndexedAt
-                        ? `Last indexed ${formatDistanceToNow(
-                            new Date(status.data.lastIndexedAt),
-                            { addSuffix: true },
-                          )}`
-                        : "Never indexed"}
+                        ? t("searchLastIndexed", {
+                            when: formatDistanceToNow(
+                              new Date(status.data.lastIndexedAt),
+                              { addSuffix: true, locale: t.locale === "es" ? es : undefined },
+                            ),
+                          })
+                        : t("searchNeverIndexed")}
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -191,7 +248,7 @@ export function ProjectSearchSetup({ projectId }: Props) {
                       disabled={indexMutation.isPending}
                     >
                       {indexMutation.isPending && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-                      Index
+                      {t("searchIndexButton")}
                     </Button>
                     <Button
                       size="sm"
@@ -199,7 +256,7 @@ export function ProjectSearchSetup({ projectId }: Props) {
                       onClick={() => indexMutation.mutate("full")}
                       disabled={indexMutation.isPending}
                     >
-                      Full reindex
+                      {t("searchFullReindex")}
                     </Button>
                     <Button
                       size="sm"
@@ -216,13 +273,13 @@ export function ProjectSearchSetup({ projectId }: Props) {
                   <div className="rounded-md border border-border/50 bg-muted/30 p-3 text-xs">
                     <div className="font-medium mb-1 flex items-center gap-1.5">
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                      Indexing complete ({indexMutation.data.durationMs} ms)
+                      {t("searchIndexingComplete", { ms: indexMutation.data.durationMs })}
                     </div>
                     <div className="grid grid-cols-4 gap-2 text-muted-foreground">
-                      <Stat label="Scanned" value={indexMutation.data.scanned} />
-                      <Stat label="Embedded" value={indexMutation.data.embedded} />
-                      <Stat label="Skipped" value={indexMutation.data.skipped} />
-                      <Stat label="Removed" value={indexMutation.data.removed} />
+                      <Stat label={t("searchStatScanned")} value={indexMutation.data.scanned} />
+                      <Stat label={t("searchStatEmbedded")} value={indexMutation.data.embedded} />
+                      <Stat label={t("searchStatSkipped")} value={indexMutation.data.skipped} />
+                      <Stat label={t("searchStatRemoved")} value={indexMutation.data.removed} />
                     </div>
                   </div>
                 )}
@@ -241,7 +298,11 @@ export function ProjectSearchSetup({ projectId }: Props) {
                         variant="outline"
                         className="text-[10px]"
                       >
-                        {c.sourceType}: {c._count} ({c._sum.chunkCount ?? 0} chunks)
+                        {t("searchCountChunks", {
+                          type: c.sourceType,
+                          n: c._count,
+                          count: c._sum.chunkCount ?? 0,
+                        })}
                       </Badge>
                     ))}
                   </div>
@@ -257,27 +318,27 @@ export function ProjectSearchSetup({ projectId }: Props) {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
               <Search className="h-4 w-4" />
-              Search
+              {tc("search")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {status.data && status.data.counts.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {Array.from(new Set(status.data.counts.map((c) => c.sourceType))).map(
-                  (t) => {
-                    const active = activeFilters.includes(t);
+                  (type) => {
+                    const active = activeFilters.includes(type);
                     return (
                       <button
-                        key={t}
+                        key={type}
                         type="button"
-                        onClick={() => toggleFilter(t)}
+                        onClick={() => toggleFilter(type)}
                         className={`rounded-full border px-2 py-0.5 text-[10px] transition ${
                           active
                             ? "border-violet-500/40 bg-violet-500/15 text-violet-200"
                             : "border-border bg-muted/30 text-muted-foreground hover:bg-muted/60"
                         }`}
                       >
-                        {t}
+                        {type}
                       </button>
                     );
                   },
@@ -288,7 +349,7 @@ export function ProjectSearchSetup({ projectId }: Props) {
                     onClick={() => setActiveFilters([])}
                     className="rounded-full px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
                   >
-                    clear
+                    {t("searchClearFilters")}
                   </button>
                 )}
               </div>
@@ -304,16 +365,16 @@ export function ProjectSearchSetup({ projectId }: Props) {
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask about your code, docs or features..."
+                placeholder={t("searchPlaceholder")}
                 className="flex-1"
               />
               <SimpleSelect
                 size="sm"
                 className="w-auto text-xs"
-                aria-label="Results per category"
+                aria-label={t("searchResultsPerCategory")}
                 value={String(k)}
                 onChange={(v) => setK(Number(v))}
-                options={[4, 8, 12, 20, 30, 50].map((n) => ({ value: String(n), label: `${n} / cat` }))}
+                options={[4, 8, 12, 20, 30, 50].map((n) => ({ value: String(n), label: t("searchPerCategory", { n }) }))}
               />
               <Button
                 type="submit"
@@ -323,7 +384,7 @@ export function ProjectSearchSetup({ projectId }: Props) {
                 {searchMutation.isPending ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  "Search"
+                  tc("search")
                 )}
               </Button>
             </form>
@@ -336,13 +397,13 @@ export function ProjectSearchSetup({ projectId }: Props) {
 
             {groups && (
               <div className="space-y-4">
-                <BucketSection title="Repositories" hits={groups.repos} />
-                <BucketSection title="Conversations" hits={groups.conversations} />
-                <BucketSection title="Project data" hits={groups.projectData} />
+                <BucketSection title={t("searchBucketRepos")} hits={groups.repos} />
+                <BucketSection title={t("searchBucketConversations")} hits={groups.conversations} />
+                <BucketSection title={t("searchBucketProjectData")} hits={groups.projectData} />
                 {groups.repos.length === 0 &&
                   groups.conversations.length === 0 &&
                   groups.projectData.length === 0 && (
-                    <p className="text-xs text-muted-foreground">No results.</p>
+                    <p className="text-xs text-muted-foreground">{t("searchNoResults")}</p>
                   )}
               </div>
             )}
@@ -383,7 +444,13 @@ function StatusPill({
   );
 }
 
-function InstallProgressBar({ progress }: { progress: InstallProgress }) {
+function InstallProgressBar({
+  progress,
+  pulling,
+}: {
+  progress: InstallProgress;
+  pulling: string;
+}) {
   const pct =
     progress.total && progress.completed
       ? Math.min(100, Math.floor((progress.completed / progress.total) * 100))
@@ -391,7 +458,7 @@ function InstallProgressBar({ progress }: { progress: InstallProgress }) {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-        <span>{progress.status ?? "pulling..."}</span>
+        <span>{progress.status ?? pulling}</span>
         {pct !== null && <span>{pct}%</span>}
       </div>
       <div className="h-1 w-full rounded bg-muted">
@@ -436,6 +503,7 @@ function BucketSection({ title, hits }: { title: string; hits: SearchHit[] }) {
 }
 
 function SearchResult({ hit }: { hit: SearchHit }) {
+  const t = useT("projects");
   return (
     <div className="rounded-md border border-border/50 bg-muted/20 p-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -461,7 +529,7 @@ function SearchResult({ hit }: { hit: SearchHit }) {
         {hit.snippet}
       </pre>
       <div className="mt-1 text-[10px] text-muted-foreground">
-        score {hit.score.toFixed(3)}
+        {t("searchScore", { score: hit.score.toFixed(3) })}
       </div>
     </div>
   );

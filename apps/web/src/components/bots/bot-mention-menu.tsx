@@ -5,6 +5,7 @@
 // reading the message hands that part to them (lib/bot-mentions.ts).
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
+import { useT } from "@/i18n/provider";
 import { cn } from "@/lib/utils";
 import type { BotListItem } from "@/services/bots";
 
@@ -19,11 +20,12 @@ export function MentionMenu({
   onHover: (i: number) => void;
   onPick: (b: BotListItem) => void;
 }) {
+  const t = useT("bots");
   if (options.length === 0) return null;
   return (
     <div
       role="listbox"
-      aria-label="Teammates"
+      aria-label={t("mentionMenuLabel")}
       className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 shadow-lg"
     >
       {options.map((b, i) => (
@@ -44,7 +46,7 @@ export function MentionMenu({
           <BotAvatar shape={b.shape} color={b.color} size={20} />
           <span className="shrink-0 text-[13px] font-medium">{b.name}</span>
           <span className="min-w-0 truncate text-[12px] text-muted-foreground">
-            {b.kind === "nexus" ? "Project chat" : b.role?.trim() || "Bot"}
+            {b.kind === "nexus" ? t("mentionProjectChat") : b.role?.trim() || t("mentionBot")}
           </span>
         </button>
       ))}

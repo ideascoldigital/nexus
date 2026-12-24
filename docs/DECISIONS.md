@@ -44,6 +44,7 @@ ADR-lite log. One entry per decision: context → decision → consequences. App
 **Context:** spec 11-bun-distribution evaluated compiling everything with Bun.
 **Decision:** Bun cannot produce a working single binary for Next (SSR/RSC/middleware). We bundle Node + the built Next server as a Tauri sidecar (:3030), DB in `~/.nexux/nexux.db`, process killed on exit.
 **Consequences:** the native bundle is larger; native dev uses :3100 with no sidecar.
+**Update (2026-12-21):** Bun 1.5 compiles Next's standalone server into one executable; see D-141. The sidecar stays Node until that is decided.
 
 ## D-08 — Telegram via long-polling, no webhook
 
@@ -541,7 +542,7 @@ Answering a blocked run is deliberately *not* in the surface. `nexux_activity` r
 **Three things the implementation forced, each a bug found by running the generated shell rather than matching its text:**
 
 - `renderRepoSetup` is also run standalone by the retry action, where the bootstrap preamble is not in scope — so it re-emits the helpers, and declares a `nexus_bootstrap_fatal` fallback only `if ! declare -f`, so the bootstrap's own version (which writes the marker the host polls) is never replaced.
-- `date +%s%3N` is GNU-only. BSD `date` does not expand `%N` and returns the seconds with a literal `3N` glued on — a string that is not a number, which every arithmetic use of it then fails on. `nexus_millis` falls back to whole seconds: coarse, not wrong.
+- `date +%s%3N` is GNU-only. BSD `date` does not expand `%N` and returns the seconds with a literal `3N` glued on — a string that is not a number, which every arithmetic use of it then fails on. `nexus_millis` falls back to whole seconds: coarse, not wrong. Later (2026-12-16) it reads `/proc/uptime` first on Linux, a clock NTP cannot step: the wall clock once made a step on a CI runner read as shorter than the step inside it.
 - Timing variables are `local` inside the helper rather than assigned at the call site. The sites nest (a repo section runs inside the repo setup block), and a bare global would be overwritten by an inner step before the outer one read it — producing a *plausible* duration rather than an error.
 
 **Two defects fixed in passing.** `parseBootstrapLog` derived `complete` from `/bootstrap finished/` over the tail, but the failing branch prints `bootstrap FAILED`, which does not match — so a bootstrap that had already failed read as still running and the log viewer polled forever, while the health strip (reading the markers) already knew. Completion now comes from the marker files, with `failed` as a separate field: *finished* and *succeeded* are two questions, and the old field answered neither reliably. The log is untrusted text anyway — a repo's own build output can print "bootstrap finished", and used to be believed. The marker query also needed `|| true`: a missing marker is the normal case mid-run, and `test -f` failing would otherwise become the exit status of the whole command, so `execRemote` would report a failed read and hide the log behind an error about a file that is absent on purpose.
@@ -1352,3 +1353,164 @@ Two things the first real use turned up. The section was headed by the team's **
 - **What that freedom rests on is owning all of it**, and that is the thing to guard. The day an outside pull request is merged, that code belongs to its author; put it in the closed app afterwards and we are the ones infringing. So the check is not "don't import `@nexux/*`" — it is **no outside pull request merged without the CLA agreed to first**. Today there are none, so we start clean.
 
 **Not done:** `CLA.md` is a draft on the Apache ICLA's shape and has not been read by a lawyer — good enough to ask for today, worth an hour of one before the project depends on it. Nothing checks that a pull request agreed to it; that check is a person reading, until there are enough PRs to automate it. AGPL §13 binds whoever *operates* a modified Nexus for other people — on the rental plan that is the customer, not Ideascol, so it does not land on us.
+
+## D-129 — A message between bots waits for its computer instead of being lost (2026-12-16)
+
+**Context:** the user had to repeat instructions to their first real team. Reading its 85 messages against the log: three handoffs and three routines were dropped because Docker was off when they were sent, and only `native.log` said so — the lead then told the user it was waiting for an answer to a question nobody had received. Starting Nexus before Docker also marked four sleeping computers as gone while their containers were still there, so every bot lost its memory. And the team had been installed with every bot's work under `job`, a key the parser ignored: five bots with no role.
+
+**Decision:**
+- **What nobody is there to send again is held** (`enqueueBotPrompt(…, { hold: true })`): handoffs, answers going back, routines. A held run is a `queued` one on a session with no computer up, its `error` saying what it waits for — no new status or table, so the chat, Cancel and the routine's "already pending" check work as they were. The minute tick (`deliverHeldRuns`) tries again, and any other start of that computer takes them too, oldest first.
+- **What a person sends still fails at once.** They are there to read why, and an approved card goes back to pending rather than leaving hours later.
+- **A daemon that does not answer is not an empty one.** `listBotContainers` returns null for "no answer", and `planRecovery` keeps those computers asleep. Queued work survives a Nexus restart the same way.
+- **The team format is strict.** An unknown key is an error naming it, and installing from a chat refuses a bot with neither role nor instructions.
+
+**Not done:** a team has no shared place for facts every bot needs (the account, the sheet); the touch prompt asks for a "Toques" tab a store may not have; touch cards have no batch, hours or pace.
+
+## D-130 — A team has an order, and each bot wakes the next (2026-12-16)
+
+**Context:** the lead of the first real team wrote to its four bots at once — "when the Redactor finishes, review". Each one looked right then, found nothing, and ended; three were done before the first had searched anything. The Redactor later left 13 messages "ready for the Revisor" and told nobody. The user was the one moving work along.
+
+**Decision:**
+- **`chain` in the team's definition**, the bots' names in order. A list and not a `next` per bot: it cannot loop, it reads in one line, and a sentence in the team's chat sets it (`nexux_update_team`). A team without one works as before, and its chat offers to set it.
+- **The bot says when there is work to pass, with the handoff it already knew.** Nexus cannot tell from outside whether a turn left something ready, and waking the next one after every reply would spend a computer on "nothing to do". The reminder goes with every message, with the block written out, because a resumed chat follows its history more than its instructions (D-110).
+- **A step forward spends no hop.** Four hops did not reach the end of a four-bot team started through its chat. Going back still spends one, so a reviewer and a writer cannot bounce forever.
+- **Names stay true:** renaming a bot renames it in the definition, a deleted one is skipped, and a handoff looks in the sender's own team first, since two teams can each have a "Revisor".
+
+**Not done:** it is the bot's word — one that forgets the block leaves the chain waiting, and nothing notices. The team's chat still cannot see what its bots are doing.
+
+## D-131 — The project panel's Files edits, and its Preview needs no tunnel (2026-12-16)
+
+**Context:** in a project chat, Files was a read-only drill-down that swapped the folder for the file, its filter only saw one folder, and Preview only showed a sandbox's public Cloudflare tunnel — empty without a sandbox, and empty with one whenever the tunnel had not opened.
+
+**Decision:**
+- **CodeMirror, not Monaco**: it loads each language on demand from the file's name and weighs a fraction; the panel is a side surface, not an IDE.
+- **A save carries the version it read** (mtime and size), and a changed file is refused (409) rather than overwritten: the chat edits the same files at the same time. The surface offers "reload theirs" or "overwrite with mine"; while a file is open and untouched it follows the disk.
+- **Search on the server**: `git grep` on this Mac (ignored files left out, a walk when it is not a checkout), `grep -r` in the sandbox, both literal and case-insensitive; secrets are filtered out of names and hits as they are from reads.
+- **The sandbox is written through stdin** (`execRemote`'s `input`), as the agent user and only under `/opt/nexus`: an argument would cap a file at the kernel's 128 KB per argument, and root would leave root-owned files the dev servers cannot touch.
+- **Preview in a sandbox is the browser inside it** (spec 23), started when Preview opens: it needs no public URL, and `localhost` there is the app's own. On this Mac it is an iframe with an address bar, sandboxed without top navigation so a page cannot take Nexus away.
+
+**Not done:** a page that refuses to be framed (`X-Frame-Options`, `frame-ancestors`) stays blank on this Mac — "open in your browser" is the way out. Files cannot create, rename or delete files yet.
+
+## D-132 — Dependencies wait a month, except to fix a critical (2026-12-16)
+
+**Context:** a compromised release is usually caught and pulled within days, and an audit that pulls the newest of everything takes those days' risk on every package it touches.
+
+**Decision:**
+- **`minimumReleaseAge: 43200`** (30 days) in `pnpm-workspace.yaml`: pnpm resolves nothing published in the last month, for an install, an add or an update.
+- **A critical advisory whose only fix is newer** goes in `minimumReleaseAgeExclude` by exact version (today `cross-spawn@7.1.2`), so the exception covers that release and nothing after it; drop the line once the version is a month old.
+- **Fixes stay within each dependency's major.** A transitive one moves major only where its parent's range allows it (`@hono/node-server` 2 under the MCP SDK's `^1.19.9 || ^2.0.5`).
+
+**Not covered:** Bun, which compiles the macOS and Linux server and is pinned in CI, not resolved by pnpm (D-141).
+
+**Not done:** `effect` (high, pinned by every Prisma 7) and `minimatch` 10 under `shadcn`'s `ts-morph` (moderate) wait for releases that are a month old or a new major.
+
+## D-133 — A team's cards are approved from its chat, and a bot opens one computer at a time (2026-12-17)
+
+**Context:** with the Ventas ObraEnVivo team, the team's chat kept answering "open the Enviador's screen and approve the card", so every approval was a trip to another bot. And approving seven touches right after Docker came back opened two computers for the Enviador at once: both found no computer up, both made one on the same Chromium profile, the second never exposed DevTools, and the six messages queued on it ended in error.
+
+**Decision:**
+- **The team's chat shows its teammates' open cards** (touches and emails, last 7 days), under "Waiting for your OK". Each card is still the teammate's, and acts through the teammate's own `/touch` and `/mail` routes: only where the tap happens changes, not the gate. The chat is told so every turn, and that "ok" in the chat approves nothing.
+- **Opening a bot's computer is single-flight per bot** (`lib/single-flight.ts`) — the check-then-create in `openBotSession` ran concurrently for each approval, the minute tick and a routine. In-process only: two Nexus processes on one Docker are not covered.
+- **The screen shows the session that is up**, not the newest one: a woken computer keeps its old `createdAt`, so a newer one that failed was covering a ready one. The active sessions are read apart from the latest, not picked from a window of recent rows.
+- **A boot that fails hands its queued runs to the bot's computer that is up**, when there is one, instead of ending them in error with it.
+- **One Chromium per profile, enforced twice.** Before starting or waking a computer, Nexus puts to sleep any of the bot's containers still running that no session holds (`strayBotComputers`, by name prefix: it covers a second Nexus on the same Docker, which the in-process lock does not). And the bot image no longer removes Chromium's `SingletonLock` blindly before every launch: a foreign lock is cleared at boot (left by a previous computer), but once running, a lock held by another hostname stops it with "Browser profile in use by another computer (<host>)" within ~10 s, instead of a second Chromium over the profile — which could corrupt its sign-ins — or two minutes waiting on a dialog nobody sees. The image changes with it, so every bot gets a new computer once; sign-ins live in the mounted profile and stay.
+- **Touches are approved in one go too (D-126's batch, now for every channel).** Two or more touches in a reply come as one list; a row opens in place to edit; one approval schedules them at the channel's pace and the minute tick hands them to the bot one at a time (`fireDueTouches`). A scheduled one can still be discarded until it leaves. Unlike email, a due touch whose computer cannot start is *held* (it waits in the bot's chat) rather than handed back to be approved again. The warning says what gets a WhatsApp number marked, in order of weight: being reported or blocked, texts that read alike, and only then the pace. Handing them over one per tick also removes the burst of enqueues that set off the double computer.
+
+**The pause is editable.** With a window and no `pause_between_actions`, a batch is spread over the channel's hours and clamped to one every 30 minutes, so eleven touches take five hours. The pause is now one of the numbers the team's sheet and its chat (`nexux_update_team`, `LimitEdit.pause`) can change: "5m", "90s" or "3-6m", empty to go back to the hours, at most 2 h. The [1 min, 30 min] clamp still applies to whatever is written, so a pause cannot turn the channel into a burst.
+
+## D-134 — The UI speaks English and Spanish, with no i18n library (2026-12-17)
+
+The web UI is translated: English is the default, Spanish is one click away in Settings → Appearance → Language.
+
+- **Own layer, not next-intl.** `src/i18n/` is a few files: flat dictionaries per namespace (`messages/en/<ns>.ts` is the source; `messages/es/<ns>.ts` is typed `typeof en`, so tsc refuses a missing or extra key), `useT(ns)` for client components, `getT(ns)` for server ones, `translator(locale, ns)` elsewhere. Plurals are `{ one, other }` objects picked with `Intl.PluralRules`; inline markup is `<tag>…</tag>` rendered by `t.rich`. A library would have brought a build plugin, locale routing we do not want in a local app, and a version that has to wait a month (D-132) for what is about a hundred lines.
+- **A cookie, not localStorage.** The root layout reads `nexus-locale` and renders in that language, so nothing flips after hydration. It is per device, like the appearance settings. Changing it re-renders the client at once and refreshes the server components.
+- **One namespace per area** (`bots`, `teams`, `botPanel`, `sandboxes`, `projects`, `settings`, `features`, `integrations`, `layout`, plus `common`): the UI was converted in parallel, one owner per file, without conflicts. `i18n.test.ts` checks what tsc cannot: every Spanish message has the same `{placeholders}` and `<tags>` as its English one, and none is empty.
+- **Spanish:** neutral, "tú". The settings screen is "Ajustes" everywhere. bot, sandbox, PR, commit, skill, workspace and log stay as developers say them.
+
+**Not translated, on purpose:** what comes from the server (API error messages, statuses and labels built in `src/lib/` that the server and tests share, such as `describeCron`, `lib/connectors.ts` catalog text, `lib/bot-channels` labels, `HOST_SIZES`); prompts and messages sent to bots and LLMs; values stored in the database (default phase names like "Imported from GitHub", the "New project" name the assistant checks for). What a bot writes is up to the bot. These can move to keys later, one helper at a time.
+
+## D-135 — More themes, quick actions in ⌘K, and updates seen within 15 minutes (2026-12-17)
+
+- **A palette per mode, not a list of themes.** The mode (dark, light, system) stays what it was; each mode now has its palette: dark — Nexus, Midnight, Dim, Forest, Ember, Black; light — Nexus, Paper, Mist, Sage, Lilac. Two choices instead of one long list keeps "system" meaningful: the OS switches between *your* dark and *your* light. They live in localStorage like the rest of the appearance (`nexux:theme-dark`, `nexux:theme-light`) and the boot script puts them on `<html>` (`data-dark-theme`, `data-light-theme`) before first paint.
+- **Derived, not hand-picked.** Every palette is one surface (lightness, chroma, hue) and one accent, with the same steps for card, muted, border, input and sidebar, so a new one is as legible as the defaults. The blocks in globals.css are `html.dark[data-dark-theme=…]`, which outranks `.dark:has(.bots-ui)`, so they reach the bots view too. The swatches in `lib/appearance.ts` repeat each block's first colors and `appearance.test.ts` keeps the two in step.
+- **Picking a palette brings its mode along** when the mode is pinned to the other one (choosing Forest while in light switches to dark); under "system" the OS still decides.
+- **⌘K quick actions:** switch light/dark, "Change theme…" and "Change language…" pages (⌫ on an empty field goes back), and, once something is typed, every palette and language by name. The theme page stays open so the next palette can be tried while the last one shows.
+- **The auto-updater checks every 15 minutes, not every hour.** A release published just after an hourly check went unseen for most of an hour, which reads as "the update never came". Four unauthenticated GitHub calls an hour are still far under the 60/h limit; the status bar's cache of the latest release is 10 minutes, down from 30.
+
+## D-136 — A bot moves in and out of a team; a project's chat can be a member (2026-12-17)
+
+`Bot.teamId` was written only at install and capture, so a team was frozen at the bots it came with. Now any bot moves: in, to another team, or out (`PUT /api/bots/:id/team`, the "Team" field on a bot's and a project chat's settings, "Add a bot…" and the × on the team's sheet). It is one feature, not a "project bot joins a team" special case.
+
+- **Only the grouping moves.** The bot keeps its computer, its chat and its sign-ins — the same reason deleting a team leaves its bots. Leaving takes it out of the old team's work order (`withoutMember`); an order left with one bot is dropped.
+- **What membership gives:** the inbox groups it; handoffs by name find it first; it can go in the work order (`chain` edits now resolve against the live members, not only the ones installed); its cards show in the team's chat; the team's limits apply.
+- **Refused, as codes the UI says in its language** (`membershipProblem`): the team's own chat (it *is* the team); a chat that built nothing yet (joining would turn it into a team's chat); another workspace; a name the team already has, case aside (handoffs and the order go by name); the only bot holding the channel session (the team would lose its channel). The holder when another bot can take the channel is not refused but asked (409, `confirmed`).
+- **A project's chat joins as a member.** It goes in the order and gets the member's chain note, never the team chat's (`isTeamChat` is now "a Nexus chat in a team that is not a project's": the old `kind === "nexus" && teamId` would have handed it the lead's notes, the teammates' approval cards and the right to change the team's numbers without naming it). It cannot hold the browser channel (`channelBotOf` skips chats and assistants) and is not exported.
+- **Export leaves every chat out.** It used to write the team's own chat as a computer bot named after the team; a team's chat is made again on install, and a project's belongs to a project the reader does not have.
+- Installing a team from a project's chat no longer renames that chat and moves it into the team: only a chat that belongs to nothing yet becomes the team's chat (D-127).
+
+## D-137 — A project's chat has conversations, each with a place to work (2026-12-19)
+
+A project's chat was one long thread: every task piled on the same Claude session, and two tasks could not run at once. Now the chat holds conversations (`BotConversation`, spec 44): each has its own Claude session, its own queue and a place where it works. The chat itself stays the project's single bot; only what happens inside it is split.
+
+- **Nexus never switches the user's branch.** The first open conversation works in the user's checkout as it is; each other one gets a git worktree under the data dir on `nexus/<slug>-<idtail>`, with its own PORT from 3001. Done removes the worktree when it is clean and keeps it when not; the branch always stays.
+- **One queue per conversation, at most 3 running per chat.** A long task in one conversation no longer blocks a question in another; the cap keeps the Mac usable.
+- **Places are `host | sandbox | computer | civo | aws`, plus a Docker endpoint.** Clouds are two kinds, not one with a provider field, because the user picks "Civo" or "AWS", not "cloud". Unavailable places stay in the menu with the reason (needs Docker, not answering, needs a key, needs Terraform) and paid ones say they cost money.
+- **The default comes from the creation chat's answer.** When the user says where the project should run, the chat saves it with `nexux_set_conversation_place`; the chip's "Use it for new conversations" changes it later. No separate question and no settings field: the place is chosen where it is used.
+- **A place other than this Mac is a dedicated sandbox per conversation**, muted for Telegram and Slack (it is not a team bot), driven through its dev console (`enqueueDevPrompt`, `runClaudeTask` inside the sandbox — never headless Claude on the host). Its memory is the sandbox's dev session. Done destroys the sandbox, so a finished conversation costs nothing.
+- **Moving never strands work.** A conversation moves only when no run is queued or going, and not while its worktree has uncommitted changes or its branch has commits no other branch or remote holds (`worktreeUnshared`). Nexus never pushes for the user. After a move the Claude session starts over and the next message carries a recap and the branch to work on.
+- **"With screen" is a sandbox with spec 23's browser, not a bot computer.** It is launched with the browser session forced on (Xvfb, Chromium, noVNC); Claude is told to drive it with `agent-browser --cdp 9222`, and the Screen button opens Details → Preview → Sandbox on that conversation's sandbox. It runs on this Mac only for now.
+- **Repos with no clone URL stay on this Mac.** They are bind-mounted from the user's folder, so a sandbox place would edit the user's files from inside a container; those places are refused for them.
+
+## D-138 — A web page is not a way into a dashboard with no login (2026-12-19)
+
+**Context:** the dashboard has no authentication (D-34, SECURITY.md): reaching the port is the permission. A browser breaks that, because a page from any site can send requests to a port on this machine. A security review found a shell one `new WebSocket("ws://localhost:3002")` away, 175 writing routes that took a `text/plain` POST from any site, no Host check outside the 12 routes behind `localRequestRejection`, and `gray-matter` evaluating a `---js` block of a SKILL.md fetched from any GitHub repo by a GET route.
+**Decision:** four changes, none of them a login.
+
+- **One guard in front of `/api`** (`proxy.ts`, `lib/request-guard.ts`). Host must be loopback, an IP address, the host of `NEXUX_WEB_ORIGIN` or a name in `NEXUX_ALLOWED_HOSTS`: a name is what DNS rebinding rebinds, an address cannot be. A write a browser sends from another site is refused (`Sec-Fetch-Site`, or `Origin` against `Host` where the browser sends no fetch metadata — plain http on a tailnet address); so is a read that is not the user's own navigation, which leaves OAuth callbacks working. `/api/mcp`, `/api/health` and `/api/version` are outside it, and the bots' token-guarded tool routes skip the Host check because a bot's computer reaches them as `host.docker.internal`.
+- **The terminal server** listens on `127.0.0.1` unless `NEXUX_TERMINAL_BIND` says otherwise (the Docker image sets `0.0.0.0`; there the published port decides), and a shell upgrade needs a per-process token from `/api/terminal/info` plus the dashboard's Origin. The token lives on `globalThis`, not in the environment, so child processes do not inherit it.
+- **Front matter is YAML or JSON** (`lib/frontmatter.ts`): a `---js` block yields no data instead of being evaluated. Every parse goes through it.
+- **`next dev` and `next start` bind `127.0.0.1`**; Next's default is every interface.
+
+**Consequences:** a request with neither `Origin` nor `Sec-Fetch-Site` comes from no browser and still passes, so this does not stop a bot's computer that forges `Host`, a remote daemon's relay (its Host is an address), or any local program — those need the bots moved to a listener or token of their own. `localRequestRejection` stays on its 12 routes: it also insists on loopback, which the guard cannot for a tailnet install. Opening Nexus by a name (MagicDNS, a reverse proxy) now needs that name in `NEXUX_WEB_ORIGIN` or `NEXUX_ALLOWED_HOSTS`. Host provisioning writes the host's MagicDNS name and its first label there (VM bootstrap and Docker-endpoint hosts alike), read from `tailscale status` before the app starts; a host created before this keeps answering on its address only until it is provisioned again, because an update swaps the image and not its compose file. With `pnpm dev` on Linux, a bot's container no longer reaches the app through the Docker bridge, as was already the case for the native app.
+
+## D-139 — A bot is deactivated, not hidden; a team's chat heads its team; a conversation is named once (2026-12-19)
+
+**Context:** four reports from one session of use. A bot that is not needed for a while could only be deleted, and its routines kept lighting the inbox. A team's own chat (D-127) moved up and down its section with every routine of its teammates. A project's first conversation — the creation chat, adopted with its history — was renamed by the next thing said in it, the answer to a choices block ("Run it on this Mac (your own setup)"), so a later "New conversation" read as the chat having split in two. And the Preview panel stayed blank on any public site, with no word why.
+**Decision:**
+
+- **`Bot.disabledAt`** (migration `20261220000000_bot_disabled`), set from `PATCH /api/bots/:id` with `{ disabled }`. It is on the server and not in browser storage like the fold of a team, because it changes what the bot does: `fireDueRoutines` skips it and its computer is put to sleep. The inbox lists deactivated bots under one folded heading at the foot (`splitDisabled`), and they never count towards how it groups. A message written to one is still answered: deactivating is about noise, not a lock.
+- **The team's chat comes first in its section** (`leadFirst` in `lib/bot-groups`), with a crown beside its name. Recency still orders the rest.
+- **A conversation is named by its first visible message only** (`touchConversation`): one with history and no title stays "First conversation" until it is renamed by hand.
+- **Preview asks before it frames a public page** (`POST /api/preview/frameable`, `lib/preview-frame`): the server reads the page's `X-Frame-Options` and `frame-ancestors`, which a page cannot read across origins, and the panel says the site refuses and offers the system browser. It answers one boolean, for public addresses only, behind `localRequestRejection`. A site typed bare now goes over https.
+
+**Consequences:** the panel still cannot show a site that forbids framing — that takes a webview of its own in the desktop shell, not a frame. A routine missed while its bot was deactivated fires once when it is activated, as one missed while Nexus was off does. Conversations already named after a button keep that name until renamed.
+
+## D-140 — Preview shows a site in a window of the shell's, laid over the panel (2026-12-19)
+
+**Context:** Preview is a frame in the page, and a frame cannot show a site that forbids framing (D-139 made the panel say so). Showing it takes a webview the shell owns.
+**Decision:** in the desktop app on macOS, a public address opens in a borderless window (`preview`, `apps/native/src-tauri/src/preview.rs`) tied to the main one and laid exactly over the panel. Local addresses keep the frame, which already works for them. The page owns the placement (`lib/native-preview.ts`): every 120 ms it reports the address and the panel's rectangle, times the zoom, and hides the window when the panel is hidden or when anything of the page — a menu, a dialog, a toast — lies over it, found with `elementFromPoint` at five points, because a window is always above the page. The shell tells the page where the visitor navigated (`window.__nexuxPreviewAt`) so the address bar follows. Three commands (`preview_show`, `preview_hide`, `preview_reload`), each with its own permission, granted to the app's own origin in `sidecar.json`.
+
+- **A window, not a second webview in the main window.** `Window::add_child` needs tauri's `unstable` feature, which also turns the app's own webview into a child of its window on every platform. A feature of one panel should not change how the whole app is hosted.
+- **One command to show, and one call at a time.** "Open", "go there" and "move" were separate commands at first; React's double mount in development told them in the wrong order and the window was made twice or never placed. `preview_show` carries address and rectangle together under a mutex, and the page queues its calls.
+- **Tied by hand through AppKit** (`objc2-app-kit`, already in the lock file through tauri). A child window is shown the moment it is attached, whatever `visible(false)` said, and AppKit lets go of it when it is ordered out, so hidden and shown through tauri it came back behind the main window. The shell attaches it with `addChildWindow:ordered:` to show it and detaches it before `orderOut:` to hide it. It is sized before it is placed: AppKit resizes a window about its bottom-left corner, so placed first its top landed off the panel until the next call (v0.5.42 opened that way).
+- **The first click acts** (`acceptFirstMouse` on both windows). The keyboard stays with one window at a time, so going from the site to Nexus or back the first click only woke the window. It is on for the main window too, which changes the whole app: a click on Nexus while another app is in front now acts on what it lands on.
+- **No IPC for the site.** Every capability names the `main` window; the preview's label is `preview`, so a page in it can call nothing. It may only navigate to http, https, about, blob and data.
+- **macOS only, and only in the desktop app.** A child window follows its parent there. On Windows it does not, and Wayland places no window at all; those, and Nexus opened in a browser — which is how a Nexus host is used — keep D-139's notice. That notice asks `/api/preview/frameable`, which was held to loopback requests and so answered 403 on a host; it acts on nothing of the machine, and the guard in front of every `/api` route is enough for it.
+
+**Consequences:** the window shares the app's cookie store, so a sign-in made in Preview lasts. A public site is not remembered as the panel's page: the next time Preview opens it starts from the project's running app, or empty. While a menu of Nexus covers any part of the panel the site is not shown. A page that changes its address without loading (a single-page app) does not move the address bar. No test exercises it beyond the pure rules (`screen_rect`, `site_url`, `panelRect`); it was looked at in `pnpm dev:native` on macOS at zoom 1.
+
+## D-141 — The dashboard compiles into one executable with Bun 1.5, through two shims (2026-12-21)
+
+**Context:** D-07 chose a Node sidecar because Bun could not make a working single binary of Next. Bun 1.5.0 added an ahead-of-time compiler (`bun compile`, experimental) that takes Next's standalone server; what still failed were two native modules: better-sqlite3 does not load in Bun (oven-sh/bun#4290), and node-pty loads but an interactive shell's output never arrives.
+**Decision:** `apps/web/scripts/compile-bun.ts` (`pnpm compile:bun`) builds the standalone server, copies it with `.next/static`, `public` and the migrations to a temporary folder, and compiles it with those embedded. A Bun plugin resolves `better-sqlite3` to `packages/db/src/better-sqlite3-bun.ts` (over `bun:sqlite`) and `node-pty` to `packages/terminal/src/node-pty-bun.ts` (over `Bun.Terminal`). See spec 11.
+
+- **Shims, not new dependencies.** Each covers only what its caller uses: the Prisma adapter and `migrate.ts` for sqlite, `terminal-server.ts` for the pty. Swapping Prisma's adapter for a Bun one would change every build to fix one.
+- **Only in the Bun build.** Node, `next dev` and the Tauri sidecar keep the real modules; nothing imports the shims but the plugin and their tests.
+- **The sqlite shim sets better-sqlite3's compiled-in defaults** (`foreign_keys = ON`, `busy_timeout` 5000, `cache_size = -16000`): without foreign keys Prisma's cascades silently stop deleting.
+- **Compiled from a copy that is then deleted**, so the executable cannot lean on the build tree — and without `NODE_PATH`, which pnpm sets to the workspace's store and Bun's resolver follows.
+- **An opt-in bundle, one shell.** `pnpm tauri:build --bun` merges `tauri.bun.conf.json` (sidecar `nexus-server`, no `sidecar/` resources); `lib.rs` launches `nexus-server` when the bundle has it and `node sidecar/start.js` otherwise. The default build, and so CI and releases, stay on Node.
+- **The executable stands in for `node -e`.** Nexus runs scripts on `process.execPath` (the MCP launcher, the WhatsApp server); an `--aot` executable has no Bun command line, so the entry evaluates `-e <code>` itself through `vm`.
+
+**Update (2026-12-22):** releases ship it on macOS and Linux (`release-native.yml` builds with `--bun`); Windows stays on Node, having no `Bun.Terminal`. Bun is what compiles the server, so it does not wait out D-132's month: it is pinned in CI (1.5.0) rather than resolved by pnpm, and a new Bun is a deliberate bump. Each macOS and Linux job starts the compiled server on an empty data folder before anyone publishes the draft.
+
+**Consequences:** a `--bun` bundle is 225 MB against Node's 917 MB, and its entry speaks `start.js`'s contract (`PORT=0`, `[nexux] listening on <port>`, `NEXUX_NATIVE`), pinned by `apps/native/tests/parity.test.ts`. `--aot` does not cross-compile, so each platform builds its own. `bun compile` is experimental. The executable is ~231 MB: sharp and libvips are left out (the native build sets `images.unoptimized`), and so is LanceDB's native module, which Settings downloads on demand from npm, checked against the lockfile's integrity (spec 11). It is macOS/Linux only, and a paused terminal buffers in memory instead of stopping the shell. The shims' tests run under Bun from the Node suite and skip without Bun >= 1.5.0; CI installs Bun 1.5.0, pinned, for them alone (`oven-sh/setup-bun`), so they also run on Linux.

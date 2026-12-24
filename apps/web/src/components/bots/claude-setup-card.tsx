@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Check, Copy, Loader2, Terminal } from "lucide-react";
 import { siClaude } from "simple-icons";
 
+import { useT } from "@/i18n/provider";
 import { looksLikeClaudeToken } from "@/lib/claude-setup";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,8 @@ export function ClaudeSetupCard({
   /** Token saved: send the failed message again. */
   onSaved: () => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +52,7 @@ export function ClaudeSetupCard({
         body: JSON.stringify({ provider: "claude", name: "Claude Code", token: token.trim() }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "Could not save the token");
+      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : t("claudeSetupSaveFailed"));
       setToken("");
       setDone(true);
       onSaved();
@@ -66,7 +69,7 @@ export function ClaudeSetupCard({
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/15">
           <Check className="h-3 w-3 text-emerald-400" />
         </span>
-        Claude Code is connected — sending your message again.
+        {t("claudeSetupConnected")}
       </div>
     );
   }
@@ -80,10 +83,9 @@ export function ClaudeSetupCard({
           </svg>
         </span>
         <div className="min-w-0">
-          <p className="text-[13.5px] font-semibold">Connect Claude Code to start</p>
+          <p className="text-[13.5px] font-semibold">{t("claudeSetupTitle")}</p>
           <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">
-            Nexus and your bots think with your Claude subscription. It takes one command — your message is waiting and goes out as
-            soon as it&apos;s connected.
+            {t("claudeSetupIntro")}
           </p>
         </div>
       </div>
@@ -92,7 +94,7 @@ export function ClaudeSetupCard({
         <li className="flex gap-3">
           <Step n={1} />
           <div className="min-w-0 flex-1">
-            <p>In a terminal on this Mac, run this and sign in:</p>
+            <p>{t("claudeSetupStep1")}</p>
             <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-border bg-background/60 py-1.5 pr-1.5 pl-2.5 font-mono text-[12px]">
               <Terminal className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="flex-1 select-all">{COMMAND}</span>
@@ -102,7 +104,7 @@ export function ClaudeSetupCard({
                 className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copied ? "Copied" : "Copy"}
+                {copied ? tc("copied") : tc("copy")}
               </button>
             </div>
           </div>
@@ -117,7 +119,7 @@ export function ClaudeSetupCard({
             }}
           >
             <p>
-              Paste the token it prints <span className="text-muted-foreground">(sk-ant-oat…)</span>:
+              {t.rich("claudeSetupStep2", undefined, { hint: (c) => <span className="text-muted-foreground">{c}</span> })}
             </p>
             <div className="mt-1.5 flex gap-2">
               <input
@@ -143,18 +145,18 @@ export function ClaudeSetupCard({
                 style={{ background: color }}
               >
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Connect
+                {t("claudeSetupConnect")}
               </button>
             </div>
             {token && !shapeOk && !error && (
-              <p className="mt-1 text-[11.5px] text-amber-400/90">That doesn&apos;t look like a setup-token token — check you copied all of it.</p>
+              <p className="mt-1 text-[11.5px] text-amber-400/90">{t("claudeSetupBadShape")}</p>
             )}
             {error && <p className="mt-1 text-[11.5px] text-destructive">{error}</p>}
           </form>
         </li>
       </ol>
       <p className="mt-3 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
-        Saved on this Mac, in Vault → AI providers. It goes straight there — never through the chat.
+        {t("claudeSetupFooter")}
       </p>
     </div>
   );

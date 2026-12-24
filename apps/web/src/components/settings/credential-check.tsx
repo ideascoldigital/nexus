@@ -9,10 +9,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { es } from "date-fns/locale";
 import { Check, Loader2, Minus, ShieldCheck, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import { CHECKABLE_PROVIDERS, type CredentialCheck } from "@/lib/credential-checks/types";
 import { checkCredential, type CloudCredentialSummary } from "@/services/sandbox";
 
@@ -22,6 +25,12 @@ const DOT: Record<CredentialCheck["status"], string> = {
   fail: "bg-destructive",
 };
 
+const STATUS_LABEL: Record<CredentialCheck["status"], Key<"settings">> = {
+  ok: "credCheckStatusOk",
+  warn: "credCheckStatusWarn",
+  fail: "credCheckStatusFail",
+};
+
 /** The dot and the button, for the credential's row. */
 export function useCredentialCheck(
   cred: CloudCredentialSummary,
@@ -29,6 +38,7 @@ export function useCredentialCheck(
   autoRun = false,
 ) {
   const qc = useQueryClient();
+  const t = useT("settings");
   const [open, setOpen] = useState(false);
   const run = useMutation({
     mutationFn: () => checkCredential(cred.id),
@@ -58,7 +68,17 @@ export function useCredentialCheck(
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="flex items-center"
-          title={`Last test: ${result.status}${cred.lastCheckedAt ? ` · ${formatDistanceToNow(new Date(cred.lastCheckedAt), { addSuffix: true })}` : ""}`}
+          title={
+            cred.lastCheckedAt
+              ? t("credCheckLastTestAgo", {
+                  status: t(STATUS_LABEL[result.status]),
+                  ago: formatDistanceToNow(new Date(cred.lastCheckedAt), {
+                    addSuffix: true,
+                    locale: t.locale === "es" ? es : undefined,
+                  }),
+                })
+              : t("credCheckLastTest", { status: t(STATUS_LABEL[result.status]) })
+          }
         >
           <span className={`h-2 w-2 rounded-full ${DOT[result.status]}`} />
         </button>
@@ -69,10 +89,10 @@ export function useCredentialCheck(
         className="h-6 px-2 text-xs"
         onClick={() => run.mutate()}
         disabled={run.isPending}
-        title="Ask the provider what this credential is and what it can do"
+        title={t("credCheckTestTitle")}
       >
         {run.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldCheck className="h-3 w-3" />}
-        Test
+        {t("credCheckTest")}
       </Button>
     </>
   ) : null;
@@ -86,6 +106,7 @@ export function useCredentialCheck(
 }
 
 export function CheckDetails({ result, error }: { result: CredentialCheck | null; error: string | null }) {
+  const t = useT("settings");
   if (error) return <p className="mt-2 text-xs text-destructive">{error}</p>;
   if (!result) return null;
   return (
@@ -93,16 +114,30 @@ export function CheckDetails({ result, error }: { result: CredentialCheck | null
       <div className="flex flex-wrap items-center gap-2">
         <span className={`h-2 w-2 rounded-full ${DOT[result.status]}`} />
         <span className="font-medium">
-          {result.status === "ok" ? "Works" : result.status === "warn" ? "Works, with gaps" : "Doesn't work"}
+          {result.unverified && result.status !== "fail"
+            ? t("credCheckUnverified")
+            : result.status === "ok"
+            ? t("credCheckWorks")
+            : result.status === "warn"
+              ? t("credCheckWorksWithGaps")
+              : t("credCheckDoesntWork")}
         </span>
         {result.identity && (
           <span className="text-muted-foreground">
-            as <span className="font-mono text-foreground">{result.identity}</span>
+            {t.rich("credCheckAs", { identity: result.identity }, {
+              id: (c) => <span className="font-mono text-foreground">{c}</span>,
+            })}
           </span>
         )}
         {result.expiresAt && (
           <span className="text-muted-foreground">
-            · expires {formatDistanceToNow(new Date(result.expiresAt), { addSuffix: true })}
+            ·{" "}
+            {t("credCheckExpires", {
+              when: formatDistanceToNow(new Date(result.expiresAt), {
+                addSuffix: true,
+                locale: t.locale === "es" ? es : undefined,
+              }),
+            })}
           </span>
         )}
       </div>

@@ -21,6 +21,12 @@ into sandboxes, and spend money on cloud providers.
   data directory as sensitive.
 - The only authenticated surface is the MCP API (`/api/mcp`), gated by
   `nxs_…` bearer tokens with scoped permissions.
+- "Reaching the port" is meant literally: a web page open in your browser is
+  not a way in. `/api` refuses requests another site sends and host names
+  Nexus is not served on (DNS rebinding), and the terminal server asks for a
+  per-process token and the dashboard's origin before opening a shell (D-138).
+  This is not a login: a program on the machine, or a client with no browser
+  that can reach the port, is still trusted.
 
 ## Supported versions
 

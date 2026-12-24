@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { downloadExport, MIN_PASSPHRASE } from "@/services/export";
 
 export function ExportProjectDialog({
@@ -34,6 +35,7 @@ export function ExportProjectDialog({
   projectName: string;
 }) {
   const { toast } = useToast();
+  const t = useT("projects");
   const [open, setOpen] = useState(false);
   const [template, setTemplate] = useState(true);
   const [includeConversations, setIncludeConversations] = useState(false);
@@ -54,13 +56,13 @@ export function ExportProjectDialog({
         includeConversations: template ? false : includeConversations,
         passphrase: !template && includeSecrets ? passphrase : undefined,
       });
-      toast({ title: "Export downloaded", description: filename });
+      toast({ title: t("exportDownloaded"), description: filename });
       setPassphrase("");
       setOpen(false);
     } catch (err) {
       toast({
-        title: "Export failed",
-        description: err instanceof Error ? err.message : "Export failed",
+        title: t("exportFailed"),
+        description: err instanceof Error ? err.message : t("exportFailed"),
         variant: "destructive",
       });
     } finally {
@@ -75,27 +77,22 @@ export function ExportProjectDialog({
         render={
           <Button variant="outline" size="sm">
             <Download className="h-3.5 w-3.5 mr-1.5" />
-            Export
+            {t("exportButton")}
           </Button>
         }
       />
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Export {projectName}</DialogTitle>
-          <DialogDescription>
-            One JSON file with this project&apos;s configuration. Import it from
-            Settings → Backup &amp; Migration on another install.
-          </DialogDescription>
+          <DialogTitle>{t("exportTitle", { name: projectName })}</DialogTitle>
+          <DialogDescription>{t("exportDescription")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
-              <Label className="font-medium">As template</Label>
+              <Label className="font-medium">{t("exportAsTemplate")}</Label>
               <p className="text-sm text-muted-foreground">
-                Structure only — repositories, stack, sandbox settings, agents
-                and skills. No features, documents, conversations or secrets: a
-                teammate starts clean.
+                {t("exportAsTemplateHint")}
               </p>
             </div>
             <Switch checked={template} onCheckedChange={setTemplate} />
@@ -105,9 +102,9 @@ export function ExportProjectDialog({
             <>
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <Label className="font-medium">Include conversations</Label>
+                  <Label className="font-medium">{t("exportIncludeConversations")}</Label>
                   <p className="text-sm text-muted-foreground">
-                    Chat history and messages.
+                    {t("exportIncludeConversationsHint")}
                   </p>
                 </div>
                 <Switch
@@ -118,10 +115,9 @@ export function ExportProjectDialog({
 
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <Label className="font-medium">Include secrets</Label>
+                  <Label className="font-medium">{t("exportIncludeSecrets")}</Label>
                   <p className="text-sm text-muted-foreground">
-                    Env values, tokens and API keys — the file is encrypted
-                    with a passphrase.
+                    {t("exportIncludeSecretsHint")}
                   </p>
                 </div>
                 <Switch
@@ -135,14 +131,14 @@ export function ExportProjectDialog({
                   <div className="flex items-center gap-2">
                     <Lock className="h-4 w-4 text-amber-600" />
                     <Label htmlFor="project-export-passphrase">
-                      Passphrase
+                      {t("exportPassphrase")}
                     </Label>
                   </div>
                   <Input
                     id="project-export-passphrase"
                     type="password"
                     autoComplete="new-password"
-                    placeholder={`At least ${MIN_PASSPHRASE} characters`}
+                    placeholder={t("exportPassphrasePlaceholder", { min: MIN_PASSPHRASE })}
                     value={passphrase}
                     onChange={(e) => setPassphrase(e.target.value)}
                   />
@@ -159,7 +155,7 @@ export function ExportProjectDialog({
             ) : (
               <Download className="h-4 w-4 mr-1.5" />
             )}
-            Download
+            {t("exportDownload")}
           </Button>
         </DialogFooter>
       </DialogContent>

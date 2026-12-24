@@ -20,6 +20,8 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import {
   ApiError,
   getSandboxProcessLog,
@@ -39,6 +41,7 @@ export function SandboxProcessPanel({
   projectId: string;
   sandboxId: string;
 }) {
+  const t = useT("sandboxes");
   const [open, setOpen] = useState(false);
 
   const { data: processes = [], isLoading } = useQuery({
@@ -65,9 +68,9 @@ export function SandboxProcessPanel({
         ) : (
           <ChevronRight className="h-3.5 w-3.5" />
         )}
-        Processes
+        {t("processesTitle")}
         <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
-          {runningCount}/{processes.length} running
+          {t("processesRunningCount", { running: runningCount, total: processes.length })}
         </span>
         {isLoading && <Loader2 className="h-3 w-3 animate-spin" />}
       </button>
@@ -105,16 +108,17 @@ function RefreshCliRow({
   sandboxId: string;
 }) {
   const { toast } = useToast();
+  const t = useT("sandboxes");
   const refresh = useMutation({
     mutationFn: () => refreshSandboxCli(projectId, sandboxId),
     onSuccess: (r) =>
       toast({
-        title: "Terminal CLI updated",
-        description: `${r.processes} process(es) and ${r.repos} project(s) — run \`nexus\` in a sandbox terminal.`,
+        title: t("processesCliUpdated"),
+        description: t("processesCliUpdatedDescription", { processes: r.processes, repos: r.repos }),
       }),
     onError: (err) =>
       toast({
-        title: "Could not update the CLI",
+        title: t("processesCliCouldNotUpdate"),
         description: err instanceof ApiError ? err.message : String(err),
         variant: "destructive",
       }),
@@ -126,16 +130,33 @@ function RefreshCliRow({
       onClick={() => refresh.mutate()}
       disabled={refresh.isPending}
       className="mt-1 flex cursor-pointer items-center gap-1.5 self-start text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-      title="Rewrite /opt/nexus/nexus.json so `nexus start` matches the current stack"
+      title={t("processesSyncCliHint")}
     >
       {refresh.isPending ? (
         <Loader2 className="h-3 w-3 animate-spin" />
       ) : (
         <RefreshCw className="h-3 w-3" />
       )}
-      Sync terminal CLI
+      {t("processesSyncCli")}
     </button>
   );
+}
+
+export function statusLabel(t: Translator<"sandboxes">, status: string): string {
+  if (status === "running") return t("statusRunning");
+  if (status === "starting") return t("statusStarting");
+  if (status === "stopped") return t("statusStopped");
+  if (status === "error") return t("statusError");
+  if (status === "pending") return t("statusPending");
+  if (status === "provisioning") return t("statusProvisioning");
+  if (status === "paused") return t("statusPaused");
+  if (status === "destroying") return t("statusDestroying");
+  if (status === "destroyed") return t("statusDestroyed");
+  if (status === "queued") return t("statusQueued");
+  if (status === "completed") return t("statusCompleted");
+  if (status === "failed") return t("statusFailed");
+  if (status === "canceled" || status === "cancelled") return t("statusCanceled");
+  return status;
 }
 
 function statusStyle(status: string): string {
@@ -156,6 +177,8 @@ function ProcessRow({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT("sandboxes");
+  const tc = useT("common");
   const [log, setLog] = useState<string | null>(null);
 
   const invalidate = () => {
@@ -169,8 +192,8 @@ function ProcessRow({
     onSuccess: (data) => {
       invalidate();
       toast({
-        title: `${proc.label} is up`,
-        description: data.process.previewUrl ?? `Running in ${proc.cwd}`,
+        title: t("processUp", { label: proc.label }),
+        description: data.process.previewUrl ?? t("processRunningIn", { cwd: proc.cwd }),
       });
     },
     onError: (err) => {
@@ -179,7 +202,7 @@ function ProcessRow({
       // the user gets "it failed" and nothing to act on.
       const tail = err instanceof ApiError ? err.log : undefined;
       toast({
-        title: `${proc.label} failed to start`,
+        title: t("processFailedToStart", { label: proc.label }),
         description: tail ? (
           <span className="flex flex-col gap-1">
             <span>{(err as Error).message}</span>
@@ -200,7 +223,7 @@ function ProcessRow({
     onSuccess: invalidate,
     onError: (err) =>
       toast({
-        title: `Could not stop ${proc.label}`,
+        title: t("processCouldNotStop", { label: proc.label }),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       }),
@@ -213,10 +236,10 @@ function ProcessRow({
     }
     try {
       const tail = await getSandboxProcessLog(projectId, sandboxId, proc.key);
-      setLog(tail || "(the process has written nothing yet)");
+      setLog(tail || t("processLogEmpty"));
     } catch (err) {
       toast({
-        title: "Could not read the log",
+        title: t("processCouldNotReadLog"),
         description: err instanceof Error ? err.message : undefined,
         variant: "destructive",
       });
@@ -232,20 +255,20 @@ function ProcessRow({
         <span
           className={`rounded-full px-1.5 py-0.5 text-[10px] ${statusStyle(proc.status)}`}
         >
-          {start.isPending ? "starting" : proc.status}
+          {start.isPending ? t("statusStarting") : statusLabel(t, proc.status)}
         </span>
         <span className="text-xs font-medium">{proc.label}</span>
         {proc.role === "services" && (
           <span
             className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-            title="Brings infrastructure up rather than the app itself"
+            title={t("processServicesHint")}
           >
-            services
+            {t("processServices")}
           </span>
         )}
         <code
           className="truncate rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-          title={`${proc.command} — in ${proc.cwd}`}
+          title={t("processCommandIn", { command: proc.command, cwd: proc.cwd })}
         >
           {proc.command}
         </code>
@@ -255,17 +278,17 @@ function ProcessRow({
         {proc.source === "repo-setup" && (
           <span
             className="text-[10px] text-muted-foreground"
-            title="No node on the Stack canvas — taken from the repo's run command"
+            title={t("processRepoSetupHint")}
           >
-            repo setup
+            {t("processRepoSetup")}
           </span>
         )}
         {proc.stale && (
           <span
             className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300"
-            title={`Running: ${proc.command}. The canvas has changed since — restart to pick it up.`}
+            title={t("processStaleHint", { command: proc.command })}
           >
-            stale
+            {t("processStale")}
           </span>
         )}
         <span className="ml-auto flex items-center gap-1">
@@ -275,18 +298,18 @@ function ProcessRow({
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-1 rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20"
-              title={`Live: ${proc.previewUrl}`}
+              title={t("processLive", { url: proc.previewUrl })}
             >
               <ExternalLink className="h-2.5 w-2.5" />
-              Open
+              {tc("open")}
             </a>
           )}
           <Button
             size="icon-sm"
             variant="ghost"
             onClick={() => void showLog()}
-            aria-label="Toggle log"
-            title="Toggle log"
+            aria-label={t("processToggleLog")}
+            title={t("processToggleLog")}
           >
             <ScrollText className="h-3.5 w-3.5" />
           </Button>
@@ -297,14 +320,14 @@ function ProcessRow({
               className="h-6 gap-1 px-2 text-[10px]"
               onClick={() => stop.mutate()}
               disabled={busy}
-              title={`Stop ${proc.label}`}
+              title={t("processStopLabel", { label: proc.label })}
             >
               {stop.isPending ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
                 <Square className="h-3 w-3" />
               )}
-              Stop
+              {tc("stop")}
             </Button>
           ) : (
             <Button
@@ -315,8 +338,8 @@ function ProcessRow({
               disabled={busy}
               title={
                 proc.port
-                  ? `Start ${proc.label} and expose port ${proc.port}`
-                  : `Start ${proc.label}`
+                  ? t("processStartExpose", { label: proc.label, port: proc.port })
+                  : t("processStartLabel", { label: proc.label })
               }
             >
               {start.isPending ? (
@@ -324,7 +347,7 @@ function ProcessRow({
               ) : (
                 <Play className="h-3 w-3" />
               )}
-              Start
+              {tc("start")}
             </Button>
           )}
         </span>

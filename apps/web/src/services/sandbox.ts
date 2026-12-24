@@ -91,6 +91,8 @@ export type NewCredentialInput =
       name: string;
       /** Omitted on a self-hosted control plane you cannot mint keys on. */
       authKey?: string;
+      /** tskey-api-…: lets Test look the auth key up (spec 28). */
+      apiToken?: string;
       /** `--login-server`; omitted for Tailscale's own control plane. */
       loginServer?: string;
     }

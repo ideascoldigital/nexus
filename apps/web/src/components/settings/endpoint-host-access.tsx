@@ -24,11 +24,13 @@ import {
 import { RealTerminal } from "@/components/terminal/real-terminal";
 import { copyText } from "@/lib/clipboard";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { getDockerEndpoints } from "@/services/docker-endpoints";
 import type { NexusHostSummary } from "@/services/hosts";
 
 export function EndpointHostAccess({ host }: { host: NexusHostSummary }) {
   const { toast } = useToast();
+  const t = useT("settings");
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const { data: endpoints = [] } = useQuery({
@@ -49,7 +51,7 @@ export function EndpointHostAccess({ host }: { host: NexusHostSummary }) {
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         <SquareTerminal className="h-4 w-4 mr-1.5" />
-        Terminal
+        {t("endpointHostAccessTerminal")}
       </Button>
       {command && (
         <Button
@@ -59,12 +61,12 @@ export function EndpointHostAccess({ host }: { host: NexusHostSummary }) {
             await copyText(command);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
-            toast({ title: "Command copied", description: command });
+            toast({ title: t("endpointHostAccessCommandCopied"), description: command });
           }}
           title={command}
         >
           {copied ? <Check className="h-4 w-4 mr-1.5" /> : <Copy className="h-4 w-4 mr-1.5" />}
-          Copy docker exec
+          {t("endpointHostAccessCopyExec")}
         </Button>
       )}
 
@@ -74,7 +76,7 @@ export function EndpointHostAccess({ host }: { host: NexusHostSummary }) {
             <DialogTitle>{host.name}</DialogTitle>
             <DialogDescription className="font-mono text-xs">
               {container}
-              {endpoint ? ` · on ${endpoint.name}` : ""}
+              {endpoint ? ` · ${t("endpointHostAccessOn", { name: endpoint.name })}` : ""}
             </DialogDescription>
           </DialogHeader>
           {/* Fixed height: xterm's fit addon measures its container. Mounted

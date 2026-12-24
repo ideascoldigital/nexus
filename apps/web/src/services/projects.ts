@@ -295,6 +295,8 @@ export type EmbedderHealth = {
   host: string;
   /** Which knob set `host`: the saved Ollama URL, OLLAMA_URL, or neither. */
   hostSource?: "setting" | "env" | "default";
+  /** LanceDB: in the build, downloaded, or left out of it and not downloaded yet. */
+  lance?: "bundled" | "installed" | "missing";
   error?: string;
 };
 
@@ -313,10 +315,17 @@ export type InstallProgress = {
   error?: string;
 };
 
-export async function installEmbeddingModel(
-  onProgress: (p: InstallProgress) => void
-): Promise<void> {
-  const res = await fetch("/api/embeddings/install-model", { method: "POST" });
+export function installEmbeddingModel(onProgress: (p: InstallProgress) => void): Promise<void> {
+  return streamInstall("/api/embeddings/install-model", onProgress);
+}
+
+/** The semantic search engine, for a build that leaves it out. */
+export function installSearchEngine(onProgress: (p: InstallProgress) => void): Promise<void> {
+  return streamInstall("/api/embeddings/install-lance", onProgress);
+}
+
+async function streamInstall(url: string, onProgress: (p: InstallProgress) => void): Promise<void> {
+  const res = await fetch(url, { method: "POST" });
   if (!res.ok || !res.body) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error ?? "Cannot start install");

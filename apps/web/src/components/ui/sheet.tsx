@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
+import { useT } from "@/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -58,6 +59,8 @@ function SheetContent({
     label?: string
   }
 }) {
+  const t = useT("layout")
+  const tc = useT("common")
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -77,7 +80,7 @@ function SheetContent({
             data-slot="sheet-resize-handle"
             role="separator"
             aria-orientation="vertical"
-            aria-label={resizeHandle.label ?? "Resize panel"}
+            aria-label={resizeHandle.label ?? t("resizePanel")}
             tabIndex={0}
             onPointerDown={resizeHandle.onPointerDown}
             onKeyDown={resizeHandle.onKeyDown}
@@ -108,7 +111,7 @@ function SheetContent({
           >
             <XIcon
             />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{tc("close")}</span>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Popup>

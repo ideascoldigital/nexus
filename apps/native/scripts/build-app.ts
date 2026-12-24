@@ -173,7 +173,11 @@ function main() {
   if (passthrough.includes("--finish-dmg")) {
     process.exit(finishDmg() ? 0 : 1);
   }
-  const build = spawnSync("pnpm", ["exec", "tauri", "build", ...passthrough], {
+  // `--bun`: the server compiled into one executable with Bun instead of Node
+  // (tauri.bun.conf.json, D-141).
+  const tauriArgs = passthrough.filter((a) => a !== "--bun");
+  if (passthrough.includes("--bun")) tauriArgs.push("--config", "src-tauri/tauri.bun.conf.json");
+  const build = spawnSync("pnpm", ["exec", "tauri", "build", ...tauriArgs], {
     cwd: NATIVE_DIR,
     stdio: "inherit",
   });

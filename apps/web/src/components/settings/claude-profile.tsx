@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Sparkles } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useT } from "@/i18n/provider";
 
 type Profile = { dir: string; label: string; has: string[] };
 type ProfilesResponse = { profiles: Profile[]; selected: string };
@@ -15,11 +16,12 @@ type ProfilesResponse = { profiles: Profile[]; selected: string };
  */
 export function ClaudeProfileSection() {
   const qc = useQueryClient();
+  const t = useT("settings");
   const info = useQuery({
     queryKey: ["claude-profiles"],
     queryFn: async (): Promise<ProfilesResponse> => {
       const res = await fetch("/api/claude-profiles", { cache: "no-store" });
-      if (!res.ok) throw new Error("Could not list the Claude Code configurations");
+      if (!res.ok) throw new Error(t("claudeProfileLoadFailed"));
       return res.json();
     },
   });
@@ -30,7 +32,7 @@ export function ClaudeProfileSection() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ dir }),
       });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Could not save it");
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? t("claudeProfileSaveFailed"));
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["claude-profiles"] }),
   });
@@ -41,25 +43,23 @@ export function ClaudeProfileSection() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Sparkles className="h-5 w-5" />
-          Claude Code configuration
+          {t("claudeProfileTitle")}
         </CardTitle>
         <CardDescription>
-          The project chats run Claude Code with this folder&apos;s settings, hooks, MCP servers, skills, agents and plugins
-          — like a <code>claude</code> session in the project&apos;s folder. Applies from the next message. It doesn&apos;t change the
-          account: that is the token above.
+          {t.rich("claudeProfileDescription", undefined, { code: (c) => <code>{c}</code> })}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {info.isLoading && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Looking for configurations…
+            {t("claudeProfileLooking")}
           </p>
         )}
         {info.isError && <p className="text-sm text-destructive">{(info.error as Error).message}</p>}
         {info.data && !profiles.length && (
           <p className="text-sm text-muted-foreground">
-            No Claude Code configuration found in your home folder; the chat uses <code>~/.claude</code>.
+            {t.rich("claudeProfileNone", undefined, { code: (c) => <code>{c}</code> })}
           </p>
         )}
         <div className="flex flex-col gap-1">
@@ -76,7 +76,7 @@ export function ClaudeProfileSection() {
               <span className="font-mono">{p.label}</span>
               <span className="min-w-0 truncate text-xs text-muted-foreground">{p.has.join(" · ")}</span>
               {p.dir === info.data?.selected && (
-                <span className="ml-auto text-[10px] tracking-wide text-muted-foreground uppercase">in use</span>
+                <span className="ml-auto text-[10px] tracking-wide text-muted-foreground uppercase">{t("claudeProfileInUse")}</span>
               )}
             </button>
           ))}

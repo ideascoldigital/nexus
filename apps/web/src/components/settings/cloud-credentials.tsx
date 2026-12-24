@@ -30,6 +30,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NO_AUTOFILL } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
+import type { Key } from "@/i18n/translate";
 import { useCredentialCheck } from "@/components/settings/credential-check";
 import {
   Select,
@@ -140,36 +142,35 @@ export function invalidateCredentialQueries(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ["project-setup"] });
 }
 
-const TOKEN_PLACEHOLDER: Record<string, string> = {
-  civo: "Civo API token",
-  github: "GitHub PAT (ghp_… / github_pat_…)",
-  gitlab: "GitLab PAT (glpat-…)",
-  bitbucket: "Bitbucket access token",
-  claude: "Claude Code OAuth token (sk-ant-oat01-…)",
-  tailscale:
-    "Auth key (tskey-auth-… / Headscale pre-auth key) — optional with a control server below",
-  openai: "OpenAI API key (sk-…)",
-  openrouter: "OpenRouter API key (sk-or-…)",
-  google: "Google AI Studio API key (AIza…)",
-  "xai-llm": "xAI API key (xai-…)",
-  "anthropic-key": "Anthropic API key (sk-ant-api…)",
-  zai: "Z.ai API key (GLM models)",
+const TOKEN_PLACEHOLDER: Record<string, Key<"settings">> = {
+  civo: "cloudCredsTokenCivo",
+  github: "cloudCredsTokenGithub",
+  gitlab: "cloudCredsTokenGitlab",
+  bitbucket: "cloudCredsTokenBitbucket",
+  claude: "cloudCredsTokenClaude",
+  tailscale: "cloudCredsTokenTailscale",
+  openai: "cloudCredsTokenOpenai",
+  openrouter: "cloudCredsTokenOpenrouter",
+  google: "cloudCredsTokenGoogle",
+  "xai-llm": "cloudCredsTokenXai",
+  "anthropic-key": "cloudCredsTokenAnthropic",
+  zai: "cloudCredsTokenZai",
 };
 
-const NAME_EXAMPLE: Record<string, string> = {
-  civo: "Civo work",
-  aws: "AWS personal",
-  github: "GitHub work",
-  gitlab: "GitLab personal",
-  bitbucket: "Bitbucket team",
-  claude: "Claude personal",
-  tailscale: "Tailnet key",
-  openai: "OpenAI personal",
-  openrouter: "OpenRouter personal",
-  google: "Gemini personal",
-  "xai-llm": "xAI personal",
-  "anthropic-key": "Anthropic personal",
-  zai: "Z.ai personal",
+const NAME_EXAMPLE: Record<string, Key<"settings">> = {
+  civo: "cloudCredsExampleCivo",
+  aws: "cloudCredsExampleAws",
+  github: "cloudCredsExampleGithub",
+  gitlab: "cloudCredsExampleGitlab",
+  bitbucket: "cloudCredsExampleBitbucket",
+  claude: "cloudCredsExampleClaude",
+  tailscale: "cloudCredsExampleTailscale",
+  openai: "cloudCredsExampleOpenai",
+  openrouter: "cloudCredsExampleOpenrouter",
+  google: "cloudCredsExampleGoogle",
+  "xai-llm": "cloudCredsExampleXai",
+  "anthropic-key": "cloudCredsExampleAnthropic",
+  zai: "cloudCredsExampleZai",
 };
 
 // Providers whose token comes from a local CLI command instead of a web page.
@@ -216,12 +217,14 @@ export function NewCredentialForm({
   provider: CredentialProvider;
   onSaved: (created: CloudCredentialSummary) => void;
 }) {
+  const t = useT("settings");
   const [name, setName] = useState("");
   const [token, setToken] = useState("");
   const [accessKeyId, setAccessKeyId] = useState("");
   const [secretAccessKey, setSecretAccessKey] = useState("");
   const [registryHost, setRegistryHost] = useState("");
   const [loginServer, setLoginServer] = useState("");
+  const [apiToken, setApiToken] = useState("");
   const isGit = GIT_PROVIDER_VALUES.has(provider);
   const isTailscale = provider === "tailscale";
   // Sending a self-hosted user to github.com/gitlab.com mints a token that can
@@ -257,6 +260,9 @@ export function NewCredentialForm({
                   // control plane, a server alone is a browser login on a
                   // self-hosted one.
                   ...(token.trim() ? { authKey: token.trim() } : {}),
+                  ...(apiToken.trim() && !loginServer.trim()
+                    ? { apiToken: apiToken.trim() }
+                    : {}),
                   ...(loginServer.trim()
                     ? { loginServer: loginServer.trim() }
                     : {}),
@@ -278,6 +284,7 @@ export function NewCredentialForm({
       setSecretAccessKey("");
       setRegistryHost("");
       setLoginServer("");
+      setApiToken("");
       onSaved(created);
     },
   });
@@ -304,7 +311,9 @@ export function NewCredentialForm({
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder={`Name (e.g. "${NAME_EXAMPLE[provider] ?? provider}")`}
+        placeholder={t("cloudCredsNamePlaceholder", {
+          example: NAME_EXAMPLE[provider] ? t(NAME_EXAMPLE[provider]) : provider,
+        })}
         className="text-xs"
         autoComplete="off"
         {...NO_AUTOFILL}
@@ -314,7 +323,7 @@ export function NewCredentialForm({
           <Input
             value={accessKeyId}
             onChange={(e) => setAccessKeyId(e.target.value)}
-            placeholder="AWS access key ID"
+            placeholder={t("cloudCredsAwsKeyId")}
             className="font-mono text-xs"
             autoComplete="off"
             {...NO_AUTOFILL}
@@ -323,7 +332,7 @@ export function NewCredentialForm({
             type="password"
             value={secretAccessKey}
             onChange={(e) => setSecretAccessKey(e.target.value)}
-            placeholder="AWS secret access key"
+            placeholder={t("cloudCredsAwsSecret")}
             className="font-mono text-xs"
             autoComplete="new-password"
             {...NO_AUTOFILL}
@@ -334,7 +343,7 @@ export function NewCredentialForm({
           type="password"
           value={token}
           onChange={(e) => setToken(e.target.value)}
-          placeholder={TOKEN_PLACEHOLDER[provider] ?? "API token"}
+          placeholder={t(TOKEN_PLACEHOLDER[provider] ?? "cloudCredsTokenDefault")}
           className="font-mono text-xs"
           autoComplete="new-password"
           {...NO_AUTOFILL}
@@ -345,21 +354,31 @@ export function NewCredentialForm({
           <Input
             value={loginServer}
             onChange={(e) => setLoginServer(e.target.value)}
-            placeholder="Control server URL (optional — e.g. https://vpn.example.com)"
+            placeholder={t("cloudCredsLoginServerPlaceholder")}
             className="font-mono text-xs"
             autoComplete="off"
             {...NO_AUTOFILL}
           />
           <p className="text-[10px] text-muted-foreground">
-            For a self-hosted coordination server (Headscale) instead of
-            Tailscale&apos;s own. Sandboxes join it with{" "}
-            <code>--login-server</code>. Such a server usually has no admin
-            console to mint an auth key from — leave the key blank and the
-            sandbox registers itself instead, printing a URL in its bootstrap
-            log for you to approve in the browser you are already signed in to.
-            A Nexus host still needs a real key: it bootstraps unattended and
-            has nobody to click that link.
+            {t.rich("cloudCredsLoginServerHelp", undefined, { code: (c) => <code>{c}</code> })}
           </p>
+          {/* Tailscale's admin API only: a self-hosted server has its own. */}
+          {!loginServer.trim() && (
+            <>
+              <Input
+                type="password"
+                value={apiToken}
+                onChange={(e) => setApiToken(e.target.value)}
+                placeholder={t("cloudCredsTailscaleApiToken")}
+                className="font-mono text-xs"
+                autoComplete="new-password"
+                {...NO_AUTOFILL}
+              />
+              <p className="text-[10px] text-muted-foreground">
+                {t.rich("cloudCredsTailscaleApiTokenHelp", undefined, { code: (c) => <code>{c}</code> })}
+              </p>
+            </>
+          )}
         </>
       )}
       {isGit && (
@@ -367,28 +386,25 @@ export function NewCredentialForm({
           <Input
             value={registryHost}
             onChange={(e) => setRegistryHost(e.target.value)}
-            placeholder={`Registry host (optional${
+            placeholder={
               DEFAULT_REGISTRY_HOST[provider]
-                ? ` — defaults to ${DEFAULT_REGISTRY_HOST[provider]}`
-                : ""
-            })`}
+                ? t("cloudCredsRegistryPlaceholderDefault", { host: DEFAULT_REGISTRY_HOST[provider] })
+                : t("cloudCredsRegistryPlaceholder")
+            }
             className="font-mono text-xs"
             autoComplete="off"
             {...NO_AUTOFILL}
           />
           <p className="text-[10px] text-muted-foreground">
-            For a self-hosted install whose container registry is not the
-            provider&apos;s public one. A Nexus host pulling an image from that
-            registry logs in with this token. It also names the instance a
-            sandbox authenticates against when a project&apos;s repository URLs
-            do not — those win when they do.
+            {t("cloudCredsRegistryHelp")}
           </p>
         </>
       )}
       {TOKEN_CREATE_COMMAND[provider] && (
         <p className="text-[10px] text-muted-foreground">
-          Run <code>{TOKEN_CREATE_COMMAND[provider]}</code> on your machine and
-          paste the result.
+          {t.rich("cloudCredsRunCommand", { command: TOKEN_CREATE_COMMAND[provider] }, {
+            code: (c) => <code>{c}</code>,
+          })}
         </p>
       )}
       {/* The deep link points at login.tailscale.com, which is the wrong place
@@ -403,11 +419,12 @@ export function NewCredentialForm({
           {/* Naming the host, not the provider, once the link has been pointed
               somewhere else: the registry override only *implies* the web host,
               so the guess has to be readable before it is clicked. */}
-          Create a token on{" "}
-          {tokenLink.overridden ? tokenLink.host : sandboxProviderLabel(provider)}
-          {provider === "github" || provider === "gitlab"
-            ? " with the right permissions pre-selected"
-            : ""}{" "}
+          {t(
+            provider === "github" || provider === "gitlab"
+              ? "cloudCredsCreateTokenPreselected"
+              : "cloudCredsCreateToken",
+            { host: tokenLink.overridden ? tokenLink.host : sandboxProviderLabel(provider) },
+          )}{" "}
           ↗
         </a>
       )}
@@ -420,7 +437,7 @@ export function NewCredentialForm({
         {mutation.isPending ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
-          "Save credential"
+          t("cloudCredsSave")
         )}
       </Button>
       {mutation.isError && (
@@ -452,6 +469,7 @@ function CredentialRow({
   justSaved?: boolean;
 }) {
   const check = useCredentialCheck(cred, justSaved);
+  const t = useT("settings");
   return (
     <div className="rounded-xl border border-border bg-card/60 px-3 py-2">
       <div className="flex items-center gap-3">
@@ -462,7 +480,7 @@ function CredentialRow({
         {cred.hint && (
           <code
             className="text-[10px] text-muted-foreground"
-            title="Token (masked)"
+            title={t("cloudCredsTokenMasked")}
           >
             {cred.hint}
           </code>
@@ -474,7 +492,7 @@ function CredentialRow({
         {cred.registryHost && (
           <span
             className="flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground"
-            title="Self-hosted instance saved on this credential — used for its container registry, and as the fallback git host when a project's repos do not say"
+            title={t("cloudCredsRegistryHostTitle")}
           >
             <Server className="h-3 w-3" />
             <code>{cred.registryHost}</code>
@@ -485,7 +503,7 @@ function CredentialRow({
         {cred.loginServer && (
           <span
             className="flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground"
-            title="Self-hosted coordination server this credential joins (--login-server)"
+            title={t("cloudCredsLoginServerTitle")}
           >
             <Network className="h-3 w-3" />
             <code>{cred.loginServer}</code>
@@ -496,7 +514,7 @@ function CredentialRow({
           <Button
             size="icon-sm"
             variant="ghost"
-            title="Delete credential"
+            title={t("cloudCredsDelete")}
             onClick={onDelete}
             disabled={deleting}
           >
@@ -521,6 +539,7 @@ function CredentialsCard({
   providers: { value: CredentialProvider; label: string }[];
 }) {
   const qc = useQueryClient();
+  const t = useT("settings");
   const [provider, setProvider] = useState<CredentialProvider>(
     providers[0].value,
   );
@@ -554,11 +573,11 @@ function CredentialsCard({
       <CardContent className="space-y-4">
         {credentials.isLoading ? (
           <div className="text-sm text-muted-foreground">
-            Loading credentials...
+            {t("cloudCredsLoading")}
           </div>
         ) : list.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No credentials saved yet.
+            {t("cloudCredsNone")}
           </p>
         ) : (
           <div className="space-y-2">
@@ -580,7 +599,7 @@ function CredentialsCard({
         )}
 
         <div className="space-y-2 rounded-md border border-border/50 p-3">
-          <Label className="text-xs font-medium">Add credential</Label>
+          <Label className="text-xs font-medium">{t("cloudCredsAdd")}</Label>
           {providers.length > 1 && (
             <Select
               value={provider}
@@ -614,10 +633,11 @@ function CredentialsCard({
 }
 
 export function CloudCredentialsSection() {
+  const t = useT("settings");
   return (
     <CredentialsCard
-      title="Cloud Credentials"
-      description="Provider accounts used to provision sandboxes (Civo, AWS EC2). Saved once here, selectable per project in the sandbox settings."
+      title={t("cloudCredsCloudTitle")}
+      description={t("cloudCredsCloudDesc")}
       icon={<Cloud className="h-5 w-5" />}
       providers={SANDBOX_PROVIDERS}
     />
@@ -625,10 +645,11 @@ export function CloudCredentialsSection() {
 }
 
 export function GitCredentialsSection() {
+  const t = useT("settings");
   return (
     <CredentialsCard
-      title="Git Credentials"
-      description="Tokens for git hosting providers (GitHub, GitLab, Bitbucket) — used on sandboxes to clone private repos and open PRs. Selectable per project in the sandbox settings."
+      title={t("cloudCredsGitTitle")}
+      description={t("cloudCredsGitDesc")}
       icon={<GitBranch className="h-5 w-5" />}
       providers={GIT_CREDENTIAL_PROVIDERS}
     />
@@ -636,10 +657,11 @@ export function GitCredentialsSection() {
 }
 
 export function ClaudeCredentialsSection() {
+  const t = useT("settings");
   return (
     <CredentialsCard
-      title="Claude Code Tokens"
-      description="OAuth tokens that authenticate Claude Code on sandboxes (`claude setup-token`). Save one per account/seat; each project picks one in its sandbox settings. A CLAUDE_CODE_OAUTH_TOKEN project env var overrides it."
+      title={t("cloudCredsClaudeTitle")}
+      description={t("cloudCredsClaudeDesc")}
       icon={<Bot className="h-5 w-5" />}
       providers={CLAUDE_CREDENTIAL_PROVIDERS}
     />
@@ -647,10 +669,11 @@ export function ClaudeCredentialsSection() {
 }
 
 export function TailscaleCredentialsSection() {
+  const t = useT("settings");
   return (
     <CredentialsCard
-      title="Tailscale Auth Keys"
-      description="How a sandbox or Nexus host joins your tailnet, so the machine is reachable without exposing it to the internet. On Tailscale's own control plane, generate an ephemeral, pre-authorized, reusable key at login.tailscale.com/admin/settings/keys — a host comes up unreachable without those three. On a self-hosted coordination server (Headscale), name its URL instead; a sandbox can then register itself in the browser and needs no key at all."
+      title={t("cloudCredsTailscaleTitle")}
+      description={t("cloudCredsTailscaleDesc")}
       icon={<Network className="h-5 w-5" />}
       providers={TAILSCALE_CREDENTIAL_PROVIDERS}
     />
@@ -658,10 +681,11 @@ export function TailscaleCredentialsSection() {
 }
 
 export function LlmCredentialsSection() {
+  const t = useT("settings");
   return (
     <CredentialsCard
-      title="LLM API Keys"
-      description="Provider API keys the OpenCode brain uses on sandboxes (OpenAI, OpenRouter, Google, xAI, Anthropic, Z.ai/GLM). Save as many as you need; each project selects which ones to inject in its sandbox settings. Project env vars with the same name win."
+      title={t("cloudCredsLlmTitle")}
+      description={t("cloudCredsLlmDesc")}
       icon={<KeyRound className="h-5 w-5" />}
       providers={LLM_UI_PROVIDERS}
     />
@@ -674,6 +698,8 @@ export function LlmCredentialsSection() {
  */
 export function ProviderCredentials({ provider }: { provider: CredentialProvider }) {
   const qc = useQueryClient();
+  const t = useT("settings");
+  const tc = useT("common");
   const [justSavedId, setJustSavedId] = useState<string | null>(null);
   const credentials = useQuery({ queryKey: ["cloud-credentials"], queryFn: getCredentials });
   const invalidate = () => invalidateCredentialQueries(qc);
@@ -685,12 +711,12 @@ export function ProviderCredentials({ provider }: { provider: CredentialProvider
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <h4 className="px-1 text-[12px] text-muted-foreground">Saved · {list.length}</h4>
+        <h4 className="px-1 text-[12px] text-muted-foreground">{t("cloudCredsSavedCount", { count: list.length })}</h4>
         {credentials.isLoading ? (
-          <p className="px-1 text-[12.5px] text-muted-foreground">Loading…</p>
+          <p className="px-1 text-[12.5px] text-muted-foreground">{tc("loading")}</p>
         ) : list.length === 0 ? (
           <p className="rounded-xl border border-border bg-card/60 px-3 py-2.5 text-[12.5px] text-muted-foreground">
-            None yet — add one below.
+            {t("cloudCredsNoneYet")}
           </p>
         ) : (
           <div className="space-y-2">
@@ -708,7 +734,7 @@ export function ProviderCredentials({ provider }: { provider: CredentialProvider
         {deleteMutation.isError && <p className="px-1 text-xs text-destructive">{(deleteMutation.error as Error).message}</p>}
       </div>
       <div className="space-y-2">
-        <h4 className="px-1 text-[12px] text-muted-foreground">Add one</h4>
+        <h4 className="px-1 text-[12px] text-muted-foreground">{t("cloudCredsAddOne")}</h4>
         <div className="rounded-xl border border-border bg-card/60 p-3">
           <NewCredentialForm
             provider={provider}

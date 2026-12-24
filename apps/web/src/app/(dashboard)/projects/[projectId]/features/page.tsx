@@ -4,10 +4,12 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AppHeader } from "@/components/layout/app-header";
 import { FeatureList } from "@/components/features/feature-list";
+import { useT } from "@/i18n/provider";
 import { getProject } from "@/services/projects";
 
 export default function FeaturesPage() {
   const { projectId } = useParams<{ projectId: string }>();
+  const t = useT("layout");
 
   const { data: project } = useQuery({
     queryKey: ["project", projectId],
@@ -15,8 +17,8 @@ export default function FeaturesPage() {
   });
 
   const title = project
-    ? `${project.name} / Features`
-    : "Features";
+    ? t("pageProjectFeatures", { project: project.name })
+    : t("pageFeatures");
 
   return (
     <>

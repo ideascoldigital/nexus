@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
 import { ExternalLinks } from "@/components/layout/external-links";
@@ -9,6 +9,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/providers/query-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { APPEARANCE_BOOT_SCRIPT } from "@/lib/appearance";
+import { I18nProvider } from "@/i18n/provider";
+import { getLocale } from "@/i18n/server";
 import "./globals.css";
 
 // Inter for display/UI, JetBrains Mono for labels, code and terminal — the
@@ -34,19 +36,29 @@ const jetbrainsMono = localFont({
   display: "swap",
 });
 
+// Android: the keyboard shrinks the layout instead of covering it (iOS ignores
+// this; the bots view follows the visual viewport for that, see ViewportFrame).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+};
+
 export const metadata: Metadata = {
   title: "Nexus — AI Dev Orchestrator",
   description: "Orchestrate AI-powered software development from a single dashboard",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const locale = await getLocale();
   return (
     <html
-      lang="en"
+      lang={locale}
       className={`${inter.variable} ${jetbrainsMono.variable} dark h-full antialiased`}
       // The boot scripts below set data-layout, zoom, the theme class and data-titlebar before hydration;
       // React would otherwise warn that the attribute differs from what the server sent.
@@ -62,16 +74,18 @@ export default function RootLayout({
         <Script id="titlebar-overlay" strategy="beforeInteractive">
           {`try{if("__TAURI_INTERNALS__" in window&&/Mac/.test(navigator.userAgent))document.documentElement.dataset.titlebar="overlay"}catch(e){}`}
         </Script>
-        <QueryProvider>
-          <TooltipProvider>
-            <NativeMenuGuard />
-            <AppearanceBridge />
-            <ExternalLinks />
-            {children}
-            <UpdateReadyNotice />
-            <Toaster />
-          </TooltipProvider>
-        </QueryProvider>
+        <I18nProvider locale={locale}>
+          <QueryProvider>
+            <TooltipProvider>
+              <NativeMenuGuard />
+              <AppearanceBridge />
+              <ExternalLinks />
+              {children}
+              <UpdateReadyNotice />
+              <Toaster />
+            </TooltipProvider>
+          </QueryProvider>
+        </I18nProvider>
       </body>
     </html>
   );

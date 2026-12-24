@@ -14,6 +14,7 @@ import { BotAvatar } from "@/components/bots/bot-avatar";
 import { AppIcon, McpSetup } from "@/components/connectors/connect-apps";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { GoogleAccounts } from "@/components/vault/google-accounts";
+import { useT } from "@/i18n/provider";
 import { connectedAnswer } from "@/lib/bot-connect";
 import { connectorById, googleAppOf } from "@/lib/connectors";
 import { listConnectors, setConnectorBots } from "@/services/connectors";
@@ -32,6 +33,8 @@ export function ConnectAppCard({
   disabled: boolean;
   onConnected: (message: string) => void;
 }) {
+  const t = useT("bots");
+  const tc = useT("common");
   const def = connectorById(app);
   const qc = useQueryClient();
   const { data: statuses, isLoading } = useQuery({ queryKey: ["connectors"], queryFn: listConnectors });
@@ -66,7 +69,7 @@ export function ConnectAppCard({
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-medium">{def.name}</p>
           <p className="truncate text-[12px] text-muted-foreground">
-            {reason ? `${bot.name} needs it ${reason}` : def.tagline}
+            {reason ? t("connectAppNeedsIt", { name: bot.name, reason }) : def.tagline}
           </p>
         </div>
         {isLoading ? (
@@ -74,7 +77,7 @@ export function ConnectAppCard({
         ) : ready ? (
           <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 px-3 py-1 text-[12px] text-emerald-500">
             <Check className="h-3.5 w-3.5" />
-            Connected
+            {t("connectAppConnected")}
           </span>
         ) : shareable ? (
           <button
@@ -84,7 +87,7 @@ export function ConnectAppCard({
             className="flex shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-[12.5px] font-medium text-background transition-opacity hover:opacity-85 disabled:opacity-50"
           >
             {share.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Let {bot.name} use it
+            {t("connectAppLetUse", { name: bot.name })}
           </button>
         ) : (
           <button
@@ -93,15 +96,15 @@ export function ConnectAppCard({
             onClick={() => setOpen(true)}
             className="shrink-0 rounded-full bg-foreground px-3.5 py-1.5 text-[12.5px] font-medium text-background transition-opacity hover:opacity-85 disabled:opacity-50"
           >
-            Connect
+            {t("connectAppConnect")}
           </button>
         )}
       </div>
       <p className="px-2 text-[11px] text-muted-foreground">
         {shareable
-          ? `${def.name} is already connected for other bots.`
-          : `Saved in Nexus, never in the chat. Change it any time in Connect Apps.`}
-        {share.isError && <span className="text-destructive"> Not saved — try again.</span>}
+          ? t("connectAppSharedElsewhere", { app: def.name })
+          : t("connectAppSavedHint")}
+        {share.isError && <span className="text-destructive"> {t("connectAppNotSaved")}</span>}
       </p>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -115,9 +118,9 @@ export function ConnectAppCard({
             </span>
             <AppIcon id={def.id} size={52} />
           </div>
-          <DialogTitle className="pt-4 text-center text-[19px] leading-snug font-medium">Connect {def.name}</DialogTitle>
+          <DialogTitle className="pt-4 text-center text-[19px] leading-snug font-medium">{t("connectAppDialogTitle", { app: def.name })}</DialogTitle>
           <DialogDescription className="pt-1 pb-5 text-center text-[13px]">
-            {reason ? `${bot.name} needs it ${reason}.` : def.tagline}
+            {reason ? t("connectAppNeedsItSentence", { name: bot.name, reason }) : def.tagline}
           </DialogDescription>
           {def.kind === "native" ? (
             <div className="space-y-4">
@@ -127,7 +130,7 @@ export function ConnectAppCard({
                 onClick={finish}
                 className="w-full rounded-full bg-foreground px-4 py-2 text-[13px] font-medium text-background hover:opacity-85"
               >
-                Done
+                {tc("done")}
               </button>
             </div>
           ) : (

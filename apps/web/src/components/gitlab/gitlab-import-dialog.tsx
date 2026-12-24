@@ -26,6 +26,8 @@ import {
 import { ExternalLink, Link as LinkIcon, Loader2, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 import {
   importPrompt,
   selectionGroupsOf,
@@ -92,11 +94,38 @@ interface ResolvedUrl {
   };
 }
 
-const SCOPE_LABEL: Record<GitLabScope, string> = {
-  project: "Project",
-  group: "Group",
-  epic: "Epic",
-};
+function scopeLabel(t: Translator<"integrations">, scope: string): string {
+  if (scope === "project") return t("glScopeProject");
+  if (scope === "group") return t("glScopeGroup");
+  if (scope === "epic") return t("glScopeEpic");
+  return scope;
+}
+
+function featureStatusLabel(t: Translator<"integrations">, status: string): string {
+  if (status === "backlog") return t("featureStatusBacklog");
+  if (status === "todo") return t("featureStatusTodo");
+  if (status === "in_progress") return t("featureStatusInProgress");
+  if (status === "in_review") return t("featureStatusInReview");
+  if (status === "done") return t("featureStatusDone");
+  return status;
+}
+
+/** importPrompt's sentences, by what they say. */
+function promptLabel(t: Translator<"integrations">, prompt: string): string {
+  if (prompt.startsWith("Pick a project")) return t("glPromptProject");
+  if (prompt.startsWith("Pick a group")) return t("glPromptGroup");
+  if (prompt.startsWith("Pick the group")) return t("glPromptEpicGroup");
+  if (prompt.startsWith("Pick an epic")) return t("glPromptEpic");
+  return prompt;
+}
+
+/** selectionGroupsOf's own labels; a board column's name stays as the board has it. */
+function selectionLabel(t: Translator<"integrations">, label: string, fromBoard: boolean): string {
+  if (fromBoard) return label === "No column" ? t("glSelectNoColumn") : label;
+  if (label === "Open") return t("glSelectOpen");
+  if (label === "Closed") return t("glSelectClosed");
+  return label;
+}
 
 export function GitLabImportDialog({
   projectId,
@@ -127,6 +156,8 @@ export function GitLabImportDialog({
   const [resolved, setResolved] = useState<ResolvedUrl | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: accounts = [] } = useGitLabAccounts(open);
 
@@ -153,7 +184,7 @@ export function GitLabImportDialog({
           ...(milestone ? { milestone } : {}),
         },
         phase: milestone ?? b.name,
-        goal: milestone ? `From the "${b.name}" board.` : "",
+        goal: milestone ? t("glBoardGoal", { board: b.name }) : "",
         label: resolved.label,
       };
     }
@@ -240,7 +271,7 @@ export function GitLabImportDialog({
       const body = await res.json();
       if (!res.ok) {
         throw new Error(
-          typeof body.error === "string" ? body.error : "Could not read that URL",
+          typeof body.error === "string" ? body.error : t("glUrlReadFailed"),
         );
       }
       const found = body as ResolvedUrl;
@@ -275,7 +306,7 @@ export function GitLabImportDialog({
         );
         if (!syncRes.ok) {
           const err = await syncRes.json();
-          throw new Error(err.error || "Sync failed");
+          throw new Error(err.error || t("syncFailed"));
         }
         return { found, synced: (await syncRes.json()).synced as number };
       }
@@ -287,8 +318,8 @@ export function GitLabImportDialog({
         ?.baseUrl;
       if (serverOrigin && !serverOrigin.startsWith(found.origin)) {
         toast({
-          title: "That URL is on another instance",
-          description: `The selected server is ${serverOrigin}, but the URL points at ${found.origin}.`,
+          title: t("glUrlOtherInstance"),
+          description: t("glUrlOtherInstanceBody", { server: serverOrigin, origin: found.origin }),
           variant: "destructive",
         });
         return;
@@ -296,17 +327,17 @@ export function GitLabImportDialog({
       setResolved(found);
       setReview(null);
       toast({
-        title: `Found ${found.label}`,
+        title: t("glUrlFound", { label: found.label }),
         description:
           synced === null
-            ? "Sync it below to load its issues."
-            : `Synced ${synced} issues.`,
+            ? t("glUrlSyncBelow")
+            : t("glUrlSynced", { count: synced }),
       });
       queryClient.invalidateQueries({ queryKey: ["gitlab-issues", accountId] });
     },
     onError: (err: Error) => {
       toast({
-        title: "Could not read that URL",
+        title: t("glUrlReadFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -391,7 +422,7 @@ export function GitLabImportDialog({
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Sync failed");
+        throw new Error(err.error || t("syncFailed"));
       }
       return {
         ...(await res.json()),
@@ -405,12 +436,14 @@ export function GitLabImportDialog({
     onSuccess: (data) => {
       toast({
         title: data.synced_epics
-          ? `Synced ${data.synced} epics from ${group?.full_path}`
+          ? t("glSyncedEpics", { count: data.synced, group: group?.full_path ?? "" })
           : data.synced === 0
-            ? `No issues found in ${target?.label ?? "that scope"}`
-            : `Synced ${data.synced} issues`,
+            ? target?.label
+              ? t("syncNoIssuesIn", { label: target.label })
+              : t("glSyncNoIssuesScope")
+            : t("glSyncedIssues", { count: data.synced }),
         description: data.truncated
-          ? "Stopped at 1000 issues — pick a subgroup or a project to narrow it down."
+          ? t("glSyncTruncated")
           : undefined,
       });
       queryClient.invalidateQueries({ queryKey: ["gitlab-epics", accountId] });
@@ -418,7 +451,7 @@ export function GitLabImportDialog({
     },
     onError: (err: Error) => {
       toast({
-        title: "Sync failed",
+        title: t("syncFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -470,14 +503,14 @@ export function GitLabImportDialog({
       if (!res.ok) {
         const err = await res.json();
         throw new Error(
-          typeof err.error === "string" ? err.error : "Import failed",
+          typeof err.error === "string" ? err.error : t("importFailed"),
         );
       }
       return res.json() as Promise<{ featureCount: number }>;
     },
     onSuccess: (data) => {
       toast({
-        title: `Imported ${data.featureCount} feature${data.featureCount === 1 ? "" : "s"} from GitLab`,
+        title: t("glImportedFeatures", { count: data.featureCount }),
       });
       queryClient.invalidateQueries({ queryKey: ["features", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dev-phases", projectId] });
@@ -486,7 +519,7 @@ export function GitLabImportDialog({
     },
     onError: (err: Error) => {
       toast({
-        title: "Import failed",
+        title: t("importFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -511,19 +544,17 @@ export function GitLabImportDialog({
           render={<Button variant="outline" size="sm" className="gap-1.5" />}
         >
           <BrandIcon brand="gitlab" className="h-4 w-4" />
-          Import from GitLab
+          {t("glImportTrigger")}
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BrandIcon brand="gitlab" className="h-5 w-5" />
-            Import GitLab issues as features
+            {t("glImportTitle")}
           </DialogTitle>
           <DialogDescription>
-            Scope by project, by group (subgroups included), or by epic — an
-            epic already is a titled body of work spanning repos, so it becomes
-            the phase and its issues become the features.
+            {t("glImportDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -541,7 +572,7 @@ export function GitLabImportDialog({
                   resolveMutation.mutate();
                 }
               }}
-              placeholder="Paste a GitLab URL — a board, an epic, a group…"
+              placeholder={t("glUrlPlaceholder")}
               className="h-8 flex-1 text-xs font-mono"
               disabled={!accountId}
             />
@@ -555,7 +586,7 @@ export function GitLabImportDialog({
               {resolveMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                "Open"
+                tc("open")
               )}
             </Button>
           </div>
@@ -566,7 +597,7 @@ export function GitLabImportDialog({
               <span className="text-xs flex-1 truncate">{resolved.label}</span>
               {resolved.board?.columns.length ? (
                 <span className="text-[10px] text-muted-foreground shrink-0">
-                  {resolved.board.columns.length} columns
+                  {t("glBoardColumns", { count: resolved.board.columns.length })}
                 </span>
               ) : null}
               <button
@@ -577,7 +608,7 @@ export function GitLabImportDialog({
                 }}
                 className="text-[10px] text-muted-foreground hover:text-foreground shrink-0"
               >
-                clear
+                {t("glClear")}
               </button>
             </div>
           )}
@@ -609,13 +640,13 @@ export function GitLabImportDialog({
             >
               <SelectTrigger className="w-28">
                 <SelectValue>
-                  {(v: unknown) => SCOPE_LABEL[v as GitLabScope] ?? String(v)}
+                  {(v: unknown) => scopeLabel(t, String(v))}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="project">Project</SelectItem>
-                <SelectItem value="group">Group</SelectItem>
-                <SelectItem value="epic">Epic</SelectItem>
+                <SelectItem value="project">{t("glScopeProject")}</SelectItem>
+                <SelectItem value="group">{t("glScopeGroup")}</SelectItem>
+                <SelectItem value="epic">{t("glScopeEpic")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -660,8 +691,8 @@ export function GitLabImportDialog({
                 disabled={syncMutation.isPending}
                 title={
                   scope === "epic" && !epic
-                    ? "Sync this group's epics from GitLab"
-                    : "Sync issues from GitLab"
+                    ? t("glSyncEpicsTitle")
+                    : t("glSyncIssuesTitle")
                 }
               >
                 {syncMutation.isPending ? (
@@ -674,10 +705,10 @@ export function GitLabImportDialog({
           </div>
 
           {!accountId ? (
-            <NoGitLabServer action="get started" />
+            <NoGitLabServer message={t("glNoServerGetStarted")} />
           ) : prompt ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              {prompt}
+              {promptLabel(t, prompt)}
               {scope === "epic" && group && !epic && (
                 <>
                   <br />
@@ -686,7 +717,7 @@ export function GitLabImportDialog({
                     className="text-primary hover:underline mt-1"
                     disabled={syncMutation.isPending}
                   >
-                    Sync epics from GitLab →
+                    {t("glSyncEpicsLink")}
                   </button>
                 </>
               )}
@@ -694,18 +725,20 @@ export function GitLabImportDialog({
           ) : issuesLoading ? (
             <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground border rounded-md">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading issues...
+              {t("loadingIssues")}
             </div>
           ) : !review || review.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground border rounded-md">
-              No cached issues for {target?.label ?? "this scope"} yet.
+              {target?.label
+                ? t("glNoCachedIssuesFor", { label: target.label })
+                : t("glNoCachedIssuesScope")}
               <br />
               <button
                 onClick={() => syncMutation.mutate()}
                 className="text-primary hover:underline mt-1"
                 disabled={syncMutation.isPending}
               >
-                Sync from GitLab →
+                {t("glSyncFromGitLab")}
               </button>
             </div>
           ) : (
@@ -717,17 +750,17 @@ export function GitLabImportDialog({
                     checked={createPhase}
                     onChange={(e) => setCreatePhase(e.target.checked)}
                     className="h-3.5 w-3.5 accent-primary"
-                    title="Group imported features under a new phase"
+                    title={t("importGroupUnderPhase")}
                   />
                   <Input
                     value={phaseName}
                     onChange={(e) => setPhaseName(e.target.value)}
-                    placeholder="Phase name"
+                    placeholder={t("importPhaseName")}
                     className="h-7 flex-1 text-sm font-medium"
                     disabled={!createPhase}
                   />
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    {included.length}/{review.length} issues
+                    {t("importIssuesCount", { included: included.length, count: review.length })}
                   </span>
                 </div>
                 {createPhase ? (
@@ -735,12 +768,12 @@ export function GitLabImportDialog({
                     value={phaseGoal}
                     onChange={(e) => setPhaseGoal(e.target.value)}
                     rows={1}
-                    placeholder="Phase goal (optional)"
+                    placeholder={t("importPhaseGoal")}
                     className="text-xs"
                   />
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    Features will be imported without a phase.
+                    {t("importWithoutPhase")}
                   </p>
                 )}
               </div>
@@ -748,31 +781,32 @@ export function GitLabImportDialog({
               {selectionGroups.length > 0 && (
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] text-muted-foreground mr-0.5">
-                    Select
+                    {t("glSelectLabel")}
                   </span>
                   <button
                     onClick={() => setIncluded(allIndices, true)}
                     className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
                   >
-                    all
+                    {t("glSelectAll")}
                   </button>
                   <button
                     onClick={() => setIncluded(allIndices, false)}
                     className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
                   >
-                    none
+                    {t("glSelectNone")}
                   </button>
                   <span className="text-muted-foreground/40 text-[10px]">|</span>
                   {selectionGroups.map((g) => {
                     const all = g.chosen === g.indices.length;
                     const some = g.chosen > 0 && !all;
+                    const label = selectionLabel(t, g.label, !!review?.some((r) => r.boardStatus));
                     return (
                       <button
                         key={g.label}
                         // Clicking a partly-chosen group completes it rather
                         // than clearing it — the click means "I want these".
                         onClick={() => setIncluded(g.indices, !all)}
-                        title={`${all ? "Deselect" : "Select"} the ${g.indices.length} issue${g.indices.length === 1 ? "" : "s"} in "${g.label}"`}
+                        title={t(all ? "glChipDeselect" : "glChipSelect", { count: g.indices.length, label })}
                         className={cn(
                           "rounded border px-1.5 py-0.5 text-[10px] transition-colors",
                           all && "border-primary/60 bg-primary/10 text-foreground",
@@ -780,7 +814,7 @@ export function GitLabImportDialog({
                           !all && !some && "text-muted-foreground hover:bg-muted",
                         )}
                       >
-                        {g.label}
+                        {label}
                         <span className="ml-1 font-mono opacity-70">
                           {g.chosen}/{g.indices.length}
                         </span>
@@ -808,7 +842,7 @@ export function GitLabImportDialog({
                           patchIssue(i, { included: e.target.checked })
                         }
                         className="h-3.5 w-3.5 shrink-0 accent-primary"
-                        title="Import this issue"
+                        title={t("importThisIssue")}
                       />
                       <GitLabStateIcon state={issue.state} />
                       <span className="text-xs text-muted-foreground shrink-0">
@@ -861,7 +895,7 @@ export function GitLabImportDialog({
                         variant="secondary"
                         className="text-xs py-0 shrink-0"
                       >
-                        → {issue.status}
+                        → {featureStatusLabel(t, issue.status)}
                       </Badge>
                       <a
                         href={issue.url}
@@ -881,7 +915,7 @@ export function GitLabImportDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {tc("cancel")}
           </Button>
           <Button
             onClick={() => importMutation.mutate()}
@@ -890,7 +924,9 @@ export function GitLabImportDialog({
             {importMutation.isPending && (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
             )}
-            Import {included.length > 0 ? `${included.length} ` : ""}as features
+            {included.length > 0
+              ? t("importAsFeaturesCount", { count: included.length })
+              : t("importAsFeatures")}
           </Button>
         </DialogFooter>
       </DialogContent>

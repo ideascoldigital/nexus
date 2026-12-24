@@ -12,7 +12,7 @@
 // The iframe equivalent is a canvas driven by noVNC over the SSH forward the
 // server opened; nothing here talks to the sandbox directly.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ExternalLink,
@@ -27,8 +27,10 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { statusLabel } from "@/components/projects/sandbox-processes";
 import { VncScreen } from "@/components/projects/vnc-screen";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   ApiError,
   getBrowserSession,
@@ -68,6 +70,8 @@ export function SandboxBrowserPanel({
   sandboxId,
   provider,
   remoteDocker = false,
+  fill = false,
+  autoStart = false,
 }: {
   projectId: string;
   sandboxId: string;
@@ -76,8 +80,13 @@ export function SandboxBrowserPanel({
   provider?: string;
   /** A container on another machine's Docker — forwarded, like a cloud box. */
   remoteDocker?: boolean;
+  /** Fill the box it is in (the project chat's Preview surface) instead of a card. */
+  fill?: boolean;
+  /** Start the browser as soon as it shows, when none runs. */
+  autoStart?: boolean;
 }) {
   const { toast } = useToast();
+  const t = useT("sandboxes");
   const queryClient = useQueryClient();
   const [showLog, setShowLog] = useState(false);
   // Maximize fills the app window rather than the card. The sandbox card is a
@@ -113,9 +122,9 @@ export function SandboxBrowserPanel({
     },
     onError: (err) => {
       toast({
-        title: "The browser did not start",
+        title: t("browserDidNotStart"),
         description:
-          err instanceof ApiError ? err.message : "Check the session log.",
+          err instanceof ApiError ? err.message : t("browserCheckLog"),
         variant: "destructive",
       });
     },
@@ -135,11 +144,11 @@ export function SandboxBrowserPanel({
       navigateBrowserSession(projectId, sandboxId, next),
     onError: (err) => {
       toast({
-        title: "Could not open that address",
+        title: t("browserCouldNotOpenAddress"),
         description:
           err instanceof ApiError
             ? err.message
-            : "The session may have stopped.",
+            : t("browserSessionMayHaveStopped"),
         variant: "destructive",
       });
     },
@@ -158,6 +167,128 @@ export function SandboxBrowserPanel({
 
   const running = session?.status === "running" && session.localUrl;
 
+  // Opened to look at the app: start the browser, and once it is up, go to
+  // the app's first port — only for a browser started here, never over a
+  // page someone already has open in it.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || isLoading || start.isPending) return;
+    if (LIVE.has(session?.status ?? "")) return;
+    autoStarted.current = true;
+    start.mutate();
+  }, [autoStart, isLoading, session?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const firstPort = shortcutPorts(processes ?? [])[0]?.port;
+  const navigated = useRef(false);
+  useEffect(() => {
+    if (!running || !start.isSuccess || navigated.current || !firstPort) return;
+    navigated.current = true;
+    const next = `http://localhost:${firstPort}`;
+    setUrl(next);
+    go.mutate(next);
+  }, [running, start.isSuccess, firstPort]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (fill) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && running) go.mutate(url);
+            }}
+            disabled={!running}
+            className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring disabled:opacity-60"
+            placeholder="http://localhost:3000"
+          />
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => go.mutate(url)}
+            disabled={!running || go.isPending}
+            title={t("browserOpenAddressHint")}
+            aria-label={t("browserGo")}
+          >
+            {go.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          </Button>
+          {running ? (
+            <Button size="icon-sm" variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} title={t("browserStop")} aria-label={t("browserStop")}>
+              {stop.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
+            </Button>
+          ) : null}
+          {running && (
+            <a
+              href={`/projects/${projectId}/sandboxes/${sandboxId}/browser`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={t("browserOpenNewTab")}
+              aria-label={t("browserOpenNewTab")}
+              className="inline-flex h-7 items-center rounded-md px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+        {running && shortcutPorts(processes ?? []).length > 0 && (
+          <div className="flex shrink-0 flex-wrap gap-1 border-b border-border px-2 py-1">
+            {shortcutPorts(processes ?? []).map(({ port, label }) => (
+              <button
+                key={port}
+                type="button"
+                onClick={() => {
+                  const next = `http://localhost:${port}`;
+                  setUrl(next);
+                  go.mutate(next);
+                }}
+                className="rounded-full border px-2 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+                title={t("browserShortcutHint", { label, port })}
+              >
+                {label} :{port}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="relative min-h-0 flex-1">
+          {running ? (
+            <VncScreen url={session!.localUrl!} password={session!.token ?? ""} className="h-full min-h-0 w-full" fill />
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
+              {start.isPending || session?.status === "starting" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {t("browserStarting")}
+                </>
+              ) : (
+                <>
+                  <p className="max-w-72">
+                    {t.rich("browserIntro", undefined, { code: (c) => <code>{c}</code> })}
+                  </p>
+                  {session?.error && <p className="max-w-72 text-destructive">{session.error}</p>}
+                  <Button size="sm" onClick={() => start.mutate()} disabled={isLoading}>
+                    <Play className="h-3.5 w-3.5" /> {t("browserStart")}
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-[11.5px] underline-offset-2 hover:underline"
+                    onClick={async () => {
+                      setShowLog((v) => !v);
+                      if (!showLog) setLog(await getBrowserSessionLog(projectId, sandboxId));
+                    }}
+                  >
+                    {showLog ? t("browserHideLog") : t("browserShowLog")}
+                  </button>
+                  {showLog && (
+                    <pre className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-left text-[10px]">{log || t("browserLogEmpty")}</pre>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={
@@ -168,10 +299,10 @@ export function SandboxBrowserPanel({
     >
       <div className="flex items-center gap-2">
         <Globe className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="text-xs font-medium">Browser</span>
+        <span className="text-xs font-medium">{t("browserTitle")}</span>
         {session?.status && session.status !== "stopped" && (
           <span className="text-[10px] text-muted-foreground">
-            {session.status}
+            {statusLabel(t, session.status)}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
@@ -181,8 +312,8 @@ export function SandboxBrowserPanel({
                 size="sm"
                 variant="ghost"
                 onClick={() => setMaximized((m) => !m)}
-                title={maximized ? "Restore (Esc)" : "Maximize"}
-                aria-label={maximized ? "Restore" : "Maximize"}
+                title={maximized ? t("browserRestoreEsc") : t("browserMaximize")}
+                aria-label={maximized ? t("browserRestore") : t("browserMaximize")}
               >
                 {maximized ? (
                   <Minimize2 className="h-3 w-3" />
@@ -197,8 +328,8 @@ export function SandboxBrowserPanel({
                 href={`/projects/${projectId}/sandboxes/${sandboxId}/browser`}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Open in a new tab"
-                aria-label="Open in a new tab"
+                title={t("browserOpenNewTab")}
+                aria-label={t("browserOpenNewTab")}
                 className="tap-target inline-flex h-8 items-center rounded-lg px-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:h-7"
               >
                 <ExternalLink className="h-3 w-3" />
@@ -224,7 +355,7 @@ export function SandboxBrowserPanel({
               variant="ghost"
               onClick={() => start.mutate()}
               disabled={start.isPending || isLoading}
-              title="Run a browser inside the sandbox"
+              title={t("browserRunHint")}
             >
               {start.isPending ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -242,7 +373,7 @@ export function SandboxBrowserPanel({
                 setLog(await getBrowserSessionLog(projectId, sandboxId));
               }
             }}
-            title="Session log"
+            title={t("browserSessionLog")}
           >
             <ScrollText className="h-3 w-3" />
           </Button>
@@ -278,7 +409,7 @@ export function SandboxBrowserPanel({
               variant="ghost"
               onClick={() => go.mutate(url)}
               disabled={go.isPending}
-              title="Open this address in the session"
+              title={t("browserOpenAddressInSession")}
             >
               {go.isPending ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -299,7 +430,7 @@ export function SandboxBrowserPanel({
                     go.mutate(next);
                   }}
                   className="rounded-full border px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
-                  title={`${label} — localhost:${port} inside the sandbox`}
+                  title={t("browserShortcutHint", { label, port })}
                 >
                   :{port}
                 </button>
@@ -315,21 +446,19 @@ export function SandboxBrowserPanel({
             />
           </div>
           <p className="text-[10px] text-muted-foreground">
-            Runs inside the sandbox, so <code>localhost</code> here is the
-            sandbox&apos;s own — the app&apos;s API URL resolves without any
-            rewriting.{" "}
+            {t.rich("browserRunsInside", undefined, { code: (c) => <code>{c}</code> })}{" "}
             {provider === "local" && !remoteDocker
-              ? "Reached over a port docker publishes on this machine's loopback, not a public tunnel."
+              ? t("browserReachedLoopback")
               : remoteDocker
-                ? "Reached over an SSH forward to the machine running its Docker, not a public tunnel."
-                : "Reached over an SSH forward from this machine, not a public tunnel."}
+                ? t("browserReachedRemoteDocker")
+                : t("browserReachedSsh")}
           </p>
         </div>
       )}
 
       {showLog && (
         <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-[10px]">
-          {log || "(empty)"}
+          {log || t("browserLogEmpty")}
         </pre>
       )}
     </div>

@@ -24,6 +24,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ExternalLink, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import {
   type CachedGitLabIssue,
   type GitLabProjectSummary,
@@ -63,6 +64,8 @@ async function fetchLinked(
 export function LinkedGitLabIssuesList({ projectId, featureId }: PickerProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: linked = [], isLoading } = useQuery<LinkedGitLabIssue[]>({
     queryKey: linkedQueryKey(featureId),
@@ -75,14 +78,14 @@ export function LinkedGitLabIssuesList({ projectId, featureId }: PickerProps) {
         `/api/projects/${projectId}/features/${featureId}/gitlab-issues?issueId=${issueId}`,
         { method: "DELETE" },
       );
-      if (!res.ok) throw new Error("Failed to unlink issue");
+      if (!res.ok) throw new Error(t("issueUnlinkFailed"));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: linkedQueryKey(featureId) });
     },
     onError: (err: Error) => {
       toast({
-        title: "Error",
+        title: tc("error"),
         description: err.message,
         variant: "destructive",
       });
@@ -123,7 +126,7 @@ export function LinkedGitLabIssuesList({ projectId, featureId }: PickerProps) {
             className="h-6 w-6 opacity-0 group-hover:opacity-100 shrink-0"
             onClick={() => unlinkMutation.mutate(issue.id)}
             disabled={unlinkMutation.isPending}
-            title="Unlink issue"
+            title={t("glIssueUnlink")}
           >
             <X className="h-3.5 w-3.5" />
           </Button>
@@ -143,6 +146,8 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
   );
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const t = useT("integrations");
+  const tc = useT("common");
 
   const { data: accounts = [] } = useGitLabAccounts(open);
 
@@ -177,13 +182,13 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Sync failed");
+        throw new Error(err.error || t("syncFailed"));
       }
       return res.json() as Promise<{ synced: number; projectPath: string }>;
     },
     onSuccess: (data) => {
       toast({
-        title: `Synced ${data.synced} issues from ${data.projectPath}`,
+        title: t("syncedIssuesFrom", { count: data.synced, repo: data.projectPath }),
       });
       queryClient.invalidateQueries({
         queryKey: ["gitlab-issues", accountId, project?.id],
@@ -191,7 +196,7 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
     },
     onError: (err: Error) => {
       toast({
-        title: "Sync failed",
+        title: t("syncFailed"),
         description: err.message,
         variant: "destructive",
       });
@@ -210,17 +215,17 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
       );
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to link issue");
+        throw new Error(err.error || t("issueLinkFailed"));
       }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: linkedQueryKey(featureId) });
-      toast({ title: "Issue linked to feature" });
+      toast({ title: t("issueLinkedToast") });
     },
     onError: (err: Error) => {
       toast({
-        title: "Error",
+        title: tc("error"),
         description: err.message,
         variant: "destructive",
       });
@@ -242,16 +247,16 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
         render={<Button variant="outline" size="sm" className="gap-1.5" />}
       >
         <BrandIcon brand="gitlab" className="h-3.5 w-3.5" />
-        Link GitLab Issues
+        {t("glIssueLinkTrigger")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BrandIcon brand="gitlab" className="h-5 w-5" />
-            Link GitLab issues
+            {t("glIssueLinkTitle")}
           </DialogTitle>
           <DialogDescription>
-            Attach issues from any connected GitLab server to this feature.
+            {t("glIssueLinkDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -281,9 +286,9 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="opened">Open</SelectItem>
-                <SelectItem value="closed">Closed</SelectItem>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="opened">{t("issueStateOpen")}</SelectItem>
+                <SelectItem value="closed">{t("issueStateClosed")}</SelectItem>
+                <SelectItem value="all">{t("issueStateAll")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -293,7 +298,7 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
                 size="sm"
                 onClick={() => syncMutation.mutate()}
                 disabled={syncMutation.isPending}
-                title="Sync issues from GitLab"
+                title={t("glSyncIssuesTitle")}
               >
                 {syncMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -308,7 +313,7 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search issues..."
+                placeholder={t("searchIssues")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -318,26 +323,26 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
 
           <ScrollArea className="flex-1 min-h-0 border rounded-md">
             {!accountId ? (
-              <NoGitLabServer action="browse issues" />
+              <NoGitLabServer message={t("glNoServerBrowseIssues")} />
             ) : !project ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                Pick a project to browse its issues.
+                {t("glIssuePickProject")}
               </div>
             ) : issuesLoading ? (
               <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading issues...
+                {t("loadingIssues")}
               </div>
             ) : issues.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                No issues found.
+                {t("noIssuesFound")}
                 <br />
                 <button
                   onClick={() => syncMutation.mutate()}
                   className="text-primary hover:underline mt-1"
                   disabled={syncMutation.isPending}
                 >
-                  Sync from GitLab →
+                  {t("glSyncFromGitLab")}
                 </button>
               </div>
             ) : (
@@ -371,7 +376,7 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
                           </span>
                           {issue.author && (
                             <span className="text-xs text-muted-foreground">
-                              by {issue.author}
+                              {t("issueByAuthor", { author: issue.author })}
                             </span>
                           )}
                           {issue.labels?.slice(0, 3).map((l) => (
@@ -393,7 +398,7 @@ export function GitLabIssuePicker({ projectId, featureId }: PickerProps) {
                         }
                         disabled={isLinked || linkMutation.isPending}
                       >
-                        {isLinked ? "Linked" : "Link"}
+                        {isLinked ? t("issueLinked") : t("issueLink")}
                       </Button>
                     </div>
                   );

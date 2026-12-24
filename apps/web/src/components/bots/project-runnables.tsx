@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ExternalLink, Loader2, Play, Square, SquareTerminal } from "lucide-react";
 
 import { useLocalProcesses, type LocalProcessView } from "@/components/bots/local-processes-strip";
+import { useT } from "@/i18n/provider";
 import type { Runnable } from "@/lib/runnables";
 import { cn } from "@/lib/utils";
 import { openExternal } from "@/services/updates";
@@ -35,6 +36,8 @@ export function ProjectRunnables({
   onRun: (commands: { repo: string; command: string; label: string }[]) => void;
   onOpenProcess: (proc: LocalProcessView) => void;
 }) {
+  const t = useT("botPanel");
+  const tc = useT("common");
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
   const runnables = useQuery({
@@ -69,7 +72,7 @@ export function ProjectRunnables({
   return (
     <>
       <div className="mx-2.5 my-1 h-px bg-border" />
-      <p className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">Run on this Mac</p>
+      <p className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">{t("runOnThisMac")}</p>
       <div className={cn(scroll && "max-h-64 overflow-y-auto overscroll-contain")}>
       {shown.map((r) => {
         const proc = runningAs(r, procs);
@@ -99,7 +102,7 @@ export function ProjectRunnables({
                     <ExternalLink className="h-3 w-3" />
                   </button>
                 )}
-                <button type="button" onClick={() => onOpenProcess(proc)} className={icon} aria-label={`Show ${r.name}'s output`} title="Show its output">
+                <button type="button" onClick={() => onOpenProcess(proc)} className={icon} aria-label={t("procShowOutputOf", { label: r.name })} title={t("procShowOutput")}>
                   <SquareTerminal className="h-3.5 w-3.5" />
                 </button>
                 <button
@@ -107,8 +110,8 @@ export function ProjectRunnables({
                   onClick={() => stop.mutate(proc.id)}
                   disabled={stop.isPending && stop.variables === proc.id}
                   className={cn(icon, "hover:text-destructive")}
-                  aria-label={`Stop ${r.name}`}
-                  title="Stop"
+                  aria-label={t("procStop", { label: r.name })}
+                  title={tc("stop")}
                 >
                   {stop.isPending && stop.variables === proc.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Square className="h-3 w-3 fill-current" />}
                 </button>
@@ -120,7 +123,7 @@ export function ProjectRunnables({
                 className="flex h-6 shrink-0 items-center gap-1 rounded-full border border-border px-2 text-[11.5px] transition-colors hover:bg-accent"
               >
                 <Play className="h-2.5 w-2.5 fill-current" />
-                Run
+                {t("runButton")}
               </button>
             )}
           </div>
@@ -134,7 +137,7 @@ export function ProjectRunnables({
           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-[12.5px] text-muted-foreground transition-colors hover:bg-accent/60"
         >
           <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", more && "rotate-180")} />
-          {more ? "Fewer" : `${hidden} more script${hidden === 1 ? "" : "s"}`}
+          {more ? t("runFewer") : t("runMoreScripts", { count: hidden })}
         </button>
       )}
     </>

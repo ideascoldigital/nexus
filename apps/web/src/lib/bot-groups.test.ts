@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { groupBots, groupCount, moveTeam, orderTeams } from "./bot-groups";
+import { groupBots, groupCount, leadFirst, moveTeam, orderTeams, splitDisabled } from "./bot-groups";
 
 const bot = (name: string, teamId: string | null = null) => ({ name, teamId });
 const names = new Map([
@@ -93,4 +93,31 @@ test("a drag answers with the whole order, so the next one starts from what was 
   assert.deepEqual(moveTeam(["a", "b", "c"], "b", "b"), ["a", "b", "c"]);
   // Dropped on a team that is no longer there: it goes last rather than vanishing.
   assert.deepEqual(moveTeam(["a", "b"], "a", "gone"), ["b", "a"]);
+});
+
+test("a team's own chat heads its section, whatever moved last", () => {
+  const bots = [
+    { name: "Vigía", kind: "bot", teamId: "set_v" },
+    { name: "Proyecto", kind: "nexus", teamId: "set_v", projectId: "p1" },
+    { name: "Ventas", kind: "nexus", teamId: "set_v", projectId: null },
+    { name: "Suelto", kind: "bot", teamId: null },
+  ];
+  const g = groupBots(bots, names);
+  assert.equal(g.grouped, true);
+  if (!g.grouped) return;
+  assert.deepEqual(g.sections[1]!.bots.map((b) => b.name), ["Ventas", "Vigía", "Proyecto"]);
+  // A flat list (one team holding every bot) keeps the same rule.
+  assert.deepEqual(leadFirst(bots.slice(0, 3)).map((b) => b.name), ["Ventas", "Vigía", "Proyecto"]);
+});
+
+test("deactivated bots are set apart and keep their order", () => {
+  const bots = [
+    { name: "A", disabledAt: null },
+    { name: "B", disabledAt: "2026-12-20T00:00:00.000Z" },
+    { name: "C" },
+    { name: "D", disabledAt: "2026-12-19T00:00:00.000Z" },
+  ];
+  const { active, disabled } = splitDisabled(bots);
+  assert.deepEqual(active.map((b) => b.name), ["A", "C"]);
+  assert.deepEqual(disabled.map((b) => b.name), ["B", "D"]);
 });

@@ -93,8 +93,29 @@ async function hasTerraform(): Promise<boolean> {
   return terraformAvailable();
 }
 
-async function appendLog(hostId: string, chunk: string): Promise<void> {
-  if (!chunk) return;
+/**
+ * Appends run one at a time per host. Each one reads the column and writes it
+ * back, and callers fire log chunks without awaiting them, so two in flight
+ * would both read the old log and the later write would drop the other's
+ * chunk — which is how a failure's own diagnostics (the tailscale log just
+ * before the error line) went missing.
+ */
+const logQueues = new Map<string, Promise<void>>();
+
+export function appendLog(hostId: string, chunk: string): Promise<void> {
+  if (!chunk) return Promise.resolve();
+  // Best effort, like the write itself: a failed chunk must not stall the queue.
+  const next: Promise<void> = (logQueues.get(hostId) ?? Promise.resolve())
+    .then(() => writeLogChunk(hostId, chunk))
+    .catch(() => undefined)
+    .then(() => {
+      if (logQueues.get(hostId) === next) logQueues.delete(hostId);
+    });
+  logQueues.set(hostId, next);
+  return next;
+}
+
+async function writeLogChunk(hostId: string, chunk: string): Promise<void> {
   const row = await prisma.nexusHost.findUnique({
     where: { id: hostId },
     select: { log: true },
@@ -566,6 +587,31 @@ export type CreateHostInput = {
 };
 
 /**
+ * Refuses a Tailscale key Tailscale no longer has, when an API token saved
+ * beside it lets the check look the key up. Before the row exists,
+ * like the pull check: otherwise the failure is a tailnet join minutes later.
+ * Only an explicit rejection stops it; an unreachable API is not one.
+ */
+async function assertTailscaleKeyUsable(credentialId: string): Promise<void> {
+  const cred = await prisma.cloudCredential.findUnique({ where: { id: credentialId } });
+  if (!cred) return;
+  // Without an API token the check can only read the key's form, which the
+  // join itself reports just as well; no need for a network round-trip here.
+  if (!(cred.data as { apiToken?: unknown } | null)?.apiToken) return;
+  const verdict = await checkCredential(cred).catch(() => null);
+  if (verdict) {
+    await prisma.cloudCredential
+      .update({ where: { id: cred.id }, data: { lastCheck: verdict, lastCheckedAt: new Date(verdict.checkedAt) } })
+      .catch(() => undefined);
+  }
+  if (verdict?.status !== "fail") return;
+  const why = verdict.checks.find((c) => c.ok === false);
+  throw new Error(
+    `The Tailscale key "${cred.name}" can't join a tailnet: ${why?.detail ?? why?.label ?? "its check failed"}. Save a working key in Settings → Tailscale.`,
+  );
+}
+
+/**
  * Validate, create the row, and kick off provisioning in the background.
  * Returns as soon as the row exists — the caller polls for status.
  */
@@ -618,6 +664,7 @@ export async function createHost(input: CreateHostInput) {
       "That Tailscale credential has no auth key — a host bootstraps unattended and cannot complete a browser login. Save a credential with an auth key for the control server it should join.",
     );
   }
+  await assertTailscaleKeyUsable(tailscale.credentialId);
 
   // A private GHCR package needs credentials on the instance to pull. GitHub
   // accepts a PAT with read:packages as the docker password, so a saved git
@@ -732,6 +779,7 @@ async function createEndpointHost(input: CreateHostInput) {
       "A host needs a Tailscale credential with an auth key (Vault → Cloud) — it starts unattended and cannot complete a browser login.",
     );
   }
+  await assertTailscaleKeyUsable(tailscale.credentialId);
 
   // Reachable now, and the architecture the image must match.
   const probed = await probeEndpoint(endpoint.host);

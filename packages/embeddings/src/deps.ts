@@ -11,11 +11,13 @@ import { VectorStore, type Bucket, type ChunkRecord } from "./store";
 import { scanRepo } from "./scan";
 
 // @nexux/db builds its Prisma client at module load and throws without
-// DATABASE_URL, so it is required lazily: importing this module (or anything
+// DATABASE_URL, so it is loaded lazily: importing this module (or anything
 // that re-exports it) must not need a database. Only defaultDeps() does.
-function db() {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return (require("@nexux/db") as typeof import("@nexux/db")).prisma;
+// import(), not require(): in the production build @nexux/db is an async
+// module, and require() hands back its promise instead of its exports, so
+// every index failed with "reading 'project'" of undefined.
+async function db() {
+  return (await import("@nexux/db")).prisma;
 }
 
 /** The store surface indexing and search need; VectorStore satisfies it. */
@@ -101,8 +103,8 @@ export type EmbeddingDeps = {
 export function defaultDeps(): EmbeddingDeps {
   return {
     db: {
-      findProject: (projectId) =>
-        db().project.findUnique({
+      findProject: async (projectId) =>
+        (await db()).project.findUnique({
           where: { id: projectId },
           include: {
             repositories: true,
@@ -122,17 +124,17 @@ export function defaultDeps(): EmbeddingDeps {
             },
           },
         }),
-      findProjectRepos: (projectId) =>
-        db().project.findUnique({
+      findProjectRepos: async (projectId) =>
+        (await db()).project.findUnique({
           where: { id: projectId },
           include: { repositories: true },
         }),
-      findIndexEntry: (where) =>
-        db().embeddingIndex.findUnique({
+      findIndexEntry: async (where) =>
+        (await db()).embeddingIndex.findUnique({
           where: { bucket_indexKey_sourceType_sourceId: where },
         }),
       touchIndexEntry: async (id, projectId) => {
-        await db().embeddingIndex.update({
+        await (await db()).embeddingIndex.update({
           where: { id },
           data: { projectId, indexedAt: new Date() },
         });
@@ -149,7 +151,7 @@ export function defaultDeps(): EmbeddingDeps {
           provider,
           dimensions,
         } = entry;
-        await db().embeddingIndex.upsert({
+        await (await db()).embeddingIndex.upsert({
           where: {
             bucket_indexKey_sourceType_sourceId: {
               bucket,
@@ -180,7 +182,7 @@ export function defaultDeps(): EmbeddingDeps {
         });
       },
       deleteIndexEntries: async (where) => {
-        await db().embeddingIndex.deleteMany({ where });
+        await (await db()).embeddingIndex.deleteMany({ where });
       },
     },
     getEmbedder: (provider, ollamaHost) => getEmbedder(provider, ollamaHost),

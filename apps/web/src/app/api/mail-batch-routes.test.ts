@@ -82,9 +82,9 @@ test("one approval covers the batch, and nothing leaves in that call", async () 
 });
 
 test("the pace comes from the team's own window, and they are spaced by it", async (t) => {
-  // Early in the window, so all three fit today: run at 11:30 and the third
-  // would move to tomorrow's 08:00.
-  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 0, 5, 8, 30) });
+  // At the window's opening: run near its end, the second email no longer
+  // fits today and waits for tomorrow, which is another rule than this one.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 0, 14, 8, 0, 0) });
   await post({ action: "send", items: itemsOf(0, 1, 2) });
   const state = await stateNow();
   const ats = [0, 1, 2].map((i) => Date.parse((state[i] as { at: string }).at));
@@ -168,4 +168,34 @@ test("only the ones whose turn has come are handed over, in order", () => {
     [0, 1],
     "oldest turn first",
   );
+});
+
+test("an email whose send failed can be discarded, one that is going out cannot", async () => {
+  const run = await prisma.botRun.findUniqueOrThrow({ where: { id: runId } });
+  const handedTo = async (status: string) => {
+    const send = await prisma.botRun.create({ data: { botId, sessionId: run.sessionId, prompt: "envía", status } });
+    await prisma.botRun.update({
+      where: { id: runId },
+      data: { mailState: JSON.stringify({ 0: { status: "sent", runId: send.id, mode: "send" } }) },
+    });
+  };
+
+  await handedTo("running");
+  assert.equal((await post({ index: 0, action: "discard" })).status, 409);
+
+  await handedTo("error");
+  assert.equal((await post({ index: 0, action: "discard" })).status, 200);
+  assert.deepEqual(await stateNow(), { 0: { status: "discarded" } });
+});
+
+test("an email waiting its turn can be taken back, and the rest still go", async () => {
+  assert.equal((await post({ action: "send", items: itemsOf(0, 1, 2) })).status, 200);
+  assert.equal((await post({ index: 1, action: "discard" })).status, 200);
+
+  const state = await stateNow();
+  assert.equal(state[1]?.status, "discarded");
+  assert.equal(state[0]?.status, "scheduled");
+  assert.equal(state[2]?.status, "scheduled");
+  // Taken back, not sent ahead of its turn.
+  assert.equal((await post({ index: 0, action: "send", mail: itemsOf(0)[0]!.mail })).status, 409);
 });

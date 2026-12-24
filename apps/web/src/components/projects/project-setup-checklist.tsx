@@ -13,6 +13,7 @@ import { getStack } from "@/services/stack";
 import { getProjectOrchestration } from "@/services/projects";
 import { getProjectSetup } from "@/services/sandbox";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/provider";
 
 const GIT_TOKEN_KEYS = ["GITHUB_TOKEN", "GITLAB_TOKEN", "BITBUCKET_TOKEN"];
 const GIT_PROVIDERS = ["github", "gitlab", "bitbucket"];
@@ -24,6 +25,7 @@ export function ProjectSetupChecklist({
   projectId: string;
   onNavigate: (target: string) => void;
 }) {
+  const t = useT("projects");
   // Steps flip from actions taken all over the app (recommender, wizards,
   // settings) — poll so the card never shows stale state.
   const REFRESH = { refetchInterval: 20_000 } as const;
@@ -91,31 +93,31 @@ export function ProjectSetupChecklist({
   const items = [
     {
       key: "repos",
-      label: "Repos registrados",
+      label: t("checklistRepos"),
       done: repos.length > 0,
       target: "repos",
     },
     {
       key: "definition",
-      label: "Definition document",
+      label: t("checklistDefinition"),
       done: (definer.data?.initialized ?? false) && phasesDone > 0,
       target: "definition",
     },
     {
       key: "stack",
-      label: "Stack definido",
+      label: t("checklistStack"),
       done: stackNodes > 0,
       target: "stack",
     },
     {
       key: "wiring",
-      label: "Agents and skills wired",
+      label: t("checklistWiring"),
       done: wired,
       target: "orchestration",
     },
     {
       key: "tokens",
-      label: "Tokens de sandbox",
+      label: t("checklistTokens"),
       done: tokensOk,
       target: "sandboxes",
     },
@@ -128,7 +130,7 @@ export function ProjectSetupChecklist({
     <Card className="border-border/50">
       <CardHeader className="pb-2">
         <CardTitle className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-          Setup checklist
+          {t("checklistTitle")}
         </CardTitle>
         <div className="flex items-center gap-3 pt-1">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
@@ -175,7 +177,7 @@ export function ProjectSetupChecklist({
             </span>
             {!item.done && (
               <span className="flex items-center gap-0.5 font-mono text-[10px] text-primary">
-                ir
+                {t("checklistGo")}
                 <ArrowRight className="h-2.5 w-2.5" />
               </span>
             )}

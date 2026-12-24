@@ -15,6 +15,7 @@ import {
   logTail,
   shapeRun,
   shapeSession,
+  shownSession,
   promptHash,
   toContainerUrls,
   withEarlierContext,
@@ -315,4 +316,13 @@ test("a subagent whose start fell off a trimmed log still shows", () => {
   assert.equal(a!.description, "Subagent");
   assert.equal(a!.status, "failed");
   assert.equal(a!.steps.length, 1);
+});
+
+test("the screen shows the computer that is up, not a newer one that failed", () => {
+  const failed = { id: "new", status: "error" };
+  const woken = { id: "old", status: "ready" };
+  assert.equal(shownSession([failed, woken])?.id, "old");
+  assert.equal(shownSession([failed, { id: "boot", status: "starting" }])?.id, "boot");
+  assert.equal(shownSession([failed, { id: "older", status: "stopped" }])?.id, "new");
+  assert.equal(shownSession([]), null);
 });

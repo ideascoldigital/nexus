@@ -40,12 +40,12 @@ async function hostSessionId(botId: string): Promise<string | null> {
   return s?.id ?? null;
 }
 
-async function post(botId: string, text: string) {
+async function post(botId: string, text: string, conversationId: string | null) {
   const sessionId = await hostSessionId(botId);
   if (!sessionId) return;
   const now = new Date();
   await prisma.botRun.create({
-    data: { botId, sessionId, prompt: NOTICE_TAG, status: "completed", result: text, startedAt: now, finishedAt: now },
+    data: { botId, sessionId, conversationId, prompt: NOTICE_TAG, status: "completed", result: text, startedAt: now, finishedAt: now },
   });
 }
 
@@ -55,7 +55,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Follow a sandbox and report into the chat. `followUp` queues one message to
  * the assistant when it lands (so it knows, and says what comes next).
  */
-export function watchSandbox(botId: string, sandboxId: string, followUp: (prompt: string) => Promise<unknown>): void {
+export function watchSandbox(
+  botId: string,
+  sandboxId: string,
+  followUp: (prompt: string) => Promise<unknown>,
+  conversationId: string | null = null,
+): void {
   const key = `${botId}:${sandboxId}`;
   if (watching.has(key)) return;
   watching.add(key);
@@ -69,7 +74,7 @@ export function watchSandbox(botId: string, sandboxId: string, followUp: (prompt
         });
         if (!s) return;
         if (TERMINAL.has(s.status)) {
-          await post(botId, outcomeNotice(s));
+          await post(botId, outcomeNotice(s), conversationId);
           await followUp(
             `${SANDBOX_DONE_TAG} The sandbox "${s.name}" is now ${s.status}${s.error ? ` (error: ${s.error})` : ""}${s.previewUrl ? `, preview ${s.previewUrl}` : ""}. The chat already showed this, and its terminal is open in the panel on the right. Now lead: say in one or two lines what we do next with this sandbox — if it failed, the likely cause and the fix; if it is up, what is still missing to get the project's apps running (from what you know of its stack and setup) — and end with a choices block of 2 to 4 concrete next steps. Do not call tools in this message.`,
           ).catch(() => undefined);
@@ -77,7 +82,7 @@ export function watchSandbox(botId: string, sandboxId: string, followUp: (prompt
         }
         await sleep(POLL_MS);
       }
-      await post(botId, "⏳ The sandbox is still not ready after 90 minutes; I stopped following it.");
+      await post(botId, "⏳ The sandbox is still not ready after 90 minutes; I stopped following it.", conversationId);
     } catch (err) {
       console.warn("[nexus] sandbox watch failed:", err instanceof Error ? err.message : err);
     } finally {

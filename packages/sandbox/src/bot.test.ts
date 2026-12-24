@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -38,6 +38,8 @@ import {
   renderBotScreenPage,
   renderBotSystemPrompt,
   readMcpState,
+  botContainerPrefix,
+  strayBotComputers,
 } from "./bot";
 
 test("the image tag follows the recipe, so a changed Dockerfile rebuilds", () => {
@@ -502,7 +504,10 @@ test("a computer carries its fingerprint, and the fingerprint follows image, tok
 
 test("a woken computer starts clean: old markers and X lock go, and a closed browser stays closed", () => {
   const entry = renderBotEntrypoint();
-  assert.match(entry, /rm -f \/tmp\/nexux-bot-ready \/tmp\/nexux-bot-failed \/tmp\/nexux-bot-stopping \/tmp\/\.X99-lock/);
+  assert.match(
+    entry,
+    /rm -f \/tmp\/nexux-bot-ready \/tmp\/nexux-bot-failed \/tmp\/nexux-bot-stopping \/tmp\/nexux-profile-taken \/tmp\/\.X99-lock/,
+  );
   assert.match(entry, /while \[ ! -f \/tmp\/nexux-bot-stopping \]; do/);
 });
 
@@ -546,4 +551,41 @@ test("a bot with no channel is told nothing about one", () => {
   const sys = renderBotSystemPrompt({ name: "Solo", needsInputMarker: "NEEDS_INPUT:" });
   assert.doesNotMatch(sys, /# Messages on your channel/);
   assert.doesNotMatch(sys, /```touch/);
+});
+
+test("the browser profile is never opened over another computer's lock", () => {
+  const entry = renderBotEntrypoint();
+  // Cleared once at boot, where a foreign lock is one a previous computer left…
+  assert.match(entry, /\nclear_profile_locks\n\(/);
+  // …and in the relaunch loop only after checking whose it is: another
+  // computer's lock stops the loop instead of being removed.
+  assert.match(
+    entry,
+    /owner=\$\(profile_owner\)\n    if \[ -n "\$owner" \] && \[ "\$owner" != "\$SELF" \]; then\n.*\n      break\n    fi\n.*\n    clear_profile_locks\n    chromium /,
+  );
+  // A Chromium stuck on someone else's profile is named, not waited out.
+  assert.match(entry, /\$i" -gt 20 \] && \[ -n "\$owner" \] && \[ "\$owner" != "\$SELF" \]/);
+  assert.match(entry, /Browser profile in use by another computer \(\$owner\)/);
+  assert.match(entry, /\|\| \[ -f \/tmp\/nexux-bot-failed \] \|\| echo "Chromium did not expose DevTools"/);
+
+  // profile_owner reads Chromium's "<hostname>-<pid>" lock as the hostname.
+  const fn = entry.slice(entry.indexOf("profile_owner() {"), entry.indexOf("clear_profile_locks() {"));
+  const home = mkdtempSync(path.join(tmpdir(), "nexux-profile-"));
+  mkdirSync(path.join(home, ".chrome"));
+  const owner = () =>
+    execFileSync("bash", ["-c", `${fn}\nprofile_owner`], { env: { HOME: home, PATH: process.env.PATH ?? "" } })
+      .toString()
+      .trim();
+  assert.equal(owner(), "");
+  symlinkSync("nexux-bot-mbcqgkns-bb43de-61", path.join(home, ".chrome", "SingletonLock"));
+  assert.equal(owner(), "nexux-bot-mbcqgkns-bb43de");
+});
+
+test("a bot's other running computers are found by name, whatever the database says", () => {
+  assert.equal(botContainerPrefix("cmxpcy9m1000movs4mbcqgkns"), "nexux-bot-mbcqgkns-");
+  const running = ["nexux-bot-mbcqgkns-bb43de", "nexux-bot-mbcqgkns-3b9e40", "nexux-bot-4tqp046or-aa0000", "postgres"];
+  assert.deepEqual(strayBotComputers(running, "cmxpcy9m1000movs4mbcqgkns", "nexux-bot-mbcqgkns-bb43de"), [
+    "nexux-bot-mbcqgkns-3b9e40",
+  ]);
+  assert.deepEqual(strayBotComputers(running, "cmxpcy9m1000movs4mbcqgkns"), ["nexux-bot-mbcqgkns-bb43de", "nexux-bot-mbcqgkns-3b9e40"]);
 });

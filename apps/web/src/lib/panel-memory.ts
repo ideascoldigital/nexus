@@ -7,6 +7,8 @@
  * a reload keeps it, a fresh launch, whose shells are gone, starts clean.
  */
 
+import { isPaneNode, type PaneNode } from "@/lib/panel-panes";
+
 export type PanelTab = {
   id: string;
   kind: string;
@@ -17,6 +19,11 @@ export type PanelTab = {
   title?: string;
   /** A terminal's shell on the terminal server, reattached when the tab comes back. */
   session?: string;
+  /** A file opened apart from the Files surface: where it is. */
+  file?: { source: "local" | "sandbox"; sandboxId?: string; root: string; path: string };
+  /** A terminal split into panes (panel-panes.ts); absent while it is one. */
+  panes?: PaneNode;
+  activePane?: string;
 };
 
 export type PanelMemory = {
@@ -54,7 +61,10 @@ function readStore(s: Storage | null): Store {
 function cleanMemory(m: Partial<PanelMemory> | undefined): PanelMemory | null {
   if (!m || typeof m !== "object") return null;
   const tabs = Array.isArray(m.tabs)
-    ? m.tabs.filter((t): t is PanelTab => !!t && typeof t.id === "string" && typeof t.kind === "string" && typeof t.n === "number")
+    ? m.tabs
+        .filter((t): t is PanelTab => !!t && typeof t.id === "string" && typeof t.kind === "string" && typeof t.n === "number")
+        // A broken pane tree loses its splits, not the tab: it comes back as one terminal.
+        .map((t) => (t.panes === undefined || isPaneNode(t.panes) ? t : { ...t, panes: undefined, activePane: undefined }))
     : [];
   const active = typeof m.active === "string" && tabs.some((t) => t.id === m.active) ? m.active : (tabs.at(-1)?.id ?? null);
   return { open: m.open === true, expanded: m.expanded === true, tabs, active };

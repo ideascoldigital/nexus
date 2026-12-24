@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { searchProject } from "@nexux/embeddings";
 import type { SourceType } from "@nexux/embeddings/chunker";
 import { OllamaUnavailableError } from "@nexux/embeddings/embedder";
+import { LanceNotInstalledError } from "@nexux/embeddings/store";
 
 import { ollamaHostForProject } from "@/lib/ollama-host";
 
@@ -35,7 +36,7 @@ export async function POST(
     });
     return NextResponse.json(grouped);
   } catch (err) {
-    if (err instanceof OllamaUnavailableError) {
+    if (err instanceof OllamaUnavailableError || err instanceof LanceNotInstalledError) {
       return NextResponse.json({ error: err.message }, { status: 503 });
     }
     const message = err instanceof Error ? err.message : "Search failed";

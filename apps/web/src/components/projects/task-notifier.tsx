@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useToast } from "@/hooks/use-toast";
+import { useT } from "@/i18n/provider";
 import { playTaskSound } from "@/lib/notification-sound";
 import { getTasks, type TaskSummary } from "@/services/tasks";
 
@@ -22,6 +23,7 @@ type Props = { projectId: string };
  */
 export function TaskNotifier({ projectId }: Props) {
   const { toast } = useToast();
+  const t = useT("projects");
   const qc = useQueryClient();
 
   const seen = useRef(new Map<string, string>());
@@ -38,17 +40,17 @@ export function TaskNotifier({ projectId }: Props) {
   const data = tasks.data;
 
   const notifyTransition = (task: TaskSummary) => {
-    const label = task.feature?.title ?? "Sandbox task";
+    const label = task.feature?.title ?? t("notifierSandboxTask");
 
     if (task.status === "completed") {
       stallWarned.current.delete(task.id);
       qc.invalidateQueries({ queryKey: ["features", projectId] });
       playTaskSound("success");
       toast({
-        title: task.prUrl ? "Task done — PR ready" : "Task done",
+        title: task.prUrl ? t("notifierDonePr") : t("notifierDone"),
         description: task.prUrl
           ? `${label}: ${task.prUrl}`
-          : `${label}: ${task.error ?? "finished with no PR"}`,
+          : `${label}: ${task.error ?? t("notifierNoPr")}`,
       });
       return;
     }
@@ -58,8 +60,8 @@ export function TaskNotifier({ projectId }: Props) {
       qc.invalidateQueries({ queryKey: ["features", projectId] });
       playTaskSound("error");
       toast({
-        title: "Task failed",
-        description: `${label}: ${task.error ?? "unknown error"}`,
+        title: t("notifierFailed"),
+        description: `${label}: ${task.error ?? t("notifierUnknownError")}`,
         variant: "destructive",
       });
     }
@@ -73,10 +75,12 @@ export function TaskNotifier({ projectId }: Props) {
     stallWarned.current.add(task.id);
     playTaskSound("error");
     toast({
-      title: "Task looks stuck",
-      description: `${task.feature?.title ?? "Sandbox task"} hasn't produced output in ${Math.round(
-        age / 60000,
-      )} min on ${task.sandbox.name}. Check its log.`,
+      title: t("notifierStuck"),
+      description: t("notifierStuckDescription", {
+        task: task.feature?.title ?? t("notifierSandboxTask"),
+        minutes: Math.round(age / 60000),
+        sandbox: task.sandbox.name,
+      }),
       variant: "destructive",
     });
   };
@@ -87,7 +91,7 @@ export function TaskNotifier({ projectId }: Props) {
     // First load only records current state — no toasts for old history.
     if (!primed.current) {
       primed.current = true;
-      for (const t of data) seen.current.set(t.id, t.status);
+      for (const task of data) seen.current.set(task.id, task.status);
       return;
     }
 

@@ -38,7 +38,7 @@ const schema = z.union([
  * account connected for this bot (spec 34), Nexus sends or saves it itself,
  * now. Otherwise send / draft queue a run on the same bot carrying the final
  * text — the bot does it from Gmail in its browser. Each card is acted on
- * once; a send that failed or was stopped can be retried.
+ * once; a send that failed or was stopped can be retried or discarded.
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const { botId, runId } = await params;
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const run = await prisma.botRun.findFirst({
     where: { id: runId, botId },
-    select: { id: true, status: true, result: true, mailState: true },
+    select: { id: true, status: true, result: true, mailState: true, conversationId: true },
   });
   if (!run) return NextResponse.json({ error: "Run not found" }, { status: 404 });
   if (run.status !== "completed" || index >= splitReply(run.result).mails.length) {
@@ -57,13 +57,15 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
   const state = parseMailState(run.mailState);
   const prior = state[index];
-  // Once per card — unless its send failed or was stopped, then it can be retried (not discarded).
-  let retry = false;
-  if (prior?.status === "sent" && action !== "discard") {
+  // Once per card — unless its send failed or was stopped: then it is open again, to send or to drop.
+  let reopened = false;
+  if (prior?.status === "sent") {
     const last = await prisma.botRun.findUnique({ where: { id: prior.runId }, select: { status: true } });
-    retry = !last || last.status === "error" || last.status === "canceled";
+    reopened = !last || last.status === "error" || last.status === "canceled";
   }
-  if (prior && !retry)return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
+  // Approved in a batch and still waiting its turn: it can be taken back, not sent ahead of it.
+  const unschedule = prior?.status === "scheduled" && action === "discard";
+  if (prior && !reopened && !unschedule) return NextResponse.json({ error: "This email was already handled" }, { status: 409 });
 
   let next: MailState;
   let queuedId: string | null = null;
@@ -102,7 +104,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       return NextResponse.json({ ok: true, delivered: true });
     }
     try {
-      const queued = await enqueueBotPrompt(botId, renderMailPrompt({ sourceRunId: run.id, index, mode: action, mail }));
+      const queued = await enqueueBotPrompt(botId, renderMailPrompt({ sourceRunId: run.id, index, mode: action, mail }), {
+        conversationId: run.conversationId,
+      });
       queuedId = queued.id;
     } catch (err) {
       return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 409 });

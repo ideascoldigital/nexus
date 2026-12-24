@@ -10,6 +10,8 @@ import {
   updateEndpointHost,
   endpointHostProject,
   parseTailscaleDnsName,
+  allowedHostNames,
+  tailscaleLoginError,
   provisionEndpointHost,
   renderEndpointEnv,
   runDocker,
@@ -61,7 +63,7 @@ test("runDocker: docker exiting before it reads stdin is an exit code, not a cra
  * A docker that answers the provisioning flow. `tailscaleAfter` / `appAfter`
  * are how many polls fail before each comes up; Infinity never does.
  */
-function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number } = {}) {
+function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number; tailscaleLog?: string } = {}) {
   const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv; input?: string }> = [];
   let tsPolls = 0;
   let appPolls = 0;
@@ -72,6 +74,9 @@ function fakeDocker(opts: { tailscaleAfter?: number; appAfter?: number } = {}) {
       return tsPolls++ >= (opts.tailscaleAfter ?? 0)
         ? { code: 0, stdout: "100.64.0.7\n", stderr: "" }
         : { code: 1, stdout: "", stderr: "not running" };
+    }
+    if (joined.includes("logs --since") && joined.endsWith(" tailscale")) {
+      return { code: 0, stdout: opts.tailscaleLog ?? "", stderr: "" };
     }
     if (joined.includes("node -e")) {
       return appPolls++ >= (opts.appAfter ?? 0)
@@ -121,6 +126,8 @@ test("the stack comes up in order: pull, tailscale, then the app on its tailnet 
   // The app started only once the origin was the tailnet address.
   const env = fs.readFileSync(path.join(workDir, ".env"), "utf8");
   assert.match(env, /NEXUX_WEB_ORIGIN='http:\/\/100\.64\.0\.7:3030'/);
+  // And it answers by its MagicDNS name too, known before it started.
+  assert.match(env, /NEXUX_ALLOWED_HOSTS='home\.tail1234\.ts\.net,home'/);
   assert.equal(fs.statSync(path.join(workDir, ".env")).mode & 0o777, 0o600);
 
   assert.deepEqual(h.updates.at(-1), {
@@ -160,6 +167,54 @@ test("a tailnet that never answers fails naming the auth key, before the app sta
   await assert.rejects(provisionEndpointHost(spec(), h.io), /auth key is valid/);
   assert.ok(!docker.calls.some((c) => c.args.join(" ").endsWith("up -d")), "app never started");
   assert.ok(docker.calls.some((c) => c.args.includes("logs")), "its log was captured");
+  // Left running, `restart: unless-stopped` would loop tailscale forever.
+  assert.equal(docker.calls.at(-1)?.args.at(-1), "stop", "the stack is stopped last");
+  assert.ok(!docker.calls.some((c) => c.args.includes("down")), "nothing is removed");
+  assert.match(h.log(), /stopping the stack/);
+});
+
+test("a rejected auth key fails at once, with tailscale's own words", async () => {
+  const docker = fakeDocker({
+    tailscaleAfter: Infinity,
+    // As tailscale writes it: the refusal, then a restart's worth of startup
+    // lines after it — a short tail of this would miss the refusal.
+    tailscaleLog:
+      "tailscale-1  | 2026/12/18 00:29:50 Received error: invalid key: API key does not exist\n" +
+      "tailscale-1  | backend error: invalid key: API key does not exist\n" +
+      Array.from({ length: 80 }, (_, i) => `tailscale-1  | 2026/12/18 00:29:51 startup line ${i}\n`).join(""),
+  });
+  const h = io(docker.run);
+  await assert.rejects(provisionEndpointHost(spec(), h.io), /rejected the auth key \(invalid key: API key does not exist\)/);
+  const polls = docker.calls.filter((c) => c.args.join(" ").includes("tailscale ip -4")).length;
+  assert.equal(polls, 1, "no waiting out the deadline");
+  const read = docker.calls.find((c) => c.args.includes("logs") && c.args.includes("--since"))!;
+  assert.ok(!read.args.includes("--tail"), "the whole run's log, not a tail");
+  assert.match(h.log(), /backend error: invalid key/);
+  assert.equal(docker.calls.at(-1)?.args.at(-1), "stop");
+});
+
+test("tailscaleLoginError reads only a refused key", () => {
+  assert.equal(tailscaleLoginError("health(warnable=warming-up): error: Tailscale is starting."), null);
+  assert.deepEqual(tailscaleLoginError("x | backend error: invalid key: unable to validate API key\n"), {
+    cause: "invalid key: unable to validate API key",
+    line: "x | backend error: invalid key: unable to validate API key",
+  });
+});
+
+test("a stack that cannot be stopped still fails with the original cause", async () => {
+  const docker = fakeDocker({ tailscaleAfter: Infinity });
+  const run: DockerRunner = async (args, o) =>
+    args.at(-1) === "stop" ? { code: 1, stdout: "", stderr: "unreachable" } : docker.run(args, o);
+  const h = io(run);
+  await assert.rejects(provisionEndpointHost(spec(), h.io), /auth key is valid/);
+  assert.match(h.log(), /could not stop the stack/);
+});
+
+test("a host that comes up is never stopped", async () => {
+  const docker = fakeDocker();
+  const h = io(docker.run);
+  await provisionEndpointHost(spec(), h.io);
+  assert.ok(!docker.calls.some((c) => c.args.at(-1) === "stop"));
 });
 
 test("an app that never answers fails with its log", async () => {
@@ -343,4 +398,13 @@ test("the updater is restarted when its script changed, and only then", async ()
   assert.equal(await scenario({ code: 0, stdout: "#!/bin/sh\n# an older updater\n" }), true, "old script → restart");
   assert.equal(await scenario({ code: 0, stdout: current }), false, "same script → left running");
   assert.equal(await scenario({ code: 1, stdout: "" }), false, "no script yet → it is waiting, picks it up itself");
+});
+
+test("a host's allowed names are its MagicDNS name and its first label, or none", () => {
+  assert.equal(allowedHostNames("Home.tail1234.ts.net."), "home.tail1234.ts.net,home");
+  assert.equal(allowedHostNames("home"), "home");
+  assert.equal(allowedHostNames(null), "");
+  assert.equal(allowedHostNames("a b"), "");
+  assert.equal(allowedHostNames("x,evil.example"), "");
+  assert.equal(allowedHostNames("x'y"), "");
 });

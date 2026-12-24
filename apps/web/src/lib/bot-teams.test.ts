@@ -6,12 +6,15 @@ import {
   approvalFor,
   capturedTeam,
   checkRefs,
+  membershipProblem,
   missingNeeds,
   parseTeam,
+  renameInTeam,
   renderTeam,
   sheetTitle,
   teamPlan,
   teamSlug,
+  withoutMember,
   type TeamDef,
 } from "./bot-teams";
 
@@ -96,6 +99,39 @@ test("a bot pointing at a channel, reviewer or source that is not there is refus
   assert.deepEqual(parseTeam(TEAM.replace("sources: [maps]", "sources: [osm]")).errors, [
     'bots.Lucía: no source "osm"',
   ]);
+});
+
+test("a key the format does not have is refused, not dropped", () => {
+  const { parsed, errors } = parseTeam(TEAM.replace("role: Busca clientes potenciales", "job: Busca clientes potenciales"));
+  assert.equal(parsed, null);
+  assert.match(errors.join("\n"), /bots\.0: .*job/);
+  assert.match(parseTeam(TEAM.replace("new_rows_per_day", "newRowsPerDay")).errors.join("\n"), /sources\.0\.limits: .*newRowsPerDay/);
+});
+
+const CHAINED = TEAM.replace("first_tasks:", "chain: [Lucía, Mateo]\nfirst_tasks:");
+
+test("a chain names bots of the team, each once, and survives an export", () => {
+  const { parsed, errors } = parseTeam(CHAINED);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(parseTeam(renderTeam(parsed!)).parsed!.team.chain, ["Lucía", "Mateo"]);
+  assert.match(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Lucía, Nadie]")).errors[0]!, /chain: no bot "Nadie"/);
+  assert.match(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Lucía, Lucía]")).errors[0]!, /appears twice/);
+  assert.match(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Lucía]")).errors[0]!, /two bots or more/);
+});
+
+test("the chain is edited by name, whatever the case, and cleared with an empty list", () => {
+  const { team } = parseTeam(TEAM).parsed!;
+  const set = applyLimitEdit(team, { chain: ["lucía", "ANA"] });
+  assert.deepEqual(set.def?.chain, ["Lucía", "Ana"]);
+  assert.equal(applyLimitEdit(set.def!, { chain: [] }).def?.chain, undefined);
+  assert.match(applyLimitEdit(team, { chain: ["Lucía", "Nadie"] }).errors[0]!, /no bot "Nadie"/);
+});
+
+test("renaming a bot keeps it in the chain and as the reviewer", () => {
+  const def = renameInTeam(parseTeam(CHAINED.replace("[Lucía, Mateo]", "[Mateo, Ana]")).parsed!.team, "Ana", "Eva");
+  assert.deepEqual(def.chain, ["Mateo", "Eva"]);
+  assert.equal(def.bots[1]!.reviewer, "Eva");
+  assert.deepEqual(checkRefs(def), []);
 });
 
 test("an assistant has no channel of its own", () => {
@@ -283,4 +319,58 @@ test("an edit names the channel or source it means, so a second one is not touch
   assert.equal(r.def!.channels[1]!.limits.max_touches, 9);
   assert.equal(r.def!.channels[0]!.limits.max_touches, def.channels[0]!.limits.max_touches);
   assert.match(applyLimitEdit(two, { channelId: "ninguno", maxTouches: 9 }).errors[0]!, /no channel to pace/i);
+});
+
+test("the pause between messages is changed, checked and cleared", () => {
+  const { team } = parseTeam(TEAM).parsed!;
+  const set = applyLimitEdit(team, { pause: "5 m" });
+  assert.deepEqual(set.errors, []);
+  assert.equal(set.def!.channels[0]!.limits.pause_between_actions, "5m");
+  assert.equal(applyLimitEdit(set.def!, { pause: null }).def!.channels[0]!.limits.pause_between_actions, undefined);
+  assert.match(applyLimitEdit(team, { pause: "cinco minutos" }).errors[0]!, /reads like 5m/);
+  assert.match(applyLimitEdit(team, { pause: "3h" }).errors[0]!, /reads like/);
+  assert.match(applyLimitEdit(team, { pause: "180m" }).errors[0]!, /2 hours is the most/);
+});
+
+// ---- Moving a bot in or out of a team (D-136) ---------------------------------
+
+const bot = (o: Partial<{ id: string; name: string; kind: string; teamId: string | null; projectId: string | null; workspaceId: string }> = {}) => ({
+  id: "b1",
+  name: "Lucia",
+  kind: "bot",
+  teamId: null,
+  projectId: null,
+  workspaceId: "ws",
+  ...o,
+});
+const ventas = { id: "t1", name: "Ventas", workspaceId: "ws", memberNames: ["Mateo"] };
+
+test("any bot may join a team of its workspace", () => {
+  assert.equal(membershipProblem({ bot: bot(), from: null, to: ventas }), null);
+  assert.equal(membershipProblem({ bot: bot({ kind: "nexus", projectId: "p1" }), from: null, to: ventas }), null);
+  assert.deepEqual(membershipProblem({ bot: bot(), from: null, to: { ...ventas, workspaceId: "other" } }), { code: "otherWorkspace" });
+});
+
+test("the team's chat is the team, and a chat with nothing built would become one", () => {
+  assert.deepEqual(membershipProblem({ bot: bot({ kind: "nexus", teamId: "t0" }), from: { name: "X", holder: null }, to: null }), { code: "teamChat" });
+  assert.deepEqual(membershipProblem({ bot: bot({ kind: "nexus" }), from: null, to: ventas }), { code: "setupChat" });
+});
+
+test("two bots of a team never share a name, whatever the case", () => {
+  assert.deepEqual(membershipProblem({ bot: bot({ name: "mateo" }), from: null, to: ventas }), { code: "nameTaken", team: "Ventas", name: "mateo" });
+});
+
+test("the bot holding the channel: refused when alone, asked when another can carry it", () => {
+  const leaving = bot({ teamId: "t1" });
+  const from = (alone: boolean) => ({ name: "Ventas", holder: { id: "b1", alone } });
+  assert.deepEqual(membershipProblem({ bot: leaving, from: from(true), to: null }), { code: "channelOnly", team: "Ventas", name: "Lucia" });
+  assert.deepEqual(membershipProblem({ bot: leaving, from: from(false), to: null }), { code: "channelShared", team: "Ventas", name: "Lucia" });
+  assert.equal(membershipProblem({ bot: leaving, from: from(false), to: null, confirmed: true }), null);
+});
+
+test("leaving takes a bot out of the order, and an order of one is dropped", () => {
+  const def = { chain: ["A", "B", "C"] } as unknown as TeamDef;
+  assert.deepEqual(withoutMember(def, "B").chain, ["A", "C"]);
+  assert.equal(withoutMember({ chain: ["A", "B"] } as unknown as TeamDef, "B").chain, undefined);
+  assert.equal(withoutMember(def, "Z"), def);
 });
