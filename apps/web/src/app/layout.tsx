@@ -4,6 +4,7 @@ import Script from "next/script";
 import { ExternalLinks } from "@/components/layout/external-links";
 import { AppearanceBridge } from "@/components/layout/zoom-control";
 import { NativeMenuGuard } from "@/components/layout/native-menu-guard";
+import { NativeStatusBridge } from "@/components/layout/native-status-bridge";
 import { UpdateReadyNotice } from "@/components/layout/update-ready-notice";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/providers/query-provider";
@@ -78,6 +79,7 @@ export default async function RootLayout({
           <QueryProvider>
             <TooltipProvider>
               <NativeMenuGuard />
+              <NativeStatusBridge />
               <AppearanceBridge />
               <ExternalLinks />
               {children}
