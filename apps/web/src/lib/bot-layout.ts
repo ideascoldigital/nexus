@@ -18,8 +18,6 @@ export const BOTS_KEYS = {
   inboxWidth: "nexux:bots-inbox-width",
   /** Which teams the viewer has folded shut in the inbox, by id. */
   teamsClosed: "nexux:bots-teams-closed",
-  /** Which project chats are unfolded into their conversations (spec 44), by bot id. */
-  projectsOpen: "nexux:bots-projects-open",
   /** The conversation last open in each project chat, by bot id. */
   conversationOf: "nexux:bots-conversation-of",
   /** Groups and the Done group the viewer has folded, as "<botId>:<group>". */

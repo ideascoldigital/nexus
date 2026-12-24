@@ -170,7 +170,7 @@ export function BotChat({
   conversationId?: string | null;
   /** Its name, after the chat's in the pill. */
   conversationLabel?: string | null;
-  /** Beside the pill: switching conversations. */
+  /** Beside Details: a project chat's conversations. */
   titleMenu?: ReactNode;
   /** Beside the model picker: where the conversation works. */
   composerChip?: ReactNode;
@@ -493,7 +493,6 @@ export function BotChat({
             </span>
             {conversationLabel && <span className="truncate">{conversationLabel}</span>}
           </button>
-          {titleMenu}
         </div>
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1.5">
           {headerAction}
@@ -597,6 +596,7 @@ export function BotChat({
             </DropdownMenuContent>
           </DropdownMenu>
           )}
+          {titleMenu}
           {!panelOpen && (!nexus || bot.projectId) && (
             <Button
               variant="secondary"

@@ -420,6 +420,7 @@ export const bots: typeof en = {
   conversationsOpen: "{count} abiertas",
   conversationsWorktreeKept: "Su worktree se quedó porque tiene cambios sin guardar en git.",
   conversationsSwitch: "Cambiar de conversación",
+  conversationsButton: "Conversaciones",
   conversationsFailed: "No se pudo actualizar la conversación",
   conversationsUnfold: "Ver sus conversaciones",
   conversationsFold: "Ocultar sus conversaciones",
