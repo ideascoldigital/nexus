@@ -6,6 +6,8 @@
 //! wording is decided there (`lib/status-summary.ts`, tested); this file only
 //! draws it.
 
+use std::sync::Mutex;
+
 use serde::Deserialize;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -16,9 +18,14 @@ const TRAY_ID: &str = "status";
 const OPEN_ID: &str = "status_open";
 const QUIT_ID: &str = "status_quit";
 
+/// The row items currently in the menu, kept so a refresh can change their
+/// text in place. Replacing the whole menu every few seconds closes it under
+/// the user's pointer while it is open.
+#[derive(Default)]
+pub struct MenuRows(Mutex<Vec<(bool, MenuItem<tauri::Wry>)>>);
+
 #[derive(Deserialize)]
 pub struct Line {
-    #[allow(dead_code)]
     kind: String,
     text: String,
 }
@@ -50,7 +57,7 @@ fn tray_icon() -> Image<'static> {
     Image::new_owned(rgba, N, N)
 }
 
-fn show_main(app: &AppHandle) {
+pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -61,6 +68,7 @@ fn show_main(app: &AppHandle) {
 /// Create the item once, at startup. It begins as just the icon and an
 /// "Open Nexus" entry; `set_status` fills it in as soon as the page is up.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(MenuRows::default());
     let menu = base_menu(app, &[])?;
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(tray_icon())
@@ -77,13 +85,27 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn is_header(line: &Line) -> bool {
+    line.kind == "header"
+}
+
 fn base_menu(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
+    let mut rows = Vec::new();
     for line in lines {
-        // Headers and rows are information, not actions: disabled, so a click
-        // does nothing and the system greys them to say so.
-        let item = MenuItem::new(app, &line.text, false, None::<&str>)?;
+        // Headers are labels: disabled, so the system greys them. Rows are
+        // enabled so they read at full strength; a click opens Nexus.
+        let header = is_header(line);
+        let item = if header {
+            MenuItem::new(app, &line.text, false, None::<&str>)?
+        } else {
+            MenuItem::with_id(app, OPEN_ID, &line.text, true, None::<&str>)?
+        };
         menu.append(&item)?;
+        rows.push((header, item));
+    }
+    if let Some(state) = app.try_state::<MenuRows>() {
+        *state.0.lock().unwrap() = rows;
     }
     if !lines.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -97,8 +119,24 @@ fn base_menu(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<tauri::Wry>>
 #[tauri::command]
 pub fn set_status(app: AppHandle, summary: Summary) -> Result<(), String> {
     let tray = app.tray_by_id(TRAY_ID).ok_or("no tray")?;
-    let menu = base_menu(&app, &summary.lines).map_err(|e| e.to_string())?;
-    tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+    // Same shape as the menu on screen: update the text in place, so an open
+    // menu stays open. Only a different set of rows builds a new menu.
+    let updated = {
+        let state = app.state::<MenuRows>();
+        let rows = state.0.lock().unwrap();
+        let same_shape = rows.len() == summary.lines.len()
+            && rows.iter().zip(&summary.lines).all(|((h, _), l)| *h == is_header(l));
+        if same_shape {
+            for ((_, item), line) in rows.iter().zip(&summary.lines) {
+                let _ = item.set_text(&line.text);
+            }
+        }
+        same_shape
+    };
+    if !updated {
+        let menu = base_menu(&app, &summary.lines).map_err(|e| e.to_string())?;
+        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+    }
     tray.set_tooltip(Some(summary.tooltip)).map_err(|e| e.to_string())?;
     // Text beside the icon exists on macOS only; elsewhere this is a no-op.
     let title = if summary.title.is_empty() { None } else { Some(summary.title) };

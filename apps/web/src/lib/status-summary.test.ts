@@ -1,9 +1,9 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { buildStatusSummary, clip, cpuPercent, formatBytes, formatUsd, type StatusInput } from "./status-summary";
+import { buildStatusSummary, clip, cpuPercent, formatBytes, type StatusInput } from "./status-summary";
 
-const idle: StatusInput = { conversations: [], claudeSpendToday: 0, sandboxes: [], cpuPercent: 3.4, rssBytes: 412 * 1024 * 1024 };
+const idle: StatusInput = { conversations: [], sandboxes: [], cpuPercent: 3.4, rssBytes: 412 * 1024 * 1024 };
 
 test("an idle Nexus is an icon: no title, no badge", () => {
   const s = buildStatusSummary(idle);
@@ -36,9 +36,6 @@ test("unreadable CPU shows a dash, never zero", () => {
 test("formatters", () => {
   assert.equal(formatBytes(2 * 1024 ** 3), "2.0 GB");
   assert.equal(formatBytes(NaN), "—");
-  assert.equal(formatUsd(0), "$0");
-  assert.equal(formatUsd(1.234), "$1.23");
-  assert.equal(formatUsd(42.4), "$42");
   assert.equal(clip("a".repeat(100)).length, 48);
 });
 

@@ -7,8 +7,6 @@
 export type StatusInput = {
   /** Conversations and runs working right now. */
   conversations: { name: string; where: string }[];
-  /** USD spent on Claude since midnight, from the runs that settled today. */
-  claudeSpendToday: number;
   sandboxes: { name: string; provider: string }[];
   /** This server process, as a fraction of one core ×100 (can pass 100). */
   cpuPercent: number | null;
@@ -38,11 +36,6 @@ export function formatBytes(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   if (mb < 1024) return `${Math.round(mb)} MB`;
   return `${(mb / 1024).toFixed(1)} GB`;
-}
-
-export function formatUsd(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "$0";
-  return n < 10 ? `$${n.toFixed(2)}` : `$${Math.round(n)}`;
 }
 
 export function clip(text: string, max = MAX_LINE): string {
@@ -77,8 +70,6 @@ export function buildStatusSummary(input: StatusInput): StatusSummary {
           input.conversations.map((c) => clip(`${c.name} — ${c.where}`)),
           "+{n} more",
         )),
-    { kind: "header", text: "Claude" },
-    { kind: "item", text: `Spent today · ${formatUsd(input.claudeSpendToday)}` },
     { kind: "header", text: `Sandboxes · ${sandboxes}` },
     ...(sandboxes === 0
       ? [{ kind: "item", text: "None running" } as StatusLine]

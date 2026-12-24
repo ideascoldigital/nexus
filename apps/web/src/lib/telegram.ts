@@ -12,7 +12,7 @@
 //   - notifications carry a #task_<id> tag  -> replying sends a follow-up
 //     (same branch, same PR, resumed Claude session)
 //   - sandbox-ready messages carry #sandbox_<id> -> replying starts a new task
-// Commands: /tasks, /sandboxes, /help — scoped to the chat's project (the
+// Commands: /tasks, /sandboxes, /sessions, /ask, /help — scoped to the chat's project (the
 // global chat sees every project). /start echoes the chat id so a new chat or
 // group can be wired up by pasting it into Settings or the project's sandbox
 // settings.
@@ -525,6 +525,8 @@ async function handleCommand(
     "• Reply to a 🚀 sandbox message → new task on that sandbox",
     "• /tasks — recent tasks (reply-able)",
     "• /sandboxes — active sandboxes (reply-able)",
+    "• /sessions — project conversations; reply to one to message it",
+    "• /ask &lt;project&gt; &lt;text&gt; — start work in a project's chat",
     scopeNote,
   ].join("\n");
 }
@@ -621,9 +623,14 @@ async function handleUpdate(
   }
 
   const scope = routes.get(chatKey) ?? null;
-  const reply = msg.reply_to_message?.text
-    ? await handleReply(scope, msg.reply_to_message.text, text)
-    : await handleCommand(scope, text);
+  const sessions = await import("./telegram-sessions");
+  const convTag = msg.reply_to_message?.text?.match(sessions.TAG_CONV);
+  let reply: string;
+  if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token);
+  else if (msg.reply_to_message?.text) reply = await handleReply(scope, msg.reply_to_message.text, text);
+  else if (/^\/sessions\b/.test(text)) reply = await sessions.listSessions(scope);
+  else if (/^\/ask\b/.test(text)) reply = await sessions.askProject(scope, text, chatKey, token);
+  else reply = await handleCommand(scope, text);
   await sendTelegramMessage(reply, chatKey, token);
 }
 

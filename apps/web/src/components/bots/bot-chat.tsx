@@ -2010,6 +2010,7 @@ function fileSize(n: number): string {
 
 function PendingFileChip({ file, onRemove }: { file: PendingFile; onRemove: () => void }) {
   const t = useT("bots");
+  const [open, setOpen] = useState(false);
   const failed = file.status === "error";
   return (
     <div
@@ -2021,8 +2022,19 @@ function PendingFileChip({ file, onRemove }: { file: PendingFile; onRemove: () =
       title={failed ? file.error : file.name}
     >
       {file.preview ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a local blob preview
-        <img src={file.preview} alt={file.name} className="h-16 w-16 rounded-xl object-cover" />
+        // The thumbnail opens full size, like the images of a sent message.
+        <>
+          <button type="button" onClick={() => setOpen(true)} className="cursor-zoom-in" title={file.name}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local blob preview */}
+            <img src={file.preview} alt={file.name} className="h-16 w-16 rounded-xl object-cover" />
+          </button>
+          <ImageLightbox
+            images={[{ src: file.preview, alt: file.name }]}
+            index={open ? 0 : null}
+            onIndex={() => {}}
+            onClose={() => setOpen(false)}
+          />
+        </>
       ) : (
         <>
           <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
