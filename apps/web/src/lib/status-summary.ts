@@ -13,7 +13,7 @@ export type StatusInput = {
   rssBytes: number;
 };
 
-export type StatusLine = { kind: "header" | "item"; text: string };
+export type StatusLine = { kind: "header" | "item" | "separator"; text: string };
 
 export type StatusSummary = {
   /** Text next to the menu bar icon (macOS). Empty when idle: icon only. */
@@ -62,23 +62,26 @@ export function buildStatusSummary(input: StatusInput): StatusSummary {
   // everything else already crowds.
   const title = parts.join(" · ");
 
+  const sep: StatusLine = { kind: "separator", text: "" };
+  const item = (text: string): StatusLine => ({ kind: "item", text: `    ${text}` });
   const lines: StatusLine[] = [
-    { kind: "header", text: `Active conversations · ${working}` },
+    { kind: "header", text: working === 0 ? "Idle" : `● Working · ${working}` },
     ...(working === 0
-      ? [{ kind: "item", text: "Nothing running" } as StatusLine]
+      ? []
       : rows(
           input.conversations.map((c) => clip(`${c.name} — ${c.where}`)),
           "+{n} more",
-        )),
-    { kind: "header", text: `Sandboxes · ${sandboxes}` },
+        ).map((l) => item(l.text))),
+    sep,
+    { kind: "header", text: sandboxes === 0 ? "No sandboxes running" : `Sandboxes · ${sandboxes}` },
     ...(sandboxes === 0
-      ? [{ kind: "item", text: "None running" } as StatusLine]
+      ? []
       : rows(
           input.sandboxes.map((s) => clip(`${s.name} (${s.provider})`)),
           "+{n} more",
-        )),
-    { kind: "header", text: "This app" },
-    { kind: "item", text: `CPU ${cpu} · Memory ${mem}` },
+        ).map((l) => item(l.text))),
+    sep,
+    { kind: "header", text: `Nexus · CPU ${cpu} · ${mem}` },
   ];
 
   const tooltip = `Nexus — ${working} working, ${sandboxes} sandbox${sandboxes === 1 ? "" : "es"}, CPU ${cpu}, ${mem}`;

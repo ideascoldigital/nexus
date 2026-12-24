@@ -22,7 +22,7 @@ const QUIT_ID: &str = "status_quit";
 /// text in place. Replacing the whole menu every few seconds closes it under
 /// the user's pointer while it is open.
 #[derive(Default)]
-pub struct MenuRows(Mutex<Vec<(bool, MenuItem<tauri::Wry>)>>);
+pub struct MenuRows(Mutex<Vec<(String, Option<MenuItem<tauri::Wry>>)>>);
 
 #[derive(Deserialize)]
 pub struct Line {
@@ -85,24 +85,29 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn is_header(line: &Line) -> bool {
-    line.kind == "header"
-}
-
 fn base_menu(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     let mut rows = Vec::new();
     for line in lines {
         // Headers are labels: disabled, so the system greys them. Rows are
         // enabled so they read at full strength; a click opens Nexus.
-        let header = is_header(line);
-        let item = if header {
-            MenuItem::new(app, &line.text, false, None::<&str>)?
-        } else {
-            MenuItem::with_id(app, OPEN_ID, &line.text, true, None::<&str>)?
+        let item = match line.kind.as_str() {
+            "separator" => {
+                menu.append(&PredefinedMenuItem::separator(app)?)?;
+                None
+            }
+            "header" => {
+                let i = MenuItem::new(app, &line.text, false, None::<&str>)?;
+                menu.append(&i)?;
+                Some(i)
+            }
+            _ => {
+                let i = MenuItem::with_id(app, OPEN_ID, &line.text, true, None::<&str>)?;
+                menu.append(&i)?;
+                Some(i)
+            }
         };
-        menu.append(&item)?;
-        rows.push((header, item));
+        rows.push((line.kind.clone(), item));
     }
     if let Some(state) = app.try_state::<MenuRows>() {
         *state.0.lock().unwrap() = rows;
@@ -125,10 +130,12 @@ pub fn set_status(app: AppHandle, summary: Summary) -> Result<(), String> {
         let state = app.state::<MenuRows>();
         let rows = state.0.lock().unwrap();
         let same_shape = rows.len() == summary.lines.len()
-            && rows.iter().zip(&summary.lines).all(|((h, _), l)| *h == is_header(l));
+            && rows.iter().zip(&summary.lines).all(|((k, _), l)| *k == l.kind);
         if same_shape {
             for ((_, item), line) in rows.iter().zip(&summary.lines) {
-                let _ = item.set_text(&line.text);
+                if let Some(item) = item {
+                    let _ = item.set_text(&line.text);
+                }
             }
         }
         same_shape

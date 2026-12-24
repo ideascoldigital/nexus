@@ -20,13 +20,13 @@ test("the title counts conversations and sandboxes, and the badge only conversat
   });
   assert.equal(s.title, "3 · 2 sb");
   assert.equal(s.badge, 3);
-  assert.ok(s.lines.some((l) => l.text === "devbox (local)"));
+  assert.ok(s.lines.some((l) => l.text.trim() === "devbox (local)"));
 });
 
 test("a long list is cut with a count of the rest", () => {
   const conversations = Array.from({ length: 8 }, (_, i) => ({ name: `c${i}`, where: "host" }));
   const s = buildStatusSummary({ ...idle, conversations });
-  assert.ok(s.lines.some((l) => l.text === "+3 more"));
+  assert.ok(s.lines.some((l) => l.text.trim() === "+3 more"));
 });
 
 test("unreadable CPU shows a dash, never zero", () => {
