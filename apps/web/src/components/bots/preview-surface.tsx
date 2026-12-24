@@ -6,13 +6,21 @@
 // is the browser running inside it (spec 23), where `localhost` is the
 // sandbox's own: no public tunnel has to be up for it to work.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Laptop, Play, RotateCw } from "lucide-react";
+import { Check, ExternalLink, Laptop, Play, RotateCw, UserRound, VenetianMask } from "lucide-react";
 
 import { useLocalProcesses } from "@/components/bots/local-processes-strip";
 import { SandboxBrowserPanel } from "@/components/projects/sandbox-browser";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useT } from "@/i18n/provider";
 import {
   hasNativePreview,
@@ -22,7 +30,9 @@ import {
   showNativePreview,
   visiblePanelRect,
 } from "@/lib/native-preview";
+import { addProfile, browserPrefs, DEFAULT_PROFILE, INCOGNITO, removeProfile, type LinkTarget } from "@/lib/browser-prefs";
 import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
+import { previewRequests } from "@/lib/preview-requests";
 import { cn } from "@/lib/utils";
 import type { SandboxSummary } from "@/services/sandbox";
 import { openExternal, pageFrameable } from "@/services/updates";
@@ -50,6 +60,9 @@ function rememberAddress(projectId: string, url: string) {
     // Not remembered: the next visit starts from the running apps.
   }
 }
+
+/** The last request this panel took: a request is not applied twice, nor on a later mount. */
+let lastTaken = 0;
 
 export function PreviewSurface({
   projectId,
@@ -136,6 +149,7 @@ function LocalPreview({
   // The desktop app shows a site in a webview of its own (D-140), which no
   // site can refuse — until the shell says it cannot, and the frame takes over.
   const [native, setNative] = useState(() => hasNativePreview());
+  const prefs = useSyncExternalStore(browserPrefs.subscribe, browserPrefs.get, browserPrefs.getServerSnapshot);
   const site = Boolean(url) && isPublicAddress(url);
   // Anywhere else a site that forbids framing leaves the frame blank without
   // a word: ask before showing it, so the panel can say why and offer the way out.
@@ -165,8 +179,25 @@ function LocalPreview({
     rememberAddress(projectId, next);
   };
 
+  // Asked from outside (a link the user sent here, or the chat driving the
+  // browser): go there, in the profile it names. Each request once.
+  const request = useSyncExternalStore(previewRequests.subscribe, previewRequests.get, () => null);
+  const [taken, setTaken] = useState(lastTaken);
+  if (request && request.nonce > taken) {
+    setTaken(request.nonce);
+    go(request.url);
+  }
+  useEffect(() => {
+    if (!request || request.nonce <= lastTaken) return;
+    lastTaken = request.nonce;
+    if (request.profile !== undefined && request.profile !== browserPrefs.get().profile) {
+      if (request.profile === DEFAULT_PROFILE || request.profile === INCOGNITO) browserPrefs.set({ profile: request.profile });
+      else addProfile(request.profile);
+    }
+  }, [request]);
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
         <Laptop className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <input
@@ -176,6 +207,7 @@ function LocalPreview({
           placeholder="localhost:3000"
           className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring"
         />
+        {native && <ProfileMenu prefs={prefs} />}
         <Button size="icon-sm" variant="ghost" className="rounded-md" disabled={!url} onClick={() => setReloads((n) => n + 1)} title={t("previewReload")} aria-label={t("previewReload")}>
           <RotateCw className="h-3.5 w-3.5" />
         </Button>
@@ -211,7 +243,7 @@ function LocalPreview({
       )}
       <div className="relative min-h-0 flex-1">
         {site && native ? (
-          <NativePage url={url} reloads={reloads} onNavigated={navigated} onUnavailable={() => setNative(false)} />
+          <NativePage url={url} profile={prefs.profile} reloads={reloads} onNavigated={navigated} onUnavailable={() => setNative(false)} />
         ) : url && refused ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
             <p className="max-w-80">{t("previewRefused", { site: new URL(url).hostname })}</p>
@@ -249,11 +281,14 @@ function LocalPreview({
  */
 function NativePage({
   url,
+  profile,
   reloads,
   onNavigated,
   onUnavailable,
 }: {
   url: string;
+  /** "" the app's own cookies, "incognito", or a profile's name. */
+  profile: string;
   reloads: number;
   onNavigated: (url: string) => void;
   /** The shell would not open it: fall back to the frame and its notice. */
@@ -286,7 +321,7 @@ function NativePage({
       if (key === last) return;
       last = key;
       if (!rect) return void hideNativePreview();
-      showNativePreview(url, rect).then(
+      showNativePreview(url, rect, profile).then(
         () => {
           shown = true;
         },
@@ -304,11 +339,107 @@ function NativePage({
       clearInterval(timer);
       void hideNativePreview();
     };
-  }, [url]);
+  }, [url, profile]);
 
   // Pinned to the panel's box rather than sized in percent: the window goes
   // exactly where this is. Clear of the left edge, where the panel's resize
   // handle lies: under a window it could not be grabbed, and it would read as
   // something of the page drawn over the panel.
   return <div ref={ref} className="absolute inset-y-0 right-0 left-3 bg-background" />;
+}
+
+/**
+ * Whose cookies the page browses with, and what a link out of Nexus does.
+ * Optional both ways: the first is the app's own store, the second the
+ * system's browser, until someone picks otherwise.
+ */
+function ProfileMenu({ prefs }: { prefs: ReturnType<typeof browserPrefs.get> }) {
+  const t = useT("browser");
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const incognito = prefs.profile === INCOGNITO;
+  const label = incognito ? t("incognito") : prefs.profile || t("profileDefault");
+  const links: { id: LinkTarget; label: string }[] = [
+    { id: "system", label: t("linksSystem") },
+    { id: "ask", label: t("linksAsk") },
+    { id: "integrated", label: t("linksIntegrated") },
+  ];
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className={cn("rounded-md", incognito && "text-foreground")}
+              title={t("profileTitle", { profile: label })}
+              aria-label={t("profileTitle", { profile: label })}
+            />
+          }
+        >
+          {incognito ? <VenetianMask className="h-3.5 w-3.5" /> : <UserRound className="h-3.5 w-3.5" />}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-52">
+          <DropdownMenuLabel>{t("profilesLabel")}</DropdownMenuLabel>
+          {[DEFAULT_PROFILE, ...prefs.profiles].map((p) => (
+            <DropdownMenuItem key={p || "default"} onClick={() => browserPrefs.set({ profile: p })}>
+              <span className="min-w-0 flex-1 truncate">{p || t("profileDefault")}</span>
+              {prefs.profile === p && <Check className="h-3.5 w-3.5" />}
+              {p && prefs.profile !== p && (
+                <button
+                  type="button"
+                  className="text-[10.5px] text-muted-foreground hover:text-foreground"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeProfile(p);
+                  }}
+                >
+                  {t("profileForget")}
+                </button>
+              )}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuItem onClick={() => browserPrefs.set({ profile: INCOGNITO })}>
+            <VenetianMask className="h-3.5 w-3.5" />
+            <span className="min-w-0 flex-1 truncate">{t("incognito")}</span>
+            {incognito && <Check className="h-3.5 w-3.5" />}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setNaming(true)}>{t("profileNew")}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{t("linksLabel")}</DropdownMenuLabel>
+          {links.map((l) => (
+            <DropdownMenuItem key={l.id} onClick={() => browserPrefs.set({ links: l.id })}>
+              <span className="min-w-0 flex-1 truncate">{l.label}</span>
+              {prefs.links === l.id && <Check className="h-3.5 w-3.5" />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {naming && (
+        <form
+          className="absolute top-10 right-2 z-10 flex gap-1 rounded-md border border-border bg-popover p-1.5 shadow-md"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (addProfile(name)) {
+              setName("");
+              setNaming(false);
+            }
+          }}
+        >
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setNaming(false)}
+            placeholder={t("profileNamePlaceholder")}
+            className="h-7 w-36 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none focus:border-ring"
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={!name.trim()}>
+            {t("profileCreate")}
+          </Button>
+        </form>
+      )}
+    </>
+  );
 }

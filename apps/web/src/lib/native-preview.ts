@@ -76,7 +76,8 @@ function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
 }
 
 /** Open it, send it somewhere else, or move it: whichever of the three changed. */
-export const showNativePreview = (url: string, rect: PanelRect) => call("preview_show", { url, ...rect });
+export const showNativePreview = (url: string, rect: PanelRect, profile = "") =>
+  call("preview_show", { url, ...rect, profile });
 export const hideNativePreview = () => call("preview_hide").catch(() => undefined);
 export const reloadNativePreview = () => call("preview_reload").catch(() => undefined);
 
@@ -87,4 +88,44 @@ export function onNativePreviewNavigated(listener: (url: string) => void): () =>
   return () => {
     if (w.__nexuxPreviewAt === listener) delete w.__nexuxPreviewAt;
   };
+}
+
+// Remote control (D-142). A script runs in the previewed page and its answer
+// comes back through the shell, under the id it was sent with.
+type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
+const pending = new Map<string, Pending>();
+
+function listenForResults() {
+  const w = window as unknown as { __nexuxPreviewResult?: (id: string, json: string) => void };
+  w.__nexuxPreviewResult = (id, json) => {
+    const p = pending.get(id);
+    if (!p) return;
+    pending.delete(id);
+    clearTimeout(p.timer);
+    try {
+      const r = JSON.parse(json) as { ok: boolean; value?: unknown; error?: string };
+      if (r.ok) p.resolve(r.value);
+      else p.reject(new Error(r.error ?? "the script failed"));
+    } catch {
+      p.reject(new Error("the page answered with something unreadable"));
+    }
+  };
+}
+
+/** Run a JavaScript expression (it may return a promise) in the previewed page; resolves with its JSON value. */
+export function evalNativePreview(script: string, timeoutMs = 15_000): Promise<unknown> {
+  listenForResults();
+  const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("the page did not answer in time (it may be loading, or it blocks scripts)"));
+    }, timeoutMs);
+    pending.set(id, { resolve, reject, timer });
+    call("preview_eval", { id, script }).catch((err: unknown) => {
+      pending.delete(id);
+      clearTimeout(timer);
+      reject(err instanceof Error ? err : new Error(String(err)));
+    });
+  });
 }

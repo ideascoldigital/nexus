@@ -31,6 +31,7 @@ import {
 import { FileApart, FileGlyph, FilesSurface, type FileRef } from "@/components/bots/files-surface";
 import { startLocalProcesses, tailCommand, type LocalProcessView } from "@/components/bots/local-processes-strip";
 import { PreviewSurface } from "@/components/bots/preview-surface";
+import { OPEN_PREVIEW_EVENT, type PreviewClaim } from "@/lib/preview-requests";
 import { ProcessesSurface } from "@/components/bots/processes-surface";
 import { ProjectDetailsPanel } from "@/components/bots/project-details-panel";
 import { ProjectTodos } from "@/components/bots/project-todos";
@@ -263,6 +264,22 @@ export function ProjectSandboxPanel({
     setTabs([...tabs, tab]);
     setActive(tab.id);
   };
+  // Something asked for the integrated browser (a link the user sent here, or
+  // the chat driving it): this panel takes it and shows its Preview tab. Only
+  // the one that is on screen answers, so the request is not shown twice.
+  const openSurfaceRef = useRef(openSurface);
+  useEffect(() => {
+    openSurfaceRef.current = openSurface;
+  });
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { claim } = (e as CustomEvent<PreviewClaim>).detail;
+      claim();
+      openSurfaceRef.current("preview");
+    };
+    window.addEventListener(OPEN_PREVIEW_EVENT, on);
+    return () => window.removeEventListener(OPEN_PREVIEW_EVENT, on);
+  }, []);
   /** A file from the Files surface, as a tab of its own (one per file). */
   const openFileApart = (source: "local" | "sandbox", f: FileRef) => {
     const sandboxId = source === "sandbox" ? current?.id : undefined;
