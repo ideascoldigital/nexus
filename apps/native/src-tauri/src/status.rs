@@ -179,10 +179,16 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 toggle_popover(app, pos.x + size.width / 2.0, pos.y + size.height);
             }
         })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            OPEN_ID => show_main(app),
-            QUIT_ID => app.exit(0),
-            _ => {}
+        .on_menu_event(|app, event| {
+            // This runs inside AppKit's menu action: a panic here cannot unwind
+            // through it and aborts the whole app (v0.5.47 crashed that way on
+            // "Open Nexus"). Contain it.
+            let id = event.id().as_ref().to_string();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match id.as_str() {
+                OPEN_ID => show_main(app),
+                QUIT_ID => app.exit(0),
+                _ => {}
+            }));
         })
         .build(app)?;
     Ok(())
