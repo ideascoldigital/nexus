@@ -1546,8 +1546,8 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 ## D-145 — The menu bar item refreshes in place, outlives the window, and drops the dollar figure (2026-12-24)
 
-**Decision:** `set_status` changes the text of the existing menu rows (and only rebuilds the menu when the set of rows changes). Closing the main window hides it — Nexus keeps running in the menu bar; "Quit Nexus" or ⌘Q ends it, and the Dock icon reopens it. Rows are enabled (a click opens Nexus) so they read at full strength; only section headers are greyed. The "Claude · Spent today" section is gone. Telegram gains `/sessions` (project conversations, each tagged `#conv_<id>`), replying to one to message it, and `/ask <project> <text>`; the answer comes back to the chat.
+**Decision:** a left click on the tray icon opens a small borderless window with the app's own `/tray` page (conversation cards that open the conversation in the main window, sandboxes, CPU/memory bars; data from `/api/tray`, polled every 3 s); a right click keeps a native Open/Quit menu. The popover hides when it loses focus. Closing the main window hides it — Nexus keeps running in the menu bar; "Quit Nexus" or ⌘Q ends it, and the Dock icon reopens it. The "Claude · Spent today" section is gone. Telegram gains `/sessions` (project conversations, each tagged `#conv_<id>`), replying to one to message it, and `/ask <project> <text>`; the answer comes back to the chat.
 
-**Why:** replacing the menu every 5 s closed it a few seconds after opening. `costUsd` is Claude's list-price estimate per run, which on a subscription reads as money never spent ($700 in a day); runs store no token counts, so there is nothing truer to show yet.
+**Why:** the native menu was replaced every 5 s, which closed it a few seconds after opening, and could not be styled. `costUsd` is Claude's list-price estimate per run, which on a subscription reads as money never spent ($700 in a day); runs store no token counts, so there is nothing truer to show yet.
 
 **Consequences:** if a token count is wanted in the menu, `BotRun` needs the usage from the result line stored first.
