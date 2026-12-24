@@ -7,6 +7,7 @@ fn main() {
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(&[
                 "set_zoom",
+                "set_status",
                 "preview_show",
                 "preview_hide",
                 "preview_reload",

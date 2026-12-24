@@ -10,6 +10,7 @@ use tauri_plugin_shell::ShellExt;
 
 mod native_config;
 mod preview;
+mod status;
 
 /// Holds the spawned sidecar process so it can be killed on app exit.
 /// Without this, the node sidecar outlives the app holding the database's
@@ -298,6 +299,7 @@ pub fn run() {
         .manage(preview::PreviewState::default())
         .invoke_handler(tauri::generate_handler![
             set_zoom,
+            status::set_status,
             preview::preview_show,
             preview::preview_hide,
             preview::preview_reload,
@@ -359,6 +361,7 @@ pub fn run() {
                 }
             }
             app.set_menu(menu)?;
+            status::install(app.handle())?;
 
             // Dev mode is driven by beforeDevCommand + devUrl (Next on :3000).
             // Skip sidecar spawn during `tauri dev`.
