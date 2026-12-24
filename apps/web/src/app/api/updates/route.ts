@@ -5,7 +5,7 @@
  * instead of one call per browser tab, and no client-side rate-limit worries)
  * and compares against its own baked-in version, so the answer is always about
  * the build actually running. Latest-release only — drafts and prereleases
- * never show up, which matches the release flow: release-native.yml attaches
+ * never show up (the opt-in way to get one is /api/updates/prerelease), which matches the release flow: release-native.yml attaches
  * bundles to a draft, and publishing the draft is the "ship it" act.
  */
 
@@ -15,6 +15,7 @@ import { buildGitSha, sameCommit } from "@/lib/build-sha";
 import { buildVersion } from "@/lib/build-version";
 import { githubFetch } from "@/lib/github-token";
 import { REPO } from "@/lib/repo";
+import { isNewer } from "@/lib/semver";
 
 export const dynamic = "force-dynamic";
 
@@ -42,21 +43,7 @@ export type UpdateStatus = {
   url: string;
 };
 
-/** Numeric semver compare, tolerant of a leading v: is `b` newer than `a`? */
-export function isNewer(a: string, b: string): boolean {
-  const parse = (v: string) =>
-    v
-      .replace(/^v/, "")
-      .split(/[-+]/)[0]
-      .split(".")
-      .map((n) => parseInt(n, 10) || 0);
-  const [x, y] = [parse(a), parse(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (y[i] ?? 0) - (x[i] ?? 0);
-    if (d !== 0) return d > 0;
-  }
-  return false;
-}
+export { isNewer };
 
 type CachedRelease = {
   tag: string;

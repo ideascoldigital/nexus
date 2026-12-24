@@ -1526,3 +1526,20 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 - **Chat input is data, never code**: refs, selectors and typed text are JSON-encoded into the script.
 
 **Consequences:** the previewed site could forge an answer by navigating to `nexuxctl://` itself, but would need the call's random id; the worst it does is lie to the chat about its own page. A profile is a name only — forgetting one in the menu does not erase its cookies. Windows and Linux keep the system browser (no webview there yet). Looked at through unit tests (scripts, prefs, queue, command mapping, Rust helpers); the webview path itself was not driven in a running app from the chat that wrote it.
+
+## Telegram approvals reuse the web routes, and only the global chat may tap
+
+**Decision:** approval messages in Telegram (`lib/telegram-approvals.ts`) carry inline buttons whose taps run the touch, mail and confirm route handlers directly, with the card as the reply holds it. No second implementation of the gate. Only the global chat (`telegram_chat_id`) may approve; project chats, which can be groups, get "only the main chat can approve".
+
+**Why:** the send is a gate because the tap is an API call the model cannot write for itself; a button tap from the user's own chat is that same kind of act. Re-implementing it would fork the once-per-card, pacing and Gmail-account rules.
+
+**Consequences:** "approve all" is offered only when every card of the reply is on the screen (≤ 15). Cards are not editable from Telegram. A tap needs the Nexus server running, as the poller does.
+
+## D-143 — Pre-releases are a tag suffix, offered only on request (2026-12-24)
+
+**Decision:** a `vX.Y.Z-rc.N` tag publishes as a GitHub prerelease. Nothing offers it by itself: `releases/latest`, the badge, the auto-updater, Homebrew and the image's `:latest` all skip it. The way to it is About → Pre-releases, which calls `/api/updates/prerelease` and lists the installers that fit the machine, to download by hand.
+
+**Why:** a release goes to every installed app within the hour. Something not fully tried must be installable by its author without being shipped to everyone.
+
+**Consequences:** `lib/semver.ts` now orders pre-releases (`0.5.47-rc.1` < `0.5.47`) while a `git describe` suffix (`0.5.46-7-gabc`) still counts as past its release. `releaseOf` keeps an rc's own tag so "release notes" does not link to a tag that does not exist. The image workflow's `latest` line had no prerelease guard (RELEASING.md warned about it); it has one now. Windows prereleases build NSIS only.
+

@@ -17,6 +17,7 @@
  * (a rebuilt image is a new container; a dev checkout is a new `next dev`).
  */
 
+import { isPrerelease } from "@/lib/semver";
 import { execFile } from "child_process";
 import { promisify } from "util";
 
@@ -66,5 +67,8 @@ export function buildVersion(): Promise<string> {
  * part of the string that names a tag GitHub can show.
  */
 export function releaseOf(version: string): string {
-  return version.replace(/^v/, "").split(/[-+]/)[0];
+  const v = version.replace(/^v/, "").split("+")[0] ?? "";
+  // `0.5.47-rc.1` is its own tag; `0.5.46-7-gabc1234` counts from 0.5.46.
+  if (isPrerelease(v)) return v;
+  return v.split("-")[0] ?? v;
 }

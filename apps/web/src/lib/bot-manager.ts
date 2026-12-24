@@ -1112,6 +1112,8 @@ async function drain(sessionId: string): Promise<void> {
             { hold: true, conversationId: source?.conversationId ?? null },
           ).catch((err) => console.warn("[bots] reply back failed:", err instanceof Error ? err.message : err));
         }
+        // Cards waiting for the person also go to their phone (Telegram buttons).
+        void import("@/lib/telegram-approvals").then((m) => m.notifyRunApprovals(run.id)).catch(() => {});
         // A computer it asked to restart — but not one it asked for in answer
         // to a restart it already got.
         if (!restartedRun(run.prompt)) restart = splitReply(result.result).restart;

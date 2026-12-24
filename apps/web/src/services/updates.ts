@@ -5,8 +5,9 @@
 import type { InstallResult } from "@/app/api/updates/install/route";
 import type { UpdateStatus } from "@/app/api/updates/route";
 import type { AutoUpdateState } from "@/lib/auto-update";
+import type { PrereleaseStatus } from "@/lib/prerelease";
 
-export type { AutoUpdateState, InstallResult, UpdateStatus };
+export type { AutoUpdateState, InstallResult, PrereleaseStatus, UpdateStatus };
 
 /**
  * Newest published release vs. this build. Null when the check cannot be
@@ -22,6 +23,19 @@ export async function checkUpdates(
     // 204 = no release published yet — nothing to compare against.
     if (!res.ok || res.status === 204) return null;
     return (await res.json()) as UpdateStatus;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newest pre-release ahead of this build, if any — opt-in, from About. Null
+ * when GitHub cannot be reached; `{ prerelease: null }` when there is none.
+ */
+export async function checkPrerelease(): Promise<PrereleaseStatus | null> {
+  try {
+    const res = await fetch("/api/updates/prerelease?fresh=1");
+    return res.ok ? ((await res.json()) as PrereleaseStatus) : null;
   } catch {
     return null;
   }
