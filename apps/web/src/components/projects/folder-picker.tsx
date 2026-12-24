@@ -18,6 +18,7 @@ import {
   ChevronUp,
   Loader2,
   CornerDownLeft,
+  Check,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n/provider";
@@ -60,11 +61,15 @@ export function FolderPicker({
   // folders it could become. Empty once a folder is opened.
   const [fragment, setFragment] = useState("");
   const [active, setActive] = useState(0);
+  // Set once the arrow keys are used: the highlighted folder is then the one
+  // Enter opens and "Select" picks, even with nothing typed.
+  const [picked, setPicked] = useState(false);
+  const activeRef = useRef<HTMLButtonElement | null>(null);
   // Only the latest answer counts: a slow listing of a folder typed past
   // must not replace the one that is on screen now.
   const asked = useRef(0);
 
-  const browse = useCallback(async (dir: string, typing?: { fragment: string }) => {
+  const browse = useCallback(async (dir: string, typing?: { fragment: string }, fallback = false) => {
     const mine = ++asked.current;
     if (!typing) setLoading(true);
     setError("");
@@ -79,7 +84,11 @@ export function FolderPicker({
       if (!res.ok) {
         // Half a path is not a mistake to report: there is just nothing to offer yet.
         if (typing) setData(null);
-        else setError(result.error || t("folderBrowseFailed"));
+        else if (fallback && dir !== "~") {
+          // The suggested start (e.g. ~/Projects) need not exist on this machine.
+          void browse("~");
+          return;
+        } else setError(result.error || t("folderBrowseFailed"));
         return;
       }
       setData(result);
@@ -89,6 +98,7 @@ export function FolderPicker({
         setFragment("");
       }
       setActive(0);
+      setPicked(false);
     } catch {
       if (mine !== asked.current) return;
       if (typing) setData(null);
@@ -100,14 +110,26 @@ export function FolderPicker({
 
   useEffect(() => {
     if (open) {
-      browse(initialPath || "~");
+      browse(initialPath || "~", undefined, true);
     }
   }, [open, initialPath, browse]);
 
-  const matches = useMemo(() => matchDirs(data?.dirs ?? [], fragment), [data, fragment]);
+  const matches = useMemo(() => {
+    const found = matchDirs(data?.dirs ?? [], fragment);
+    // A name typed whole goes first, so it is the one picked.
+    const want = fragment.toLowerCase();
+    const exact = want ? found.filter((d) => d.name.toLowerCase() === want) : [];
+    return exact.length ? [...exact, ...found.filter((d) => !exact.includes(d))] : found;
+  }, [data, fragment]);
+  const exactMatch = fragment
+    ? matches.find((d) => d.name.toLowerCase() === fragment.toLowerCase())
+    : undefined;
+  // Something typed that points at a folder that exists, whole.
+  const found = !!data && !loading && (fragment ? !!exactMatch : pathInput.trim().endsWith("/"));
   // With something typed, the folder it points at is the one that would be
   // selected; with nothing, the folder being listed.
-  const chosen = fragment ? matches[Math.min(active, matches.length - 1)] : undefined;
+  const chosen =
+    fragment || picked ? matches[Math.min(active, matches.length - 1)] : undefined;
   const selected = chosen?.path ?? currentPath;
 
   // The folder typed so far, as typed, and when it was last listed.
@@ -120,6 +142,7 @@ export function FolderPicker({
     const typed = splitTyped(value, currentPath);
     setFragment(typed.fragment);
     setActive(0);
+    setPicked(false);
     if (typingTimer.current) clearTimeout(typingTimer.current);
     if (typed.dir === listed.current || typed.dir === data?.current) return;
     typingTimer.current = setTimeout(() => {
@@ -144,6 +167,7 @@ export function FolderPicker({
       if (matches.length === 0) return;
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
+      setPicked(true);
       setActive((i) => (Math.min(i, matches.length - 1) + step + matches.length) % matches.length);
       return;
     }
@@ -158,6 +182,10 @@ export function FolderPicker({
     handleType(whole ? `${joinTyped(dir, name)}/` : joinTyped(dir, name));
   }
 
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [active, picked, matches]);
+
   function handleSelect() {
     onSelect(selected);
     onOpenChange(false);
@@ -165,20 +193,20 @@ export function FolderPicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md overflow-hidden">
         <DialogHeader>
           <DialogTitle>{t("folderTitle")}</DialogTitle>
         </DialogHeader>
 
         {/* Path input with navigation */}
-        <form onSubmit={handlePathSubmit} className="flex gap-2">
+        <form onSubmit={handlePathSubmit} className="flex gap-2 min-w-0">
           <Input
             value={pathInput}
             onChange={(e) => handleType(e.target.value)}
             onKeyDown={handleKeyDown}
             autoComplete="off"
             spellCheck={false}
-            className="h-8 text-xs font-mono flex-1"
+            className="h-8 text-xs font-mono flex-1 min-w-0"
             placeholder="/path/to/folder"
           />
           <Button type="submit" variant="outline" size="icon-sm">
@@ -187,15 +215,21 @@ export function FolderPicker({
         </form>
 
         {error && <p className="text-xs text-destructive">{error}</p>}
+        {found && !error && (
+          <p className="flex items-center gap-1.5 text-xs text-emerald-400 min-w-0">
+            <Check className="h-3 w-3 shrink-0" />
+            <span className="truncate">{t("folderFound")}</span>
+          </p>
+        )}
 
         {/* Directory listing */}
-        <ScrollArea className="h-[300px] -mx-1 px-1">
+        <ScrollArea className="h-[300px] -mx-1 px-1 min-w-0 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!min-w-0">
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             </div>
           ) : data ? (
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               {/* Go up */}
               {data.current !== data.parent && (
                 <button
@@ -217,15 +251,17 @@ export function FolderPicker({
               {matches.map((dir) => (
                 <button
                   key={dir.path}
+                  ref={selected === dir.path ? activeRef : undefined}
                   type="button"
                   onDoubleClick={() => handleNavigate(dir.path)}
                   onClick={() => {
                     setCurrentPath(dir.path);
                     setPathInput(dir.path);
                     setFragment("");
+                    setPicked(false);
                   }}
                   className={cn(
-                    "w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+                    "w-full min-w-0 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
                     selected === dir.path
                       ? "bg-primary/10 ring-1 ring-primary/20"
                       : "hover:bg-muted/50"
@@ -236,7 +272,7 @@ export function FolderPicker({
                   ) : (
                     <Folder className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   )}
-                  <span className="text-xs truncate">{dir.name}</span>
+                  <span className="text-xs truncate min-w-0">{dir.name}</span>
                   {dir.isGitRepo && (
                     <span className="ml-auto text-[9px] text-emerald-400/60 shrink-0">
                       git
@@ -254,9 +290,14 @@ export function FolderPicker({
           )}
         </ScrollArea>
 
-        <div className="flex items-center gap-2 pt-1 border-t border-border/50">
-          <code className="text-[10px] text-muted-foreground font-mono truncate flex-1">
-            {selected}
+        <div className="flex items-center gap-2 pt-1 border-t border-border/50 min-w-0">
+          {/* A long path is cut at its start: the end is the folder that matters. */}
+          <code
+            title={selected}
+            dir="rtl"
+            className="text-[10px] text-muted-foreground font-mono truncate flex-1 min-w-0 text-left"
+          >
+            <bdi>{selected}</bdi>
           </code>
           <span className="text-[10px] text-muted-foreground/60 shrink-0">{t("folderTypeHint")}</span>
         </div>

@@ -21,6 +21,16 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToastAction } from "@/components/ui/toast";
@@ -45,6 +55,29 @@ import {
 } from "@/services/bots";
 
 type T = Translator<"bots">;
+
+/** The parts of a menu, so one list of entries serves the ⋯ dropdown and the right-click menu. */
+type MenuKit = {
+  Item: React.ComponentType<React.ComponentProps<typeof DropdownMenuItem> & { variant?: "default" | "destructive" }>;
+  Separator: React.ComponentType;
+  Sub: typeof DropdownMenuSub;
+  SubTrigger: typeof DropdownMenuSubTrigger;
+  SubContent: typeof DropdownMenuSubContent;
+};
+const DROPDOWN_KIT: MenuKit = {
+  Item: DropdownMenuItem,
+  Separator: DropdownMenuSeparator,
+  Sub: DropdownMenuSub,
+  SubTrigger: DropdownMenuSubTrigger,
+  SubContent: DropdownMenuSubContent,
+};
+const CONTEXT_KIT: MenuKit = {
+  Item: ContextMenuItem as MenuKit["Item"],
+  Separator: ContextMenuSeparator as MenuKit["Separator"],
+  Sub: ContextMenuSub,
+  SubTrigger: ContextMenuSubTrigger,
+  SubContent: ContextMenuSubContent,
+};
 
 /** Its title; untitled, "New conversation" until its first message names it, "First conversation" for a migrated chat. */
 export const conversationTitle = (c: Pick<BotConversation, "title" | "runs">, t: T) =>
@@ -239,9 +272,62 @@ export function ConversationList({
   );
   const finished = open.some((c) => c.runs > 0 && (c.state === "unread" || c.state === "quiet"));
 
+  // The same entries behind ⋯ and behind a right-click: in the desktop app a
+  // right-click would otherwise show the WebView's own (Back / Reload) menu.
+  const menuItems = (c: BotConversation, K: MenuKit) => (
+    <>
+      <K.Item onClick={() => setRenaming(c)}>
+        <Pencil />
+        {t("conversationsRename")}
+      </K.Item>
+      <K.Item onClick={() => void copyLink(c)}>
+        <Link2 />
+        {t("conversationsCopyLink")}
+      </K.Item>
+      <K.Item onClick={() => (c.settledAt ? actions.update.mutate({ id: c.id, input: { settled: false } }) : actions.settle(c))}>
+        {c.settledAt ? <RotateCcw /> : <Check />}
+        {c.settledAt ? t("conversationsReopen") : t("conversationsMarkDone")}
+      </K.Item>
+      <K.Sub>
+        <K.SubTrigger>
+          <FolderInput />
+          {t("conversationsMoveTo")}
+        </K.SubTrigger>
+        <K.SubContent className="w-48">
+          {allGroups.map((g) => (
+            <K.Item key={g} onClick={() => actions.update.mutate({ id: c.id, input: { groupName: g } })}>
+              <span className="flex-1 truncate">{g}</span>
+              {c.groupName === g && <Check className="h-3.5 w-3.5" />}
+            </K.Item>
+          ))}
+          <K.Item onClick={() => actions.update.mutate({ id: c.id, input: { groupName: null } })}>
+            <span className="flex-1">{t("conversationsNoGroup")}</span>
+            {!c.groupName && <Check className="h-3.5 w-3.5" />}
+          </K.Item>
+          <K.Separator />
+          <K.Item onClick={() => setGrouping(c)}>
+            <Plus />
+            {t("conversationsNewGroup")}
+          </K.Item>
+        </K.SubContent>
+      </K.Sub>
+      <K.Separator />
+      <K.Item variant="destructive" onClick={() => setDeleting(c)}>
+        <Trash2 />
+        {t("conversationsDelete")}
+      </K.Item>
+    </>
+  );
+
   const row = (c: BotConversation) => (
+    <ContextMenu key={c.id}>
+      <ContextMenuTrigger render={rowBody(c)} />
+      <ContextMenuContent className="w-56">{menuItems(c, CONTEXT_KIT)}</ContextMenuContent>
+    </ContextMenu>
+  );
+
+  const rowBody = (c: BotConversation) => (
     <div
-      key={c.id}
       className={cn(
         "group/conv flex items-center gap-2 rounded-lg py-1 pr-1 pl-2 text-[12.5px] transition-colors",
         c.id === activeId ? "bg-accent text-foreground" : "text-foreground/80 hover:bg-accent/50",
@@ -280,42 +366,7 @@ export function ConversationList({
             <MoreHorizontal className="h-3 w-3" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuItem onClick={() => setRenaming(c)}>
-              <Pencil />
-              {t("conversationsRename")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void copyLink(c)}>
-              <Link2 />
-              {t("conversationsCopyLink")}
-            </DropdownMenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <FolderInput />
-                {t("conversationsMoveTo")}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-48">
-                {allGroups.map((g) => (
-                  <DropdownMenuItem key={g} onClick={() => actions.update.mutate({ id: c.id, input: { groupName: g } })}>
-                    <span className="flex-1 truncate">{g}</span>
-                    {c.groupName === g && <Check className="h-3.5 w-3.5" />}
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuItem onClick={() => actions.update.mutate({ id: c.id, input: { groupName: null } })}>
-                  <span className="flex-1">{t("conversationsNoGroup")}</span>
-                  {!c.groupName && <Check className="h-3.5 w-3.5" />}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setGrouping(c)}>
-                  <Plus />
-                  {t("conversationsNewGroup")}
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}>
-              <Trash2 />
-              {t("conversationsDelete")}
-            </DropdownMenuItem>
+            {menuItems(c, DROPDOWN_KIT)}
           </DropdownMenuContent>
         </DropdownMenu>
       </span>

@@ -350,6 +350,7 @@ export const bots = {
   chatDeleteConfirmHint: "Every message and the files it handed over here go for good, and the bot forgets them. Its routines, its sign-ins and the shared workspace stay.",
   chatMemoryCleared: "Memory cleared · the bot starts fresh here",
   chatCopyText: "Copy text",
+  chatQuote: "Quote in reply",
   chatBotTag: "BOT",
   chatOpenBot: "Open {name}",
   chatAttachedImages: { one: "Attached the image above", other: "Attached the # images above" },

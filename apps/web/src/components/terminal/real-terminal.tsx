@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import "@xterm/xterm/css/xterm.css";
 import {
   NEXUS_TERMINAL_FONT,
@@ -27,6 +28,28 @@ function openTerminalLink(event: MouseEvent, uri: string) {
   if (!/^https?:\/\//i.test(uri)) return;
   event.preventDefault();
   void openExternal(uri);
+}
+
+/**
+ * What a click on the prompt line writes to move the shell's cursor there: one
+ * arrow key per column. null when moving would be a guess — a full-screen app
+ * (alternate buffer), a program that takes the mouse itself, a click that is
+ * not on the line being edited, or one that starts a selection.
+ */
+function cursorMoveKeys(term: Terminal, col: number, row: number): string | null {
+  const buf = term.buffer.active;
+  if (buf.type !== "normal" || term.modes.mouseTrackingMode !== "none") return null;
+  if (term.hasSelection()) return null;
+  const cursorRow = buf.baseY + buf.cursorY;
+  // The line being edited may wrap over several rows: it starts at the first
+  // row that is not a continuation, and a click anywhere in it counts.
+  let first = cursorRow;
+  while (first > 0 && buf.getLine(first)?.isWrapped) first--;
+  if (row < first || row > cursorRow) return null;
+  const delta = (row - cursorRow) * term.cols + (col - buf.cursorX);
+  if (delta === 0) return null;
+  const lead = term.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[";
+  return `${lead}${delta > 0 ? "C" : "D"}`.repeat(Math.abs(delta));
 }
 
 interface RealTerminalProps {
@@ -109,6 +132,11 @@ export function RealTerminal({
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // Emoji and wide characters take two columns, as the shell counts them.
+    // Without this xterm counts one, the cursor drifts and the line being typed
+    // is drawn over the output above it.
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
     // Plain URLs in the output: underlined on hover, opened on ⌘-click.
     term.loadAddon(new WebLinksAddon(openTerminalLink));
     termRef.current = term;
@@ -228,6 +256,33 @@ export function RealTerminal({
 
     void connect();
 
+    // A click on the command being typed puts the cursor there, as in a native
+    // terminal: the shell is sent the arrow keys that get it to that column.
+    let downAt: { x: number; y: number } | null = null;
+    const onMouseDown = (e: MouseEvent) => {
+      downAt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      const start = downAt;
+      downAt = null;
+      // A drag selects text; only a click moves the cursor. ⌘/Ctrl-click opens links.
+      if (!start || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (Math.abs(e.clientX - start.x) > 3 || Math.abs(e.clientY - start.y) > 3) return;
+      const screen = container.querySelector<HTMLElement>(".xterm-screen");
+      if (!screen || !openedRef.current) return;
+      const rect = screen.getBoundingClientRect();
+      const col = Math.min(term.cols - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * term.cols)));
+      const row = term.buffer.active.viewportY + Math.floor(((e.clientY - rect.top) / rect.height) * term.rows);
+      // Let a selection made by a double or triple click stand.
+      setTimeout(() => {
+        const keys = cursorMoveKeys(term, col, row);
+        const ws = wsRef.current;
+        if (keys && ws && ws.readyState === WebSocket.OPEN) ws.send(keys);
+      }, 0);
+    };
+    container.addEventListener("mousedown", onMouseDown);
+    container.addEventListener("mouseup", onMouseUp);
+
     const dataDisp = term.onData((data) => {
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
@@ -253,6 +308,8 @@ export function RealTerminal({
 
     return () => {
       cancelled = true;
+      container.removeEventListener("mousedown", onMouseDown);
+      container.removeEventListener("mouseup", onMouseUp);
       ro.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
       dataDisp.dispose();

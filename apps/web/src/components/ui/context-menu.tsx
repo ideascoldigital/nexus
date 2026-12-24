@@ -8,6 +8,17 @@ import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
 
 import { cn } from "@/lib/utils"
+import {
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@/components/ui/dropdown-menu"
+
+// Submenus are the same Base UI menu parts as the dropdown's, so they are
+// shared: a right-click menu and a ⋯ menu can then list the same entries.
+const ContextMenuSub = DropdownMenuSub
+const ContextMenuSubTrigger = DropdownMenuSubTrigger
+const ContextMenuSubContent = DropdownMenuSubContent
 
 function ContextMenu({ ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
@@ -90,4 +101,7 @@ export {
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubTrigger,
+  ContextMenuSubContent,
 }

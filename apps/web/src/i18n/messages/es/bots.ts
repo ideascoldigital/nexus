@@ -352,6 +352,7 @@ export const bots: typeof en = {
   chatDeleteConfirmHint: "Todos los mensajes y los archivos que entregó aquí se van para siempre, y el bot los olvida. Sus rutinas, sus sesiones y el workspace compartido se quedan.",
   chatMemoryCleared: "Memoria borrada · el bot empieza de cero aquí",
   chatCopyText: "Copiar texto",
+  chatQuote: "Citar en la respuesta",
   chatBotTag: "BOT",
   chatOpenBot: "Abrir {name}",
   chatAttachedImages: { one: "Adjuntó la imagen de arriba", other: "Adjuntó las # imágenes de arriba" },
