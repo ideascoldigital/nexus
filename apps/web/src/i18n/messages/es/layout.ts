@@ -396,4 +396,17 @@ export const layout: typeof en = {
   projectDefinitionTagline: "documento por fases · chat multi-agente en vivo",
   projectCreated: { one: "creado {when} · # feature", other: "creado {when} · # features" },
   projectTerminal: "Terminal del proyecto",
+  // tray popover
+  trayWorking: { one: "# trabajando", other: "# trabajando" },
+  trayIdle: "Nada corriendo",
+  trayConversations: "CONVERSACIONES",
+  traySandboxes: "SANDBOXES",
+  trayApp: "ESTA APP",
+  trayNoConversations: "Aún no hay conversaciones",
+  trayNoSandboxes: "Ninguno corriendo",
+  trayUnread: "terminó · sin leer",
+  trayMemory: "Memoria",
+  trayOpen: "Abrir Nexus",
+  trayQuit: "Salir",
+  trayAgo: "hace {when}",
 };

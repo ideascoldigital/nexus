@@ -1543,3 +1543,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Consequences:** `lib/semver.ts` now orders pre-releases (`0.5.47-rc.1` < `0.5.47`) while a `git describe` suffix (`0.5.46-7-gabc`) still counts as past its release. `releaseOf` keeps an rc's own tag so "release notes" does not link to a tag that does not exist. The image workflow's `latest` line had no prerelease guard (RELEASING.md warned about it); it has one now. Windows prereleases build NSIS only.
 
+
+## D-145 — The menu bar item opens a popover, outlives the window, and drops the dollar figure (2026-12-24)
+
+**Decision:** a left click on the tray icon opens a small borderless window with the app's own `/tray` page (conversation cards that open the conversation in the main window, sandboxes, CPU/memory bars; data from `/api/tray`, polled every 3 s); a right click keeps a native Open/Quit menu. The popover hides when it loses focus. Closing the main window hides it — Nexus keeps running in the menu bar; "Quit Nexus" or ⌘Q ends it, and the Dock icon reopens it. The "Claude · Spent today" section is gone. Telegram gains `/sessions` (project conversations, each tagged `#conv_<id>`), replying to one to message it, and `/ask <project> <text>`; the answer comes back to the chat.
+
+**Why:** the native menu was replaced every 5 s, which closed it a few seconds after opening, and could not be styled. `costUsd` is Claude's list-price estimate per run, which on a subscription reads as money never spent ($700 in a day); runs store no token counts, so there is nothing truer to show yet.
+
+**Consequences:** if a token count is wanted in the menu, `BotRun` needs the usage from the result line stored first.

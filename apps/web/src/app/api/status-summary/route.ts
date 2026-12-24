@@ -26,10 +26,8 @@ function sampleCpu(): number | null {
 
 export async function GET() {
   const workspaceId = await getActiveWorkspaceId();
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
 
-  const [botRuns, tasks, sandboxes, botSpend, taskSpend] = await Promise.all([
+  const [botRuns, tasks, sandboxes] = await Promise.all([
     prisma.botRun.findMany({
       where: { status: { in: ["running", "queued"] }, bot: { workspaceId } },
       select: { bot: { select: { name: true } }, conversation: { select: { title: true, place: true } } },
@@ -43,14 +41,6 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       select: { name: true, provider: true },
     }),
-    prisma.botRun.aggregate({
-      _sum: { costUsd: true },
-      where: { finishedAt: { gte: midnight }, bot: { workspaceId } },
-    }),
-    prisma.sandboxTask.aggregate({
-      _sum: { costUsd: true },
-      where: { finishedAt: { gte: midnight }, sandbox: { project: { workspaceId } } },
-    }),
   ]);
 
   const conversations = [
@@ -63,7 +53,6 @@ export async function GET() {
 
   const summary = buildStatusSummary({
     conversations,
-    claudeSpendToday: (botSpend._sum.costUsd ?? 0) + (taskSpend._sum.costUsd ?? 0),
     sandboxes,
     cpuPercent: sampleCpu(),
     rssBytes: process.memoryUsage().rss,

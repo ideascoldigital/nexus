@@ -8,6 +8,8 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(&[
                 "set_zoom",
                 "set_status",
+                "tray_open",
+                "tray_quit",
                 "preview_show",
                 "preview_hide",
                 "preview_reload",

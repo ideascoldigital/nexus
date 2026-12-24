@@ -300,6 +300,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_zoom,
             status::set_status,
+            status::tray_open,
+            status::tray_quit,
             preview::preview_show,
             preview::preview_hide,
             preview::preview_reload,
@@ -641,6 +643,25 @@ pub fn run() {
                 if label == "main" {
                     preview::follow_main(app_handle);
                 }
+            }
+            // Closing the window keeps Nexus running in the menu bar (bots,
+            // runs and dev servers go on); "Quit Nexus" or ⌘Q ends it.
+            if let RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } = &event
+            {
+                if label == "main" {
+                    api.prevent_close();
+                    if let Some(w) = app_handle.get_webview_window("main") {
+                        let _ = w.hide();
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                status::show_main(app_handle);
             }
             if let RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<SidecarChild>() {
