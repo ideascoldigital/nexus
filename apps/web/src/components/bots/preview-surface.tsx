@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -381,39 +382,44 @@ function ProfileMenu({ prefs }: { prefs: ReturnType<typeof browserPrefs.get> }) 
           {incognito ? <VenetianMask className="h-3.5 w-3.5" /> : <UserRound className="h-3.5 w-3.5" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-52">
-          <DropdownMenuLabel>{t("profilesLabel")}</DropdownMenuLabel>
-          {[DEFAULT_PROFILE, ...prefs.profiles].map((p) => (
-            <DropdownMenuItem key={p || "default"} onClick={() => browserPrefs.set({ profile: p })}>
-              <span className="min-w-0 flex-1 truncate">{p || t("profileDefault")}</span>
-              {prefs.profile === p && <Check className="h-3.5 w-3.5" />}
-              {p && prefs.profile !== p && (
-                <button
-                  type="button"
-                  className="text-[10.5px] text-muted-foreground hover:text-foreground"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeProfile(p);
-                  }}
-                >
-                  {t("profileForget")}
-                </button>
-              )}
+          {/* A label belongs to a group: outside one, opening the menu throws. */}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t("profilesLabel")}</DropdownMenuLabel>
+            {[DEFAULT_PROFILE, ...prefs.profiles].map((p) => (
+              <DropdownMenuItem key={p || "default"} onClick={() => browserPrefs.set({ profile: p })}>
+                <span className="min-w-0 flex-1 truncate">{p || t("profileDefault")}</span>
+                {prefs.profile === p && <Check className="h-3.5 w-3.5" />}
+                {p && prefs.profile !== p && (
+                  <button
+                    type="button"
+                    className="text-[10.5px] text-muted-foreground hover:text-foreground"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeProfile(p);
+                    }}
+                  >
+                    {t("profileForget")}
+                  </button>
+                )}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onClick={() => browserPrefs.set({ profile: INCOGNITO })}>
+              <VenetianMask className="h-3.5 w-3.5" />
+              <span className="min-w-0 flex-1 truncate">{t("incognito")}</span>
+              {incognito && <Check className="h-3.5 w-3.5" />}
             </DropdownMenuItem>
-          ))}
-          <DropdownMenuItem onClick={() => browserPrefs.set({ profile: INCOGNITO })}>
-            <VenetianMask className="h-3.5 w-3.5" />
-            <span className="min-w-0 flex-1 truncate">{t("incognito")}</span>
-            {incognito && <Check className="h-3.5 w-3.5" />}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setNaming(true)}>{t("profileNew")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setNaming(true)}>{t("profileNew")}</DropdownMenuItem>
+          </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>{t("linksLabel")}</DropdownMenuLabel>
-          {links.map((l) => (
-            <DropdownMenuItem key={l.id} onClick={() => browserPrefs.set({ links: l.id })}>
-              <span className="min-w-0 flex-1 truncate">{l.label}</span>
-              {prefs.links === l.id && <Check className="h-3.5 w-3.5" />}
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t("linksLabel")}</DropdownMenuLabel>
+            {links.map((l) => (
+              <DropdownMenuItem key={l.id} onClick={() => browserPrefs.set({ links: l.id })}>
+                <span className="min-w-0 flex-1 truncate">{l.label}</span>
+                {prefs.links === l.id && <Check className="h-3.5 w-3.5" />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       {naming && (
