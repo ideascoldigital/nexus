@@ -487,7 +487,7 @@ export async function handleReply(
   return "Reply to a task or sandbox notification to act on it, or use /help.";
 }
 
-async function handleCommand(
+export async function handleCommand(
   scope: ChatScope,
   text: string,
 ): Promise<string> {
@@ -558,6 +558,18 @@ async function handleCallback(
 ) {
   const answer = (text: string) =>
     callApi(token, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: true });
+  // Navigation buttons (sessions, ask, choices) work in a project's chat too,
+  // inside its scope; only approvals are the global chat's.
+  if (cb.data?.startsWith("nx:") && cb.message) {
+    const chat = String(cb.message.chat.id);
+    if (!routes.has(chat)) {
+      await answer("This chat is not linked to Nexus.");
+      return;
+    }
+    const { handleNavCallback } = await import("./telegram-sessions");
+    await handleNavCallback(token, routes.get(chat) ?? null, cb);
+    return;
+  }
   const { parseTap, applyTap } = await import("./telegram-approvals");
   const tap = parseTap(cb.data);
   const msg = cb.message;
@@ -642,13 +654,28 @@ async function handleUpdate(
 
   const scope = routes.get(chatKey) ?? null;
   const sessions = await import("./telegram-sessions");
-  const convTag = msg.reply_to_message?.text?.match(sessions.TAG_CONV);
+  const replied = msg.reply_to_message?.text;
+  const convTag = replied?.match(sessions.TAG_CONV);
+  const askTag = replied?.match(sessions.TAG_ASK);
   let reply: string;
   if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token);
-  else if (msg.reply_to_message?.text) reply = await handleReply(scope, msg.reply_to_message.text, text);
-  else if (/^\/sessions\b/.test(text)) reply = await sessions.listSessions(scope);
-  else if (/^\/ask\b/.test(text)) reply = await sessions.askProject(scope, text, chatKey, token);
-  else reply = await handleCommand(scope, text);
+  else if (askTag) reply = await sessions.replyToAsk(scope, askTag[1], text, chatKey, token);
+  else if (replied) reply = await handleReply(scope, replied, text);
+  else if (/^\/sessions\b/.test(text)) {
+    await sessions.sendView(token, chatKey, await sessions.sessionsView(scope));
+    return;
+  } else if (/^\/ask\b/.test(text)) {
+    if (!sessions.parseAsk(text)) {
+      await sessions.sendView(token, chatKey, await sessions.projectsView(scope));
+      return;
+    }
+    reply = await sessions.askProject(scope, text, chatKey, token);
+  } else if (/^\/(tasks|sandboxes)\b/.test(text)) reply = await handleCommand(scope, text);
+  else {
+    // /start, /help and anything else: the home, with its buttons.
+    await sessions.sendView(token, chatKey, sessions.homeView(scope));
+    return;
+  }
   await sendTelegramMessage(reply, chatKey, token);
 }
 
@@ -683,6 +710,8 @@ export function startTelegramPoller(): void {
         if (commandsFor !== token) {
           commandsFor = token;
           await callApi(token, "setMyCommands", { commands: BOT_COMMANDS });
+          // The button left of the message box opens that menu.
+          await callApi(token, "setChatMenuButton", { menu_button: { type: "commands" } });
         }
         if (offset === undefined) {
           // Skip the backlog on boot so restarts don't replay old commands.
