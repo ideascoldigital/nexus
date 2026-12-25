@@ -1551,3 +1551,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** the native menu was replaced every 5 s, which closed it a few seconds after opening, and could not be styled. `costUsd` is Claude's list-price estimate per run, which on a subscription reads as money never spent ($700 in a day); runs store no token counts, so there is nothing truer to show yet.
 
 **Consequences:** if a token count is wanted in the menu, `BotRun` needs the usage from the result line stored first.
+
+## D-146 — The tray follows the design: density, "needs you", pause/destroy, charts, one warning (2026-12-24)
+
+**Decision:** the menu bar title is `N · M sb · CPU / MEM` (normal) or just the number that needs you, else the working count (minimal), chosen from the popover's "Configure what to show…" and saved as the `tray_prefs` setting. A conversation whose last reply ends asking for the user (`needsInput`) counts as "needs you", sorts first and turns the icon amber, as does a cloud sandbox left on 4 h or more (which also sends one system notification per run of the app). The popover's sandbox button pauses a local Docker sandbox and, on a second tap, destroys a cloud one. CPU and memory charts come from a 60-sample server-side history that the status poll fills whether or not the popover is open.
+
+**Why:** the design asked for all of it; each piece uses data Nexus already has. Anything that needs the user's attention on a bot already has a system notification (`bot-notifications`), so a second one for "needs you" would only double it.
+
+**Not done (phase 2):** per-provider usage (Claude plan %, OpenAI and xAI spend) — Nexus stores none of it and each provider's source has to be found first; the red level (no failure source yet); the mini-bars density, which needs that usage; Windows taskbar badge/progress.
