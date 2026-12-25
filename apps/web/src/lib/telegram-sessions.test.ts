@@ -5,7 +5,7 @@ import { test } from "node:test";
 import "../app/api/routes.test-setup";
 
 import { BOT_COMMANDS, redactToken } from "./telegram";
-import { TAG_ASK, TAG_CONV, choiceButtons, clipReply, homeView, parseAsk, parseNav, sessionIcon, sessionState } from "./telegram-sessions";
+import { TAG_ASK, TAG_BOT, TAG_CONV, choiceButtons, clipReply, homeView, parseAsk, parseNav, sessionIcon, sessionState } from "./telegram-sessions";
 
 test("/ask takes a project (quoted when it has spaces) and the rest as the prompt", () => {
   assert.deepEqual(parseAsk("/ask acme fix the login"), { project: "acme", prompt: "fix the login" });
@@ -17,6 +17,7 @@ test("/ask takes a project (quoted when it has spaces) and the rest as the promp
 test("the tags are found in the messages that carry them", () => {
   assert.equal("✅ Title\nacme · host\n#conv_cmy1abc9".match(TAG_CONV)?.[1], "cmy1abc9");
   assert.equal("✍️ What should I do in acme?\n\n#ask_cmbot42".match(TAG_ASK)?.[1], "cmbot42");
+  assert.equal("💬 Message for GmailBoss\n\n#bot_cmbot7".match(TAG_BOT)?.[1], "cmbot7");
 });
 
 test("icon and state follow the last run, and a reply that asks for you is flagged", () => {
@@ -38,6 +39,8 @@ test("a button carries what it needs in 64 bytes, and nothing else is accepted",
   assert.deepEqual(parseNav("nx:s"), { to: "sessions" });
   assert.deepEqual(parseNav("nx:v:cmy26jc480003tos4uiyv0qgr"), { to: "view", id: "cmy26jc480003tos4uiyv0qgr" });
   assert.deepEqual(parseNav("nx:c:cmrun123:2"), { to: "choice", id: "cmrun123", index: 2 });
+  assert.deepEqual(parseNav("nx:o:cmbot7"), { to: "bot", id: "cmbot7" });
+  assert.deepEqual(parseNav("nx:n:cmbot7"), { to: "messageBot", id: "cmbot7" });
   assert.equal(parseNav("nx:v"), null);
   assert.equal(parseNav("ap:t:cmrun123:4:s"), null);
   assert.equal(parseNav(undefined), null);

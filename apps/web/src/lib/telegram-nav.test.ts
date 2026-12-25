@@ -5,12 +5,12 @@ import { after, before, test } from "node:test";
 import "../app/api/routes.test-setup";
 import { prisma } from "@nexux/db";
 
-import { detailView, handleNavCallback, projectsView, sessionsView } from "./telegram-sessions";
+import { botDetailView, detailView, handleNavCallback, projectsView, sessionsView } from "./telegram-sessions";
 
 type Call = { method: string; body: Record<string, unknown> };
 const calls: Call[] = [];
 const realFetch = globalThis.fetch;
-let mine: { project: string; bot: string; conv: string; run: string };
+let mine: { project: string; bot: string; conv: string; run: string; gmail: string };
 let theirs: { project: string };
 
 before(async () => {
@@ -37,7 +37,14 @@ before(async () => {
       result: 'Listo para publicar.\n\n```choices\n{"question":"¿Publico?","options":["Sí, publica","No, espera"]}\n```',
     },
   });
-  mine = { project: project.id, bot: bot.id, conv: conv.id, run: run.id };
+  // A bot with a computer of its own, not a project's chat.
+  const gmail = await prisma.bot.create({ data: { name: "GmailBoss", role: "Reads your mail", workspaceId: "ws-default" } });
+  const gmailSession = await prisma.botSession.create({ data: { botId: gmail.id, containerName: "g" } });
+  await prisma.bot.create({ data: { name: "Idle bot", workspaceId: "ws-default" } });
+  await prisma.botRun.create({
+    data: { botId: gmail.id, sessionId: gmailSession.id, prompt: "mail", status: "completed", finishedAt: new Date(), result: "3 emails need a reply." },
+  });
+  mine = { project: project.id, bot: bot.id, conv: conv.id, run: run.id, gmail: gmail.id };
   theirs = { project: other.id };
 });
 
@@ -51,7 +58,28 @@ test("the list has one button per conversation and a way home, and a project cha
   assert.match(all.keyboard[0][0].text, /^⚠️ landing · deploy$/);
   assert.equal(all.keyboard.at(-1)![0].callback_data, "nx:h");
   const scoped = await sessionsView(new Set([theirs.project]));
-  assert.equal(scoped.text, "No project conversations yet.");
+  assert.equal(scoped.text, "No conversations yet.");
+});
+
+test("the global chat also lists bots with a computer of their own that have spoken; a project chat never does", async () => {
+  const all = await sessionsView(null);
+  const labels = all.keyboard.flat().map((b) => b.text);
+  assert.ok(labels.includes("✅ 🤖 GmailBoss"));
+  assert.ok(!labels.some((l) => l.includes("Idle bot")), "a bot with no runs is not listed");
+  assert.ok(all.keyboard.flat().some((b) => b.callback_data === `nx:o:${mine.gmail}`));
+  const projectChat = await sessionsView(new Set([mine.project]));
+  assert.ok(!projectChat.keyboard.flat().some((b) => b.text.includes("🤖")));
+});
+
+test("a bot's detail shows its job and last reply; a project chat cannot open it", async () => {
+  const view = (await botDetailView(null, mine.gmail))!;
+  assert.match(view.text, /GmailBoss/);
+  assert.match(view.text, /Reads your mail/);
+  assert.match(view.text, /3 emails need a reply\./);
+  assert.match(view.text, new RegExp(`#bot_${mine.gmail}`));
+  assert.deepEqual(view.keyboard.flat().map((b) => b.callback_data), [`nx:n:${mine.gmail}`, `nx:o:${mine.gmail}`, "nx:s", "nx:h"]);
+  assert.equal(await botDetailView(new Set([mine.project]), mine.gmail), null);
+  assert.equal(await botDetailView(null, mine.bot), null, "a project's chat is a conversation, not a bot");
 });
 
 test("the detail shows the last reply, turns its choices into buttons and offers message and refresh", async () => {
@@ -92,8 +120,9 @@ test("a tap outside the chat's scope is refused and changes nothing", async () =
   calls.length = 0;
   const msg = { message_id: 8, chat: { id: 99 }, text: "old" };
   await handleNavCallback("TOKEN", new Set([theirs.project]), { id: "cb3", data: `nx:v:${mine.conv}`, message: msg });
+  await handleNavCallback("TOKEN", new Set([theirs.project]), { id: "cb5", data: `nx:n:${mine.gmail}`, message: msg });
   await handleNavCallback("TOKEN", new Set([theirs.project]), { id: "cb4", data: `nx:c:${mine.run}:0`, message: msg });
   assert.ok(!calls.some((c) => c.method === "editMessageText" || c.method === "sendMessage"));
-  assert.equal(calls.filter((c) => c.method === "answerCallbackQuery").length, 2);
+  assert.equal(calls.filter((c) => c.method === "answerCallbackQuery").length, 3);
   assert.equal(await prisma.botRun.count({ where: { prompt: "Sí, publica" } }), 0);
 });

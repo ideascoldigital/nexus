@@ -657,9 +657,11 @@ async function handleUpdate(
   const replied = msg.reply_to_message?.text;
   const convTag = replied?.match(sessions.TAG_CONV);
   const askTag = replied?.match(sessions.TAG_ASK);
+  const botTag = replied?.match(sessions.TAG_BOT);
   let reply: string;
   if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token);
   else if (askTag) reply = await sessions.replyToAsk(scope, askTag[1], text, chatKey, token);
+  else if (botTag) reply = await sessions.replyToBot(scope, botTag[1], text, chatKey, token);
   else if (replied) reply = await handleReply(scope, replied, text);
   else if (/^\/sessions\b/.test(text)) {
     await sessions.sendView(token, chatKey, await sessions.sessionsView(scope));
