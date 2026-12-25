@@ -28,3 +28,16 @@ test("long replies are cut", () => {
   assert.equal(clipReply("a".repeat(5000)).length, 3500);
   assert.equal(clipReply("  hi "), "hi");
 });
+
+import { BOT_COMMANDS, redactToken } from "./telegram";
+
+test("a bot token never reaches a log line", () => {
+  const url = "https://api.telegram.org/bot123456789:AAE-xyz_123/getUpdates";
+  assert.equal(redactToken(`ECONNRESET path: '${url}'`), "ECONNRESET path: 'https://api.telegram.org/bot***/getUpdates'");
+  assert.equal(redactToken("nothing to hide"), "nothing to hide");
+});
+
+test("the menu offers every command the bot understands, with a description", () => {
+  assert.deepEqual(BOT_COMMANDS.map((c) => c.command), ["sessions", "ask", "tasks", "sandboxes", "help"]);
+  for (const c of BOT_COMMANDS) assert.ok(c.description.length > 0 && c.description.length <= 256);
+});

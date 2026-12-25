@@ -18,6 +18,7 @@
 // settings.
 
 import fs from "fs";
+import { inspect } from "util";
 import path from "path";
 import { prisma } from "@nexux/db";
 import { findSetting, workspaceIdOfProject } from "@/lib/workspace";
@@ -137,6 +138,20 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** A bot token inside a URL or an error: `bot123456:ABC…` becomes `bot***`. */
+export function redactToken(text: string): string {
+  return text.replace(/bot\d+:[\w-]+/g, "bot***");
+}
+
+/** What the "/" menu of the chat offers (setMyCommands). */
+export const BOT_COMMANDS = [
+  { command: "sessions", description: "Project conversations — reply to one to message it" },
+  { command: "ask", description: "Start work in a project: /ask <project> <text>" },
+  { command: "tasks", description: "Recent tasks" },
+  { command: "sandboxes", description: "Active sandboxes" },
+  { command: "help", description: "What this bot can do" },
+];
+
 export async function callApi(
   token: string,
   method: string,
@@ -164,7 +179,8 @@ export async function callApi(
     }
     return json.result ?? null;
   } catch (err) {
-    console.error(`[telegram] ${method} request failed:`, err);
+    // The error carries the request URL, and the URL carries the token.
+    console.error(`[telegram] ${method} request failed: ${redactToken(inspect(err, { depth: 2 }))}`);
     return null;
   }
 }
@@ -609,13 +625,15 @@ async function handleUpdate(
   }
 
   if (!routes.has(chatKey)) {
-    // Unknown chat: only answer /start, with the id needed to wire it up
-    // (global Settings or a project's sandbox settings). Everything else is
-    // ignored — unknown chats get no data and no control.
-    if (start) {
+    // Unknown chat: a command gets the id needed to wire it up (global
+    // Settings or a project's sandbox settings); anything else is ignored —
+    // unknown chats get no data and no control. Answering every command, not
+    // only /start, is what tells a user whose chat is not linked yet why the
+    // bot seems silent.
+    if (start || text.startsWith("/")) {
       await callApi(token, "sendMessage", {
         chat_id: msg.chat.id,
-        text: `This chat's id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings (global) or in a project's sandbox settings to route that project here.`,
+        text: `This chat is not linked to Nexus yet. Its id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings (global) or in a project's sandbox settings, and the bot will answer here.`,
         parse_mode: "HTML",
       });
     }
@@ -647,6 +665,7 @@ export function startTelegramPoller(): void {
   void (async () => {
     let offset: number | undefined;
     let announced = false;
+    let commandsFor: string | null = null;
     while (state.running) {
       try {
         const token = await getBotToken();
@@ -658,6 +677,12 @@ export function startTelegramPoller(): void {
         if (!announced) {
           console.log("[telegram] poller active");
           announced = true;
+        }
+        // The "/" menu: without it the chat shows no options. Again if the
+        // token changes (another bot).
+        if (commandsFor !== token) {
+          commandsFor = token;
+          await callApi(token, "setMyCommands", { commands: BOT_COMMANDS });
         }
         if (offset === undefined) {
           // Skip the backlog on boot so restarts don't replay old commands.
