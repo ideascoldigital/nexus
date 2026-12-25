@@ -94,6 +94,13 @@ type Tab = {
 /** Commands the chat's Run card starts on this Mac, each in its repository's folder. */
 export type RunRequest = { repo: string; command: string; label: string };
 
+/**
+ * What the chat asks the panel to show, `at` telling one ask from the next.
+ * `run`: terminals to start commands in; `file`: a file of a repository on
+ * this Mac, in a tab of its own (⌘P); `onMac`: a terminal here, not in the sandbox.
+ */
+export type PanelAsk = { kind: SurfaceKind; at: number; run?: RunRequest[]; file?: { repo: string; path: string }; onMac?: boolean };
+
 type ProjectFolders = {
   workspacePath: string | null;
   repositories: { name: string; localPath: string | null; isMain: boolean }[];
@@ -199,8 +206,8 @@ export function ProjectSandboxPanel({
   followSandboxId?: string | null;
   /** The chat's face and id, for the Settings surface; the rest for its team. */
   bot: { id?: string; shape: BotShape; color: string; name?: string; kind?: string; teamId?: string | null; projectId?: string | null };
-  /** A surface the chat header asked for (Sandbox ▾); bumps open one. `run`: terminals to start commands in. */
-  open: { kind: SurfaceKind; at: number; run?: RunRequest[] } | null;
+  /** A surface the chat asked for; bumps open one. */
+  open: PanelAsk | null;
   expanded: boolean;
   onExpand: (expanded: boolean) => void;
   onClose: () => void;
@@ -244,6 +251,8 @@ export function ProjectSandboxPanel({
   const here = localFolder(project.data);
   // Files: the sandbox's when one runs, unless switched to this Mac.
   const [filesLocal, setFilesLocal] = useState(false);
+  /** A file ⌘P asked the Files editor to open. */
+  const [reveal, setReveal] = useState<{ file: FileRef; at: number } | null>(null);
 
   // As you left them: the panel unmounts on another bot or view, and comes
   // back with its tabs, their terminals reattached to the shells that kept going.
@@ -392,7 +401,13 @@ export function ProjectSandboxPanel({
   if (requested && requested.at !== handled && (!requested.run || project.data)) {
     setHandled(requested.at);
     if (requested.run?.length) openRuns(requested.run);
-    else openSurface(requested.kind);
+    else if (requested.file) {
+      // In the Files editor, beside the tree: this Mac's, where ⌘P found it.
+      setFilesLocal(true);
+      setReveal({ file: { root: requested.file.repo, path: requested.file.path }, at: requested.at });
+      openSurface("files");
+    }
+    else openSurface(requested.kind, requested.onMac);
   }
 
   // T, F, L, P open surfaces while the panel has focus (not while typing in it).
@@ -639,6 +654,7 @@ export function ProjectSandboxPanel({
                   source={{ kind: "local", projectId }}
                   visible={activeTab?.kind === "files" && !(current?.status === "running" && !filesLocal)}
                   onOpenApart={(f) => openFileApart("local", f)}
+                  reveal={reveal}
                 />
               </div>
               {current?.status === "running" && (

@@ -23,8 +23,10 @@ test("a conversation with something queued or running is working, whatever its l
   assert.equal(conversationState({ active: 1, last: run({ needsInput: true }), lastReadAt: null }), "working");
 });
 
-test("a reply that asks something is waiting, even once it has been read", () => {
-  assert.equal(conversationState({ active: 0, last: run({ needsInput: true }), lastReadAt: "2026-12-19T11:00:00Z" }), "waiting");
+test("a reply that asks something waits for you until you have read it", () => {
+  assert.equal(conversationState({ active: 0, last: run({ needsInput: true }), lastReadAt: "2026-12-19T10:00:30Z" }), "waiting");
+  assert.equal(conversationState({ active: 0, last: run({ needsInput: true }), lastReadAt: null }), "waiting");
+  assert.equal(conversationState({ active: 0, last: run({ needsInput: true }), lastReadAt: "2026-12-19T11:00:00Z" }), "quiet");
 });
 
 test("a reply that landed after you last looked is unread; before, quiet", () => {
@@ -56,6 +58,7 @@ test("bulk done takes finished ones only: never working, waiting or never used",
   assert.equal(isFinished("quiet", 1), true);
   assert.equal(isFinished("working", 2), false);
   assert.equal(isFinished("waiting", 2), false);
+  assert.equal(isFinished("quiet", 2, true), false, "a question you read still waits for an answer");
   assert.equal(isFinished("quiet", 0), false);
 });
 

@@ -16,8 +16,9 @@ const time = (d: Date | string | null | undefined) => (d ? new Date(d).getTime()
 
 /**
  * Working while something is queued or running; waiting when its last reply
- * asks you something; unread when it finished after you last looked; quiet
- * otherwise.
+ * asks you something and you have not looked yet; unread when it finished
+ * after you last looked; quiet otherwise. A question you have read stops
+ * calling you: you are the one who knows it is there.
  */
 export function conversationState(o: {
   active: number;
@@ -26,9 +27,9 @@ export function conversationState(o: {
 }): ConversationState {
   if (o.active > 0) return "working";
   if (!o.last) return "quiet";
-  if (o.last.status === "completed" && o.last.needsInput) return "waiting";
   const landed = time(o.last.finishedAt ?? o.last.createdAt);
-  return landed > time(o.lastReadAt) ? "unread" : "quiet";
+  if (landed <= time(o.lastReadAt)) return "quiet";
+  return o.last.status === "completed" && o.last.needsInput ? "waiting" : "unread";
 }
 
 const RANK: Record<ConversationState, number> = { waiting: 0, unread: 1, working: 2, quiet: 3 };
@@ -38,9 +39,12 @@ export function byAttention<T extends { state: ConversationState; lastActivityAt
   return RANK[a.state] - RANK[b.state] || time(b.lastActivityAt) - time(a.lastActivityAt);
 }
 
-/** Marked done in bulk (✓✓): finished, whether read or not — never one that is working or asking you something. */
-export function isFinished(state: ConversationState, runs: number): boolean {
-  return runs > 0 && (state === "unread" || state === "quiet");
+/**
+ * Marked done in bulk (✓✓): finished, whether read or not — never one that is
+ * working or asking you something, even a question you have already read (`asking`).
+ */
+export function isFinished(state: ConversationState, runs: number, asking = false): boolean {
+  return runs > 0 && !asking && (state === "unread" || state === "quiet");
 }
 
 /**

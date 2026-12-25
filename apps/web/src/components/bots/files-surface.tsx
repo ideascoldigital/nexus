@@ -210,10 +210,13 @@ export function FilesSurface({
   source,
   visible = true,
   onOpenApart,
+  reveal = null,
 }: {
   source: FileSource;
   /** Hidden surfaces stay mounted (their edits live on); this says when it shows. */
   visible?: boolean;
+  /** A file to open in the editor and show in the tree (⌘P); `at` tells one ask from the next. */
+  reveal?: { file: FileRef; at: number } | null;
   /** Open a file as a panel tab of its own. */
   onOpenApart?: (file: FileRef) => void;
 }) {
@@ -262,6 +265,17 @@ export function FilesSurface({
     if (line) setGoto((g) => ({ ...g, [key]: { line, at: Date.now() } }));
     if (narrow) setExplorer(false);
   };
+  // Asked from outside (⌘P): open it here, its folders unfolded down to it.
+  const [revealed, setRevealed] = useState(0);
+  if (reveal && reveal.at !== revealed) {
+    setRevealed(reveal.at);
+    const f = reveal.file;
+    const parts = f.path.split("/").slice(0, -1);
+    const dirs = [`${f.root}\u0000`, ...parts.map((_, i) => `${f.root}\u0000${parts.slice(0, i + 1).join("/")}`)];
+    setExpanded((s) => new Set([...s, ...dirs]));
+    setQuery("");
+    openFile(f);
+  }
   const dropTab = (key: string) => {
     const rest = open.filter((x) => refKey(x) !== key);
     setOpen(rest);

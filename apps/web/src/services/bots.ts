@@ -44,6 +44,8 @@ export type Bot = {
 
 export type BotListItem = Bot & {
   activity: BotActivity;
+  /** A run is queued or running. */
+  busy: boolean;
   lastActivityAt: string | null;
   /** Latest message, one line — the chat-list preview. */
   preview: string | null;

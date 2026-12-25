@@ -34,6 +34,8 @@ export type ConversationSummary = {
   sandboxId: string | null;
   state: ConversationState;
   runs: number;
+  /** Its last reply asks you something and nothing has been said since, read or not. */
+  asking: boolean;
   settledAt: string | null;
   lastReadAt: string | null;
   lastActivityAt: string;
@@ -78,9 +80,11 @@ export async function summariesFor(botIds: string[]): Promise<Map<string, Conver
   const busy = new Map(active.map((c) => [c.conversationId, c._count._all]));
   const last = new Map(lasts.map((r) => [r.conversationId, r]));
   for (const c of convs) {
+    const l = last.get(c.id) ?? null;
     const s = shape(c, {
       runs: count.get(c.id) ?? 0,
-      state: conversationState({ active: busy.get(c.id) ?? 0, last: last.get(c.id) ?? null, lastReadAt: c.lastReadAt }),
+      state: conversationState({ active: busy.get(c.id) ?? 0, last: l, lastReadAt: c.lastReadAt }),
+      asking: Boolean(l && l.status === "completed" && l.needsInput && !busy.get(c.id)),
     });
     out.set(c.botId, [...(out.get(c.botId) ?? []), s]);
   }
@@ -92,7 +96,7 @@ export async function summariesFor(botIds: string[]): Promise<Map<string, Conver
   return out;
 }
 
-function shape(c: BotConversation, o: { runs: number; state: ConversationState }): ConversationSummary {
+function shape(c: BotConversation, o: { runs: number; state: ConversationState; asking: boolean }): ConversationSummary {
   return {
     id: c.id,
     title: c.title,
@@ -105,6 +109,7 @@ function shape(c: BotConversation, o: { runs: number; state: ConversationState }
     sandboxId: c.sandboxId,
     state: o.state,
     runs: o.runs,
+    asking: o.asking,
     settledAt: c.settledAt?.toISOString() ?? null,
     lastReadAt: c.lastReadAt?.toISOString() ?? null,
     lastActivityAt: c.lastActivityAt.toISOString(),
@@ -243,7 +248,7 @@ export async function reopenConversation(id: string): Promise<void> {
 /** ✓✓: every finished one, read or not — never one that is working or asking you something. */
 export async function settleFinished(botId: string): Promise<string[]> {
   const list = await listConversations(botId);
-  const ids = list.filter((c) => !c.settledAt && isFinished(c.state, c.runs)).map((c) => c.id);
+  const ids = list.filter((c) => !c.settledAt && isFinished(c.state, c.runs, c.asking)).map((c) => c.id);
   for (const id of ids) {
     const conv = await prisma.botConversation.findUnique({ where: { id } });
     if (conv) await settleConversation(conv);

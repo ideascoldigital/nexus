@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 
 import { BotAvatar } from "@/components/bots/bot-avatar";
+import { botMood } from "@/lib/bot-mood";
 import { LiveReply, RunIndicator } from "@/components/bots/run-indicator";
 import { ClaudeSetupCard } from "@/components/bots/claude-setup-card";
 import { isMissingClaudeToken } from "@/lib/claude-setup";
@@ -486,7 +487,7 @@ export function BotChat({
             data-card-toggle={onTitleClick ? "" : undefined}
             className="group pointer-events-auto flex min-w-0 items-center gap-2 rounded-full border border-border bg-card/90 py-1 pr-3.5 pl-1.5 text-[13.5px] shadow-sm backdrop-blur transition-colors hover:bg-card"
           >
-            <BotAvatar shape={bot.shape} color={bot.color} size={24} />
+            <BotAvatar shape={bot.shape} color={bot.color} size={24} mood={botMood(bot, conversationId)} looking />
             <span className={cn("truncate", conversationLabel && "shrink-0 text-muted-foreground")}>
               {bot.name}
               {conversationLabel && " /"}

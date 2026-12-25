@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   FileConflictError,
+  listAllProjectFiles,
   listProjectDir,
   ProjectFileError,
   readProjectFile,
@@ -20,8 +21,9 @@ type Params = { params: Promise<{ projectId: string }> };
  * The Files surface on this Mac (spec 39): the project's repositories as they
  * are checked out here. No `repo`: which ones there are. `repo` + `path`
  * lists a folder in it, `repo` + `file` reads a text file, `repo` + `q` finds
- * files by name and lines by content — inside the repo only, and never a
- * secret (.env, keys, credentials, .git), as for the chat.
+ * files by name and lines by content, `repo` + `all` lists every file (⌘P) —
+ * inside the repo only, and never a secret (.env, keys, credentials, .git),
+ * as for the chat.
  */
 export async function GET(req: NextRequest, { params }: Params) {
   const { projectId } = await params;
@@ -36,6 +38,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   try {
     const file = q.get("file");
     if (file !== null) return NextResponse.json(await readProjectFile(repo.path, file));
+    if (q.get("all") !== null) return NextResponse.json(await listAllProjectFiles(repo.path));
     const search = q.get("q");
     if (search !== null) return NextResponse.json(await searchProjectFiles(repo.path, search));
     return NextResponse.json(await listProjectDir(repo.path, q.get("path") ?? "."));
