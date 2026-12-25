@@ -37,8 +37,12 @@ is written so that it fits them unchanged if that ever changes.
   most ten rows before it scrolls, with *New conversation* fixed under it.
   Picking a conversation closes the panel.
 - Each conversation shows one dot: **working** (blue, pulsing), **waiting for
-  you** (amber: it ended asking something, `needsInput`), **finished, unread**
-  (green), or **quiet**.
+  you** (amber: it ended asking something, `needsInput`, and you have not read
+  it yet), **finished, unread** (green), or **quiet**. A question you have
+  read stops calling you; it still keeps the conversation out of ✓✓.
+- Nothing notifies you about the chat you have open, and in a project the
+  conversation open in it: not the bell, not the system, not a call or a
+  WhatsApp message while the window is in front of you.
 - Within a group the order is attention first (waiting, finished, working,
   quiet), then most recent. It is never by creation date.
 - On hover, a conversation shows **✓** (done) and **⋯** (rename, copy its

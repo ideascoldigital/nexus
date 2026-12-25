@@ -15,7 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
-import { freshNotifications } from "@/lib/bot-notifications";
+import { freshNotifications, isInOpenChat, type OpenChat } from "@/lib/bot-notifications";
 import {
   askNotificationPermission,
   getBotNotifications,
@@ -45,7 +45,58 @@ function useBotNotifications() {
  * page loaded. Not for the chat the user is looking at in a focused window:
  * they are already reading it. Renders nothing.
  */
-export function BotNotifier({ activeBotId = null }: { activeBotId?: string | null }) {
+/** The window is in front of the user: shown, and the app is the one with focus. */
+function lookingAtWindow(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
+}
+
+/**
+ * Tells the server which chat this window shows while the user is looking at
+ * it (lib/chat-presence), so a run that ends there calls and messages no one.
+ * Again every 15 seconds, at once on any change, and null when it goes away.
+ */
+export function ChatPresence({ botId }: { botId: string | null }) {
+  const viewer = useRef<string | null>(null);
+  useEffect(() => {
+    viewer.current ??= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    let last: string | null | undefined;
+    const send = (force = false) => {
+      const now = lookingAtWindow() ? botId : null;
+      if (!force && now === last && now === null) return;
+      last = now;
+      void fetch("/api/bots/presence", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ viewer: viewer.current, botId: now }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const onChange = () => send(true);
+    send(true);
+    const timer = setInterval(() => send(), 15_000);
+    window.addEventListener("focus", onChange);
+    window.addEventListener("blur", onChange);
+    document.addEventListener("visibilitychange", onChange);
+    window.addEventListener("pagehide", onChange);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onChange);
+      window.removeEventListener("blur", onChange);
+      document.removeEventListener("visibilitychange", onChange);
+      window.removeEventListener("pagehide", onChange);
+      // Off this chat (another bot, or the page leaves).
+      void fetch("/api/bots/presence", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ viewer: viewer.current, botId: null }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+  }, [botId]);
+  return null;
+}
+
+export function BotNotifier({ openChat = null }: { openChat?: OpenChat | null }) {
   const t = useT("bots");
   const { data } = useBotNotifications();
   const known = useRef<Set<string> | null>(null);
@@ -54,17 +105,27 @@ export function BotNotifier({ activeBotId = null }: { activeBotId?: string | nul
     const { fresh, known: next } = freshNotifications(data, known.current);
     known.current = next;
     if (!fresh.length || !systemNotificationsOn()) return;
-    const looking = typeof document !== "undefined" && document.hasFocus();
+    // In the chat, with the window in front: it is already on screen.
+    const looking = lookingAtWindow();
     for (const n of fresh) {
-      if (looking && n.botId === activeBotId) continue;
+      if (looking && isInOpenChat(n, openChat)) continue;
       void showSystemNotification(notificationTitle(t, n), n.summary || (n.projectName ?? ""));
     }
-  }, [data, activeBotId, t]);
+    // A new object each render; what it names is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, openChat?.botId, openChat?.conversationId, t]);
   return null;
 }
 
 /** The bell: who needs you, and what finished, newest first. */
-export function BotNotificationBell({ onOpenBot }: { onOpenBot: (botId: string) => void }) {
+export function BotNotificationBell({
+  onOpenBot,
+  openChat = null,
+}: {
+  onOpenBot: (botId: string) => void;
+  /** The chat on screen: what happens in it is already in front of you, so it is not listed. */
+  openChat?: OpenChat | null;
+}) {
   const t = useT("bots");
   const { data } = useBotNotifications();
   const [open, setOpen] = useState(false);
@@ -84,13 +145,14 @@ export function BotNotificationBell({ onOpenBot }: { onOpenBot: (botId: string) 
   };
 
   const { waiting, finished, count } = useMemo(() => {
-    const list = data ?? [];
+    // Only chats you do not have open: the one on screen is already in front of you.
+    const list = (data ?? []).filter((n) => !isInOpenChat(n, openChat));
     const waiting = list.filter((n) => n.waiting);
     const finished = list.filter((n) => !n.waiting);
     // A question counts until it is answered; a finished run until it is seen.
     const unseen = finished.filter((n) => !seen || n.at > seen).length;
     return { waiting, finished, count: waiting.length + unseen };
-  }, [data, seen]);
+  }, [data, seen, openChat]);
 
   const toggleSystem = async (on: boolean) => {
     if (on && !(await askNotificationPermission())) {

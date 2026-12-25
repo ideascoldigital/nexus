@@ -54,21 +54,23 @@ import { BotPanel } from "@/components/bots/bot-panel";
 import {
   ProjectSandboxPanel,
   useProjectSandboxes,
-  type RunRequest,
-  type SurfaceKind,
+  type PanelAsk,
 } from "@/components/bots/project-sandbox-panel";
+import { QuickOpen } from "@/components/bots/quick-open";
 import { ProjectCard } from "@/components/bots/project-card";
 import {
   ConversationSwitcher,
   PlaceChip,
   conversationTitle,
   conversationsNeedYou,
+  conversationsActivity,
   conversationsSummary,
+  useConversationActions,
 } from "@/components/bots/project-conversations";
 import { TeamSheet } from "@/components/bots/team-sheet";
 import { NewBotDialog } from "@/components/bots/new-bot-dialog";
 import { CommandPalette, usePaletteShortcut } from "@/components/layout/command-palette";
-import { BotNotificationBell, BotNotifier } from "@/components/bots/bot-notifications";
+import { BotNotificationBell, BotNotifier, ChatPresence } from "@/components/bots/bot-notifications";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { panelOf, SettingsPanel, type SettingsPanelKind } from "@/components/settings/settings-panel";
 import { ChatLinkNames, OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
@@ -99,6 +101,7 @@ import {
   rememberDockMode,
   type DockMode,
 } from "@/lib/bot-layout";
+import { botMood } from "@/lib/bot-mood";
 import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
 import type { BotLink } from "@/lib/bot-handoffs";
 import { botAbout } from "@/lib/bot-summary";
@@ -354,6 +357,10 @@ export function BotsView() {
   // Nothing picked yet: the first bot at work, not one that was put away.
   const selected = bots?.find((b) => b.id === selectedId) ?? activeBots[0] ?? bots?.[0] ?? null;
   const showChat = !narrow || mobileChat;
+  // The chat on screen, and in a project's chat its conversation: nothing in it notifies you.
+  const openChatBot = showChat ? (selected?.id ?? null) : null;
+  const openChatConversation = showChat && selected?.conversations ? activeConversation(selected) : null;
+  const openChat = openChatBot ? { botId: openChatBot, conversationId: openChatConversation } : null;
   // A phone has no room for the folded rail or a dragged width.
   const inboxOpen = storedInboxOpen || narrow;
 
@@ -416,7 +423,7 @@ export function BotsView() {
               <Search className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          {!inboxOpen ? <BotNotificationBell onOpenBot={openBot} /> : (
+          {!inboxOpen ? <BotNotificationBell onOpenBot={openBot} openChat={openChat} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
                 <span className="titlebar-hide">{t("inboxTitle")}</span>
@@ -430,7 +437,7 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
-              <BotNotificationBell onOpenBot={openBot} />
+              <BotNotificationBell onOpenBot={openBot} openChat={openChat} />
               <button
                 type="button"
                 aria-label={t("inboxNew")}
@@ -490,7 +497,7 @@ export function BotsView() {
                   collapsed={!inboxOpen}
                   active={!narrow && b.id === selected?.id}
                   unread={conversationsNeedYou(b.conversations, shown)}
-                  summary={conversationsSummary(b.conversations, t)}
+                  summary={conversationsActivity(b.conversations, t, shown)}
                   onSelect={() => openBot(b.id)}
                   onRename={() => setRenaming(b)}
                   onDelete={() => setDeleting(b)}
@@ -674,7 +681,8 @@ export function BotsView() {
       />
       {/* Opened from a team's heading in the inbox, as well as from a bot's panel. */}
       <TeamSheet teamId={sheetTeam} onClose={() => setSheetTeam(null)} onPickBot={openBot} />
-      <BotNotifier activeBotId={selected?.id ?? null} />
+      <BotNotifier openChat={openChat} />
+      <ChatPresence botId={showChat ? (selected?.id ?? null) : null} />
       <NewBotDialog open={creating} onOpenChange={setCreating} onCreated={openBot} />
       <Dialog open={panel !== null} onOpenChange={closePanel}>
         <DialogContent className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-5 sm:max-w-[min(1120px,94vw)]">
@@ -773,8 +781,8 @@ function InboxRow({
 }: {
   /** Its team's name, for the card the pointer brings up. */
   teamName?: string | null;
-  /** A project's chat (spec 44): what its conversations are up to, in place of the last message. */
-  summary?: string;
+  /** A project's chat (spec 44): what its conversations are up to, in place of the last message; none, the last message. */
+  summary?: string | null;
   bot: BotListItem;
   /** The rail: just the face, with its name in the tooltip. */
   collapsed: boolean;
@@ -845,7 +853,7 @@ function InboxRow({
             shape={bot.shape}
             color={bot.color}
             size={collapsed ? 34 : 38}
-            sleeping={asleep}
+            mood={off ? "sleeping" : botMood(bot)}
             looking={active}
           />
           {collapsed && lead && (
@@ -1064,7 +1072,24 @@ function BotWorkspace({
   const shownPane = bot.projectId ? (pane ?? (booting ? "sandbox" : "none")) : "none";
   // A surface something asked the panel to open (the floating card), and
   // whether the panel is expanded over the chat.
-  const [surfaceAsk, setSurfaceAsk] = useState<{ kind: SurfaceKind; at: number; run?: RunRequest[] } | null>(null);
+  const [surfaceAsk, setSurfaceAsk] = useState<PanelAsk | null>(null);
+  // ⌘P (Ctrl+P): the quick open, in a project's chat only.
+  const [quickOpen, setQuickOpen] = useState(false);
+  const quickOpenHere = bot.kind === "nexus" && Boolean(bot.projectId);
+  useEffect(() => {
+    if (!quickOpenHere) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
+        // Captured first, so a terminal or the editor does not take it (or the browser print).
+        e.preventDefault();
+        e.stopPropagation();
+        setQuickOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [quickOpenHere]);
+  const conversationActions = useConversationActions(bot, (id) => onPickConversation?.(id));
   /** Each process's live output in a panel terminal (tail of its log). */
   const openProcesses = (procs: LocalProcessView[]) => {
     if (!procs.length) return;
@@ -1125,7 +1150,7 @@ function BotWorkspace({
     onSeen(bot.previewAt);
   }, [bot.previewAt]); // eslint-disable-line react-hooks/exhaustive-deps
   // …and in a project's chat, the conversation on screen is read (spec 44).
-  const unreadHere = conversation?.state === "unread";
+  const unreadHere = conversation?.state === "unread" || conversation?.state === "waiting";
   useEffect(() => {
     if (!unreadHere || !conversationId) return;
     void updateConversation(bot.id, conversationId, { read: true })
@@ -1278,6 +1303,27 @@ function BotWorkspace({
           team={team}
           onOpenBot={onOpenBot}
         />
+        {bot.projectId && (
+          <QuickOpen
+            projectId={bot.projectId}
+            open={quickOpen}
+            onOpenChange={setQuickOpen}
+            onOpenFile={(f) => {
+              setPane("sandbox");
+              setSurfaceAsk({ kind: "files", at: Date.now(), file: f });
+            }}
+            onSurface={(kind, onMac) => {
+              setPane("sandbox");
+              setSurfaceAsk({ kind, at: Date.now(), onMac });
+            }}
+            onRun={(r) => runCommands([{ repo: r.repo, command: r.command, label: r.name }])}
+            hasSandbox={(projectSandboxes.data ?? []).some((s) => s.status === "running" && !s.archived)}
+            conversations={bot.conversations ?? undefined}
+            activeConversation={conversationId}
+            onPickConversation={bot.conversations ? onPickConversation : undefined}
+            onNewConversation={bot.conversations ? () => conversationActions.create.mutate() : undefined}
+          />
+        )}
         {bot.projectId && (pinCard || cardOpen) && (
           <ProjectCard
             projectId={bot.projectId}

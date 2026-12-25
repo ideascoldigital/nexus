@@ -83,16 +83,22 @@ const CONTEXT_KIT: MenuKit = {
 export const conversationTitle = (c: Pick<BotConversation, "title" | "runs">, t: T) =>
   c.title ?? (c.runs === 0 ? t("conversationsNew") : t("conversationsUntitled"));
 
-/** The project's preview line when it is folded: what is going on in it, in one line. */
-export function conversationsSummary(conversations: BotConversation[], t: T): string {
+/** What is going on in a project's conversations, in one line; null when nothing is ("1 open" says nothing). */
+export function conversationsActivity(conversations: BotConversation[], t: T, activeId: string | null = null): string | null {
   const open = conversations.filter((c) => !c.settledAt);
   const working = open.filter((c) => c.state === "working").length;
-  const waiting = open.filter((c) => c.state === "waiting" || c.state === "unread").length;
+  // The one on screen is being read: it waits for no one.
+  const waiting = open.filter((c) => c.id !== activeId && (c.state === "waiting" || c.state === "unread")).length;
   const parts = [
     working ? t("conversationsWorking", { count: working }) : null,
     waiting ? t("conversationsWaiting", { count: waiting }) : null,
   ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : t("conversationsOpen", { count: open.length });
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** The same, or how many are open when nothing is going on: the bot's hover card. */
+export function conversationsSummary(conversations: BotConversation[], t: T): string {
+  return conversationsActivity(conversations, t) ?? t("conversationsOpen", { count: conversations.filter((c) => !c.settledAt).length });
 }
 
 /** Anything in it you have not looked at, the one on screen aside. */
@@ -113,7 +119,7 @@ const STATE_LABEL: Record<ConversationState, Parameters<T>[0]> = {
   quiet: "conversationsStateQuiet",
 };
 
-function useConversationActions(bot: BotListItem, onPick: (id: string) => void) {
+export function useConversationActions(bot: BotListItem, onPick: (id: string) => void) {
   const t = useT("bots");
   const qc = useQueryClient();
   const { toast } = useToast();

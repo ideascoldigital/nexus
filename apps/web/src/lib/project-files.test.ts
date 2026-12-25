@@ -9,6 +9,7 @@ import {
   editProjectFile,
   FileConflictError,
   isSecretFile,
+  listAllProjectFiles,
   listProjectDir,
   matchFileNames,
   parseGrepHits,
@@ -139,4 +140,13 @@ test("a search finds files by name and lines by content, never in secrets", asyn
   assert.ok(found.matches.some((m) => m.path === path.join("src", "caja.ts") && m.line === 2));
   assert.equal((await searchProjectFiles(root, "SECRET")).matches.some((m) => m.path === ".env"), false);
   assert.deepEqual(await searchProjectFiles(root, " "), { names: [], matches: [] });
+});
+
+test("every file of a repository is listed for ⌘P, without its secrets", async () => {
+  const root = repo();
+  fs.writeFileSync(path.join(root, "src", "app.ts"), "export {};\n");
+  const { files, capped } = await listAllProjectFiles(root);
+  assert.deepEqual([...files].sort(), [".env.example", "bin.dat", "caja.pine", "src/app.ts"]);
+  assert.equal(capped, false);
+  await assert.rejects(listAllProjectFiles(path.join(root, "missing")), ProjectFileError);
 });
