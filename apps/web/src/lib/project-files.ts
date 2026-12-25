@@ -290,6 +290,15 @@ export function matchFileNames(files: string[], query: string, max = MAX_NAME_HI
     .map((s) => s.f);
 }
 
+/** Every file in a repository (as git sees it, untracked included), secrets left out: what ⌘P searches. */
+export async function listAllProjectFiles(root: string): Promise<{ files: string[]; capped: boolean }> {
+  const realRoot = await fs.realpath(root).catch(() => {
+    throw new ProjectFileError("The repository's folder is not on this machine");
+  });
+  const files = await projectFileList(realRoot);
+  return { files: files.filter((f) => !isSecretFile(f)), capped: files.length >= MAX_SCAN_FILES };
+}
+
 /** Find files by name and lines by content inside a repository. Case-insensitive, literal. */
 export async function searchProjectFiles(root: string, query: string): Promise<{ names: string[]; matches: FileSearchHit[] }> {
   const q = query.trim();

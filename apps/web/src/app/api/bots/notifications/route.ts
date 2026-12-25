@@ -18,12 +18,14 @@ export async function GET() {
   const select = {
     id: true,
     botId: true,
+    conversationId: true,
     status: true,
     needsInput: true,
     result: true,
     error: true,
     finishedAt: true,
     bot: { select: { name: true, kind: true, project: { select: { name: true } } } },
+    conversation: { select: { lastReadAt: true } },
   } as const;
   const [recent, bots] = await Promise.all([
     prisma.botRun.findMany({
@@ -47,12 +49,17 @@ export async function GET() {
   const list: BotNotification[] = rows.map((r) => ({
     id: r.id,
     botId: r.botId,
+    conversationId: r.conversationId,
     botName: r.bot.name,
     botKind: r.bot.kind,
     projectName: r.bot.project?.name ?? null,
     status: r.status === "error" ? "error" : "completed",
     needsInput: r.needsInput,
-    waiting: r.needsInput && latestIds.has(r.id),
+    // In a project's conversation, a question you have read no longer calls you (lib/bot-conversations).
+    waiting:
+      r.needsInput &&
+      latestIds.has(r.id) &&
+      !(r.conversation?.lastReadAt && r.finishedAt && r.conversation.lastReadAt >= r.finishedAt),
     summary: notificationSummary(r.status === "error" ? r.error : r.result),
     at: (r.finishedAt ?? new Date()).toISOString(),
   }));

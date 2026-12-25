@@ -7,6 +7,8 @@ export type BotNotification = {
   /** The run's id. */
   id: string;
   botId: string;
+  /** The project conversation it happened in (spec 44); null on a bot with one conversation. */
+  conversationId?: string | null;
   botName: string;
   /** "bot" (has a computer) or "nexus" (a project chat). */
   botKind: string;
@@ -20,6 +22,19 @@ export type BotNotification = {
   summary: string;
   at: string;
 };
+
+/** The chat on screen: a bot, and in a project's chat the conversation open in it. */
+export type OpenChat = { botId: string; conversationId: string | null };
+
+/**
+ * It happened in the chat you have open, so it is already in front of you:
+ * no bell, no system notification. Another conversation of the same project
+ * is another chat.
+ */
+export function isInOpenChat(n: Pick<BotNotification, "botId" | "conversationId">, open: OpenChat | null): boolean {
+  if (!open || n.botId !== open.botId) return false;
+  return !n.conversationId || !open.conversationId || n.conversationId === open.conversationId;
+}
 
 /** A reply or an error, as one short line: no code, cards, markup or links' syntax. */
 export function notificationSummary(text: string | null | undefined, max = 140): string {

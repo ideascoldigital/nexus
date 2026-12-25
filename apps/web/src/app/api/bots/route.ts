@@ -74,6 +74,8 @@ export async function GET() {
         return {
           ...bot,
           activity: botActivity(latest, _count.runs),
+          // A chat has no computer: whether a run is queued or running is its "working".
+          busy: _count.runs > 0,
           lastActivityAt: latest?.lastActivityAt ?? null,
           // The list reads like a chat inbox: the latest message and when it landed.
           preview: botPreview(last),

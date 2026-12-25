@@ -536,10 +536,73 @@ textarea:not([wrap="off"]) {
 .group:focus-visible .bot-face .bot-body {
   transform: scale(1.08);
 }
+/* Its mood (lib/bot-mood): small loops on their own boxes, so they never
+   fight the lean and the hover spring above. --bot-delay staggers faces. */
+.bot-face .bot-motion,
+.bot-face .bot-glance,
+.bot-face .bot-blink {
+  animation-delay: var(--bot-delay, 0s);
+  will-change: transform;
+}
+.bot-face .bot-blink {
+  transform-origin: 50% 45%;
+}
+.bot-face[data-mood="idle"] .bot-blink,
+.bot-face[data-mood="waiting"] .bot-blink {
+  animation: bot-blink 5.5s infinite;
+}
+.bot-face[data-mood="working"] .bot-motion {
+  animation: bot-bob 1.8s ease-in-out infinite;
+}
+.bot-face[data-mood="working"] .bot-glance {
+  animation: bot-read 3.2s ease-in-out infinite;
+}
+.bot-face[data-mood="waiting"] .bot-motion {
+  animation: bot-hop 3.6s ease-out infinite;
+}
+.bot-face[data-mood="sleeping"] .bot-motion {
+  transform-origin: 50% 90%;
+  animation: bot-breathe 4.5s ease-in-out infinite;
+}
+/* Waiting for you: it looks at you, not up and away. */
+.bot-face[data-mood="waiting"] .bot-body,
+.bot-face[data-mood="waiting"] .bot-eyes {
+  transform: none;
+}
+.bot-face[data-mood="error"] .bot-body {
+  transform: rotate(-8deg);
+}
+@keyframes bot-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+@keyframes bot-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5%); }
+}
+@keyframes bot-read {
+  0%, 100% { transform: translateX(-5%); }
+  50% { transform: translateX(5%); }
+}
+@keyframes bot-hop {
+  0%, 78%, 100% { transform: translateY(0) scale(1); }
+  84% { transform: translateY(-12%) scale(1.03, 0.97); }
+  90% { transform: translateY(0) scale(1.04, 0.95); }
+  95% { transform: translateY(-3%) scale(1); }
+}
+@keyframes bot-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035, 0.98); }
+}
 @media (prefers-reduced-motion: reduce) {
   .bot-face .bot-body,
   .bot-face .bot-eyes {
     transition: none;
+  }
+  .bot-face .bot-motion,
+  .bot-face .bot-glance,
+  .bot-face .bot-blink {
+    animation: none !important;
   }
 }
 
