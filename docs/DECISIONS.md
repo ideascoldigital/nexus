@@ -1566,4 +1566,4 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Why:** the first version was commands and text only: without `setMyCommands` the chat offered no options, and everything needed typing. Telegram callback data is 64 bytes, so a button carries `nx:<kind>:<id>[:<n>]` and everything else is looked up.
 
-**Consequences:** a chat whose id was saved in one project's sandbox settings is scoped to that project (the home says so); the global Telegram Chat ID shows everything.
+**Consequences:** a chat whose id was saved in one project's sandbox settings is scoped to that project (the home says so); the global Telegram Chat ID shows everything — the project conversations and, tagged 🤖, the six bots with a computer of their own that spoke most recently (`#bot_<id>`; a message goes through `enqueueBotPrompt`, which boots the computer, and says why when it cannot). A project chat never sees or reaches a bot.

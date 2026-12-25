@@ -1,12 +1,13 @@
 // Talk to the project chats ("sessions") from Telegram, with buttons.
 //
 //   /start, /help     a home with four buttons: Sessions, Ask, Tasks, Sandboxes
-//   /sessions         one button per conversation; a tap opens its detail: state,
+//   /sessions         one button per conversation — and, in the global chat, per bot
+//                     with a computer of its own; a tap opens its detail: state,
 //                     the last reply, the choices it offers as buttons, and
 //                     Message / Refresh / Back
 //   /ask              a button per project; a tap asks what to do (a forced reply)
 //   /ask <project> <text>   the same in one line
-//   reply to a message tagged #conv_<id> or #ask_<botId>   queues it there
+//   reply to a message tagged #conv_<id>, #ask_<botId> or #bot_<botId>   queues it there
 //
 // The answer of a message comes back to the chat when it is in. If it ends with
 // a ```choices block, its options arrive as buttons, and a tap sends that
@@ -20,6 +21,7 @@ import { callApi, escapeHtml, handleCommand, type ChatScope } from "./telegram";
 
 export const TAG_CONV = /#conv_([a-z0-9]+)/i;
 export const TAG_ASK = /#ask_([a-z0-9]+)/i;
+export const TAG_BOT = /#bot_([a-z0-9]+)/i;
 
 const LIST_LIMIT = 8;
 /** How long the reply is awaited before giving up (the run itself goes on). */
@@ -66,7 +68,7 @@ export function parseAsk(text: string): { project: string; prompt: string } | nu
 
 export type Nav =
   | { to: "home" | "sessions" | "projects" | "tasks" | "sandboxes" }
-  | { to: "view" | "message"; id: string }
+  | { to: "view" | "message" | "bot" | "messageBot"; id: string }
   | { to: "ask"; id: string }
   | { to: "choice"; id: string; index: number };
 
@@ -85,6 +87,8 @@ export function parseNav(data: string | undefined): Nav | null {
     case "v": return id ? { to: "view", id } : null;
     case "m": return id ? { to: "message", id } : null;
     case "a": return id ? { to: "ask", id } : null;
+    case "o": return id ? { to: "bot", id } : null;
+    case "n": return id ? { to: "messageBot", id } : null;
     case "c": return id && n !== undefined ? { to: "choice", id, index: Number(n) } : null;
     default: return null;
   }
@@ -108,7 +112,7 @@ export function homeView(scope: ChatScope): View {
     text: [
       "<b>Nexus</b> — what do you want to do?",
       "",
-      "💬 <b>Sessions</b> — your project conversations, and send them a message",
+      "💬 <b>Sessions</b> — your project conversations and bots, and write to them",
       "✍️ <b>Ask</b> — start work in a project",
       "📋 <b>Tasks</b> and 🖥 <b>Sandboxes</b> — what ran, what is on",
       "",
@@ -123,25 +127,47 @@ export function homeView(scope: ChatScope): View {
 
 const projectOf = (scope: ChatScope) => (scope ? { in: [...scope] } : { not: null });
 
-export async function sessionsView(scope: ChatScope): Promise<View> {
-  const convs = await prisma.botConversation.findMany({
-    where: { settledAt: null, bot: { projectId: projectOf(scope) } },
-    orderBy: { lastActivityAt: "desc" },
-    take: LIST_LIMIT,
-    include: {
-      bot: { select: { project: { select: { name: true } } } },
-      runs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, needsInput: true } },
-    },
+const BOT_LIMIT = 6;
+
+/** Bots with a computer of their own that spoke most recently (the global chat only). */
+async function recentBots(scope: ChatScope) {
+  if (scope) return [];
+  const bots = await prisma.bot.findMany({
+    where: { projectId: null },
+    select: { id: true, name: true, runs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, needsInput: true, createdAt: true } } },
   });
-  if (convs.length === 0) return { text: "No project conversations yet.", keyboard: [[HOME_BUTTON]] };
-  const keyboard = convs.map((c): Button[] => [
-    {
-      text: `${sessionIcon(c.runs[0] ?? null)} ${clipReply(c.bot.project?.name ?? "?", 16)} · ${clipReply(c.title ?? "Untitled", 24)}`,
-      callback_data: `nx:v:${c.id}`,
-    },
+  return bots
+    .filter((b) => b.runs.length > 0)
+    .sort((a, b) => b.runs[0].createdAt.getTime() - a.runs[0].createdAt.getTime())
+    .slice(0, BOT_LIMIT);
+}
+
+export async function sessionsView(scope: ChatScope): Promise<View> {
+  const [convs, bots] = await Promise.all([
+    prisma.botConversation.findMany({
+      where: { settledAt: null, bot: { projectId: projectOf(scope) } },
+      orderBy: { lastActivityAt: "desc" },
+      take: LIST_LIMIT,
+      include: {
+        bot: { select: { project: { select: { name: true } } } },
+        runs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, needsInput: true } },
+      },
+    }),
+    recentBots(scope),
   ]);
-  keyboard.push([HOME_BUTTON]);
-  return { text: `<b>Sessions</b> · ${convs.length}\nTap one to see it and write to it.`, keyboard };
+  if (convs.length === 0 && bots.length === 0) return { text: "No conversations yet.", keyboard: [[HOME_BUTTON]] };
+  const keyboard = [
+    ...convs.map((c): Button[] => [
+      {
+        text: `${sessionIcon(c.runs[0] ?? null)} ${clipReply(c.bot.project?.name ?? "?", 16)} · ${clipReply(c.title ?? "Untitled", 24)}`,
+        callback_data: `nx:v:${c.id}`,
+      },
+    ]),
+    ...bots.map((b): Button[] => [{ text: `${sessionIcon(b.runs[0])} 🤖 ${clipReply(b.name, 32)}`, callback_data: `nx:o:${b.id}` }]),
+    [HOME_BUTTON],
+  ];
+  const parts = [convs.length > 0 ? `${convs.length} project conversation${convs.length === 1 ? "" : "s"}` : "", bots.length > 0 ? `${bots.length} bot${bots.length === 1 ? "" : "s"} (🤖)` : ""];
+  return { text: `<b>Sessions</b> · ${parts.filter(Boolean).join(" · ")}\nTap one to see it and write to it.`, keyboard };
 }
 
 export async function detailView(scope: ChatScope, convId: string): Promise<View | null> {
@@ -170,6 +196,41 @@ export async function detailView(scope: ChatScope, convId: string): Promise<View
     [
       { text: "💬 Message", callback_data: `nx:m:${conv.id}` },
       { text: "🔄 Refresh", callback_data: `nx:v:${conv.id}` },
+    ],
+    [{ text: "⬅ Sessions", callback_data: "nx:s" }, HOME_BUTTON],
+  ];
+  return { text: lines.join("\n"), keyboard };
+}
+
+/** A bot with a computer of its own: its last run, and how to write to it. */
+export async function botDetailView(scope: ChatScope, botId: string): Promise<View | null> {
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: {
+      name: true,
+      role: true,
+      projectId: true,
+      runs: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, needsInput: true, result: true, error: true } },
+    },
+  });
+  if (!bot || bot.projectId !== null || !inScope(scope, null)) return null;
+  const run = bot.runs[0] ?? null;
+  const raw = run?.status === "error" ? (run.error ?? "") : (run?.result ?? "");
+  const choices = parseChoices(raw);
+  const body = clipReply(choices ? choices.body : raw, DETAIL_REPLY);
+  const lines = [
+    `${sessionIcon(run)} 🤖 <b>${escapeHtml(bot.name)}</b>`,
+    `${bot.role ? `${escapeHtml(bot.role)} · ` : ""}${sessionState(run)}`,
+    ...(body ? ["", escapeHtml(body)] : []),
+    ...(choices ? ["", `<b>${escapeHtml(choices.question)}</b>`] : []),
+    "",
+    `#bot_${botId}`,
+  ];
+  const keyboard = [
+    ...(run && choices ? choiceButtons(run.id, choices.options) : []),
+    [
+      { text: "💬 Message", callback_data: `nx:n:${botId}` },
+      { text: "🔄 Refresh", callback_data: `nx:o:${botId}` },
     ],
     [{ text: "⬅ Sessions", callback_data: "nx:s" }, HOME_BUTTON],
   ];
@@ -254,6 +315,18 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
       await editView(token, msg, view);
       break;
     }
+    case "bot": {
+      const view = await botDetailView(scope, nav.id);
+      if (!view) return void (await answer("Bot not found."));
+      await editView(token, msg, view);
+      break;
+    }
+    case "messageBot": {
+      const bot = await prisma.bot.findUnique({ where: { id: nav.id }, select: { id: true, name: true, projectId: true } });
+      if (!bot || bot.projectId !== null || !inScope(scope, null)) return void (await answer("Bot not found."));
+      await forcedReply(token, msg.chat.id, `💬 Message for <b>${escapeHtml(bot.name)}</b> — write it as your reply.\n\n#bot_${bot.id}`);
+      break;
+    }
     case "message": {
       const conv = await prisma.botConversation.findUnique({
         where: { id: nav.id },
@@ -302,14 +375,29 @@ async function forcedReply(token: string, chatId: number, html: string): Promise
 
 // --- Messages into a conversation -----------------------------------------
 
-/** Queue a message in a conversation and send its answer to the chat when it is in. */
+/**
+ * Queue a message — in a project's conversation, a project's open one, or a bot
+ * with a computer of its own (booted if it has none up) — and send its answer to
+ * the chat when it is in.
+ */
 async function sendAndRelay(botId: string, conversationId: string | null, prompt: string, chatId: number | string, token: string): Promise<void> {
-  const { enqueueNexusPrompt } = await import("./nexus-assistant");
-  const run = await enqueueNexusPrompt(botId, prompt, { conversationId });
-  void relayAnswer(run.id, run.conversationId ?? conversationId, chatId, token);
+  const { enqueueBotPrompt } = await import("./bot-manager");
+  try {
+    const run = await enqueueBotPrompt(botId, prompt, { conversationId });
+    void relayAnswer(run.id, botId, run.conversationId ?? conversationId, chatId, token);
+  } catch (err) {
+    // A bot's computer that cannot start (Docker off, its machine asleep) says why.
+    await callApi(token, "sendMessage", {
+      chat_id: chatId,
+      text: `⚠️ ${escapeHtml(err instanceof Error ? err.message : "Could not send the message")}`,
+      parse_mode: "HTML",
+    });
+  }
 }
 
-async function relayAnswer(runId: string, conversationId: string | null, chatId: number | string, token: string) {
+async function relayAnswer(runId: string, botId: string, conversationId: string | null, chatId: number | string, token: string) {
+  const own = await prisma.bot.findUnique({ where: { id: botId }, select: { projectId: true } });
+  const standalone = own?.projectId === null;
   const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, POLL_MS));
@@ -318,12 +406,13 @@ async function relayAnswer(runId: string, conversationId: string | null, chatId:
     const run = await prisma.botRun.findUnique({ where: { id: runId }, select: { id: true, status: true, result: true, error: true } });
     if (!run) return;
     if (run.status === "queued" || run.status === "running") continue;
-    const tag = conversationId ? `\n\n#conv_${conversationId}` : "";
+    const tag = conversationId ? `\n\n#conv_${conversationId}` : standalone ? `\n\n#bot_${botId}` : `\n\n#ask_${botId}`;
     if (run.status === "completed") {
       const choices = parseChoices(run.result);
       const text = escapeHtml(clipReply(choices ? choices.body : (run.result ?? "(no reply)")));
       const keyboard = choices ? choiceButtons(run.id, choices.options) : [];
       if (conversationId) keyboard.push([{ text: "📂 Open", callback_data: `nx:v:${conversationId}` }, { text: "💬 Message", callback_data: `nx:m:${conversationId}` }]);
+      else if (standalone) keyboard.push([{ text: "📂 Open", callback_data: `nx:o:${botId}` }, { text: "💬 Message", callback_data: `nx:n:${botId}` }]);
       await callApi(token, "sendMessage", {
         chat_id: chatId,
         text: `${text}${choices ? `\n\n<b>${escapeHtml(choices.question)}</b>` : ""}${tag}`,
@@ -359,6 +448,15 @@ export async function replyToAsk(scope: ChatScope, botId: string, prompt: string
   if (!inScope(scope, bot.projectId)) return "That project belongs to another chat.";
   await sendAndRelay(bot.id, null, prompt, chatId, token);
   return `💬 Sent to <code>${escapeHtml(bot.project?.name ?? "")}</code> — I'll answer here when it finishes.`;
+}
+
+/** A reply to a #bot_ message: the text goes to that bot. */
+export async function replyToBot(scope: ChatScope, botId: string, prompt: string, chatId: number | string, token: string): Promise<string> {
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, name: true, projectId: true } });
+  if (!bot || bot.projectId !== null) return "Bot not found.";
+  if (!inScope(scope, null)) return "Bots are only reachable from the main chat.";
+  await sendAndRelay(bot.id, null, prompt, chatId, token);
+  return `💬 Sent to <b>${escapeHtml(bot.name)}</b> — I'll answer here when it finishes.`;
 }
 
 /** `/ask <project> <text>`: the project's open conversation. */
