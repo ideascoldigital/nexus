@@ -23,12 +23,15 @@ const QUIT_ID: &str = "status_quit";
 pub struct Summary {
     title: String,
     tooltip: String,
+    /// "ok" | "warn" | "alert": the icon is tinted amber or red for the last two.
+    #[serde(default)]
+    level: String,
     badge: u32,
 }
 
 /// A ring with a dot, drawn here so the tray needs no asset file. Black on
 /// transparent: macOS tints a template image to match the menu bar.
-fn tray_icon() -> Image<'static> {
+fn tray_icon(color: Option<[u8; 3]>) -> Image<'static> {
     const N: u32 = 32;
     let mut rgba = vec![0u8; (N * N * 4) as usize];
     let c = (N as f32 - 1.0) / 2.0;
@@ -38,6 +41,11 @@ fn tray_icon() -> Image<'static> {
             let on = (d >= 10.0 && d <= 13.5) || d <= 4.5;
             if on {
                 let i = ((y * N + x) * 4) as usize;
+                if let Some([r, g, b]) = color {
+                    rgba[i] = r;
+                    rgba[i + 1] = g;
+                    rgba[i + 2] = b;
+                }
                 rgba[i + 3] = 255;
             }
         }
@@ -54,11 +62,14 @@ pub fn show_main(app: &AppHandle) {
 }
 
 const POPOVER: &str = "tray";
-const POPOVER_W: f64 = 340.0;
-const POPOVER_H: f64 = 520.0;
+const POPOVER_W: f64 = 400.0;
+const POPOVER_H: f64 = 600.0;
 
 /// When the popover last lost focus. Clicking the icon to close it blurs it
 /// first, so without this the same click would hide it and open it again.
+#[derive(Default)]
+struct LastLevel(Mutex<String>);
+
 #[derive(Default)]
 struct LastHidden(Mutex<Option<Instant>>);
 
@@ -153,10 +164,11 @@ pub fn tray_quit(app: AppHandle) {
 /// "Open Nexus" entry; `set_status` fills it in as soon as the page is up.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(LastHidden::default());
+    app.manage(LastLevel::default());
     // Left click opens the popover; the menu (Open / Quit) is the right click.
     let menu = base_menu(app)?;
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(tray_icon())
+        .icon(tray_icon(None))
         .icon_as_template(true)
         .tooltip("Nexus")
         .menu(&menu)
@@ -208,6 +220,25 @@ fn base_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 #[tauri::command]
 pub fn set_status(app: AppHandle, summary: Summary) -> Result<(), String> {
     let tray = app.tray_by_id(TRAY_ID).ok_or("no tray")?;
+    // ok keeps the system tint (a template image); amber and red are drawn in
+    // colour, which a template cannot be.
+    let color = match summary.level.as_str() {
+        "warn" => Some([0xfb, 0xbf, 0x24]),
+        "alert" => Some([0xf8, 0x71, 0x71]),
+        _ => None,
+    };
+    // Only when it changes: redrawing the icon every poll makes it flicker.
+    let changed = {
+        let state = app.state::<LastLevel>();
+        let mut last = state.0.lock().unwrap();
+        let changed = *last != summary.level;
+        *last = summary.level.clone();
+        changed
+    };
+    if changed {
+        let _ = tray.set_icon_as_template(color.is_none());
+        let _ = tray.set_icon(Some(tray_icon(color)));
+    }
     tray.set_tooltip(Some(summary.tooltip)).map_err(|e| e.to_string())?;
     // Text beside the icon exists on macOS only; elsewhere this is a no-op.
     let title = if summary.title.is_empty() { None } else { Some(summary.title) };

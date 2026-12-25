@@ -1551,3 +1551,19 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** the native menu was replaced every 5 s, which closed it a few seconds after opening, and could not be styled. `costUsd` is Claude's list-price estimate per run, which on a subscription reads as money never spent ($700 in a day); runs store no token counts, so there is nothing truer to show yet.
 
 **Consequences:** if a token count is wanted in the menu, `BotRun` needs the usage from the result line stored first.
+
+## D-146 — The tray follows the design: density, "needs you", pause/destroy, charts, one warning (2026-12-24)
+
+**Decision:** the menu bar title is `N · M sb · CPU / MEM` (normal) or just the number that needs you, else the working count (minimal), chosen from the popover's "Configure what to show…" and saved as the `tray_prefs` setting. A conversation whose last reply ends asking for the user (`needsInput`) counts as "needs you", sorts first and turns the icon amber, as does a cloud sandbox left on 4 h or more (which also sends one system notification per run of the app). The popover's sandbox button pauses a local Docker sandbox and, on a second tap, destroys a cloud one. CPU and memory charts come from a 60-sample server-side history that the status poll fills whether or not the popover is open.
+
+**Why:** the design asked for all of it; each piece uses data Nexus already has. Anything that needs the user's attention on a bot already has a system notification (`bot-notifications`), so a second one for "needs you" would only double it.
+
+**Not done (phase 2):** per-provider usage (Claude plan %, OpenAI and xAI spend) — Nexus stores none of it and each provider's source has to be found first; the red level (no failure source yet); the mini-bars density, which needs that usage; Windows taskbar badge/progress.
+
+## D-147 — The Telegram bot talks with buttons, and registers its own menu (2026-12-25)
+
+**Decision:** `/start` and `/help` open a home with four buttons (Sessions, Ask, Tasks, Sandboxes). `/sessions` lists the project conversations as buttons; a tap opens the detail (state, the last reply, its choices as buttons, Message / Refresh / Back) by editing the same message. "Message" and "Ask" send a forced reply carrying a `#conv_<id>` / `#ask_<botId>` tag, so the user's answer is routed by the tag. A reply that ends with a `choices` block arrives with its options as buttons, and a tap sends that option as the next message. The bot calls `setMyCommands` and `setChatMenuButton` at startup, which is what puts the "/" menu behind the button left of the message box. Navigation buttons work in a project's chat inside its scope; approvals stay the global chat's.
+
+**Why:** the first version was commands and text only: without `setMyCommands` the chat offered no options, and everything needed typing. Telegram callback data is 64 bytes, so a button carries `nx:<kind>:<id>[:<n>]` and everything else is looked up.
+
+**Consequences:** a chat whose id was saved in one project's sandbox settings is scoped to that project (the home says so); the global Telegram Chat ID shows everything — the project conversations and, tagged 🤖, the six bots with a computer of their own that spoke most recently (`#bot_<id>`; a message goes through `enqueueBotPrompt`, which boots the computer, and says why when it cannot). A project chat never sees or reaches a bot.

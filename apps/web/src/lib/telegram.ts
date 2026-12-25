@@ -18,6 +18,7 @@
 // settings.
 
 import fs from "fs";
+import { inspect } from "util";
 import path from "path";
 import { prisma } from "@nexux/db";
 import { findSetting, workspaceIdOfProject } from "@/lib/workspace";
@@ -137,6 +138,20 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** A bot token inside a URL or an error: `bot123456:ABC…` becomes `bot***`. */
+export function redactToken(text: string): string {
+  return text.replace(/bot\d+:[\w-]+/g, "bot***");
+}
+
+/** What the "/" menu of the chat offers (setMyCommands). */
+export const BOT_COMMANDS = [
+  { command: "sessions", description: "Project conversations — reply to one to message it" },
+  { command: "ask", description: "Start work in a project: /ask <project> <text>" },
+  { command: "tasks", description: "Recent tasks" },
+  { command: "sandboxes", description: "Active sandboxes" },
+  { command: "help", description: "What this bot can do" },
+];
+
 export async function callApi(
   token: string,
   method: string,
@@ -164,7 +179,8 @@ export async function callApi(
     }
     return json.result ?? null;
   } catch (err) {
-    console.error(`[telegram] ${method} request failed:`, err);
+    // The error carries the request URL, and the URL carries the token.
+    console.error(`[telegram] ${method} request failed: ${redactToken(inspect(err, { depth: 2 }))}`);
     return null;
   }
 }
@@ -471,7 +487,7 @@ export async function handleReply(
   return "Reply to a task or sandbox notification to act on it, or use /help.";
 }
 
-async function handleCommand(
+export async function handleCommand(
   scope: ChatScope,
   text: string,
 ): Promise<string> {
@@ -542,6 +558,18 @@ async function handleCallback(
 ) {
   const answer = (text: string) =>
     callApi(token, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: true });
+  // Navigation buttons (sessions, ask, choices) work in a project's chat too,
+  // inside its scope; only approvals are the global chat's.
+  if (cb.data?.startsWith("nx:") && cb.message) {
+    const chat = String(cb.message.chat.id);
+    if (!routes.has(chat)) {
+      await answer("This chat is not linked to Nexus.");
+      return;
+    }
+    const { handleNavCallback } = await import("./telegram-sessions");
+    await handleNavCallback(token, routes.get(chat) ?? null, cb);
+    return;
+  }
   const { parseTap, applyTap } = await import("./telegram-approvals");
   const tap = parseTap(cb.data);
   const msg = cb.message;
@@ -609,13 +637,15 @@ async function handleUpdate(
   }
 
   if (!routes.has(chatKey)) {
-    // Unknown chat: only answer /start, with the id needed to wire it up
-    // (global Settings or a project's sandbox settings). Everything else is
-    // ignored — unknown chats get no data and no control.
-    if (start) {
+    // Unknown chat: a command gets the id needed to wire it up (global
+    // Settings or a project's sandbox settings); anything else is ignored —
+    // unknown chats get no data and no control. Answering every command, not
+    // only /start, is what tells a user whose chat is not linked yet why the
+    // bot seems silent.
+    if (start || text.startsWith("/")) {
       await callApi(token, "sendMessage", {
         chat_id: msg.chat.id,
-        text: `This chat's id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings (global) or in a project's sandbox settings to route that project here.`,
+        text: `This chat is not linked to Nexus yet. Its id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings (global) or in a project's sandbox settings, and the bot will answer here.`,
         parse_mode: "HTML",
       });
     }
@@ -624,13 +654,30 @@ async function handleUpdate(
 
   const scope = routes.get(chatKey) ?? null;
   const sessions = await import("./telegram-sessions");
-  const convTag = msg.reply_to_message?.text?.match(sessions.TAG_CONV);
+  const replied = msg.reply_to_message?.text;
+  const convTag = replied?.match(sessions.TAG_CONV);
+  const askTag = replied?.match(sessions.TAG_ASK);
+  const botTag = replied?.match(sessions.TAG_BOT);
   let reply: string;
   if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token);
-  else if (msg.reply_to_message?.text) reply = await handleReply(scope, msg.reply_to_message.text, text);
-  else if (/^\/sessions\b/.test(text)) reply = await sessions.listSessions(scope);
-  else if (/^\/ask\b/.test(text)) reply = await sessions.askProject(scope, text, chatKey, token);
-  else reply = await handleCommand(scope, text);
+  else if (askTag) reply = await sessions.replyToAsk(scope, askTag[1], text, chatKey, token);
+  else if (botTag) reply = await sessions.replyToBot(scope, botTag[1], text, chatKey, token);
+  else if (replied) reply = await handleReply(scope, replied, text);
+  else if (/^\/sessions\b/.test(text)) {
+    await sessions.sendView(token, chatKey, await sessions.sessionsView(scope));
+    return;
+  } else if (/^\/ask\b/.test(text)) {
+    if (!sessions.parseAsk(text)) {
+      await sessions.sendView(token, chatKey, await sessions.projectsView(scope));
+      return;
+    }
+    reply = await sessions.askProject(scope, text, chatKey, token);
+  } else if (/^\/(tasks|sandboxes)\b/.test(text)) reply = await handleCommand(scope, text);
+  else {
+    // /start, /help and anything else: the home, with its buttons.
+    await sessions.sendView(token, chatKey, sessions.homeView(scope));
+    return;
+  }
   await sendTelegramMessage(reply, chatKey, token);
 }
 
@@ -647,6 +694,7 @@ export function startTelegramPoller(): void {
   void (async () => {
     let offset: number | undefined;
     let announced = false;
+    let commandsFor: string | null = null;
     while (state.running) {
       try {
         const token = await getBotToken();
@@ -658,6 +706,14 @@ export function startTelegramPoller(): void {
         if (!announced) {
           console.log("[telegram] poller active");
           announced = true;
+        }
+        // The "/" menu: without it the chat shows no options. Again if the
+        // token changes (another bot).
+        if (commandsFor !== token) {
+          commandsFor = token;
+          await callApi(token, "setMyCommands", { commands: BOT_COMMANDS });
+          // The button left of the message box opens that menu.
+          await callApi(token, "setChatMenuButton", { menu_button: { type: "commands" } });
         }
         if (offset === undefined) {
           // Skip the backlog on boot so restarts don't replay old commands.
