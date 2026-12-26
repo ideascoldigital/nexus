@@ -115,3 +115,13 @@ test("every palette has its CSS block, opening with its swatch's colors", () => 
     if (id !== "nexus") check(`html:not(.dark)[data-light-theme="${id}"]`, swatch);
   }
 });
+
+test("the conversation column follows the page-width setting instead of a fixed size", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const chat = await readFile(new URL("../components/bots/bot-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /max-w-chat/);
+  assert.doesNotMatch(chat, /max-w-\[960px\]/);
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /:root\[data-layout="full"\] \{[^}]*--chat-max-width: none/);
+  assert.match(css, /@utility max-w-chat/);
+});
