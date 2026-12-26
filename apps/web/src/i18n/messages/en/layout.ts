@@ -49,6 +49,11 @@ export const layout = {
   updateFailedDetail: "It could not install by itself. Try again with one click.",
   updateLater: "Later",
   updateRestart: "Restart",
+  updateRestartNow: "Restart now",
+  updateRestartIdle: "Restart when done",
+  updateCancelWait: "Don't wait",
+  updateWorking: "{n} working: {names}. Restarting now pauses it — a chat picks its message back up on its own.",
+  updateWaitingIdle: "Waiting for {n} to finish, then restarting.",
   updateInstall: "Install",
   // workspace-switcher
   switcherSwitch: "Switch workspace",

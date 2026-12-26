@@ -3,6 +3,7 @@
  */
 
 import type { InstallResult } from "@/app/api/updates/install/route";
+import type { RestartStatus } from "@/app/api/updates/restart/route";
 import type { UpdateStatus } from "@/app/api/updates/route";
 import type { AutoUpdateState } from "@/lib/auto-update";
 import type { PrereleaseStatus } from "@/lib/prerelease";
@@ -70,13 +71,31 @@ export async function getAutoUpdateState(): Promise<AutoUpdateState | null> {
   }
 }
 
-/** Quit and reopen the native app so an installed update takes effect. */
-export async function restartApp(): Promise<void> {
+/** What a restart would cut off, and whether one is already waiting for it to end. Null off native. */
+export async function getRestartStatus(): Promise<RestartStatus | null> {
+  try {
+    const res = await fetch("/api/updates/restart", { cache: "no-store" });
+    return res.ok ? ((await res.json()) as RestartStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Stop waiting for the work to end: the update applies the next time Nexus opens. */
+export async function cancelRestart(): Promise<void> {
+  await fetch("/api/updates/restart", { method: "DELETE", headers: { "content-type": "application/json" } }).catch(() => undefined);
+}
+
+/**
+ * Quit and reopen the native app so an installed update takes effect. With
+ * `whenIdle` the app waits for the running work to end first, then restarts.
+ */
+export async function restartApp(opts: { whenIdle?: boolean } = {}): Promise<void> {
   const res = await fetch("/api/updates/restart", {
     method: "POST",
     // The JSON content type is the route's cross-site guard — keep it.
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify(opts.whenIdle ? { whenIdle: true } : {}),
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };

@@ -1606,3 +1606,13 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** the first Telegram version needed `/ask project text` or replying to the right message; that is the part that felt heavy.
 
 **Not done:** starting a new sandbox or a new app from Telegram (they need a place and a command), creating projects, and files or images. Quick runs that went well stay silent on purpose.
+
+## D-152 — A restart no longer costs the work in progress (2026-12-26)
+
+**Decision:** two pieces.
+1. **A project's chat picks a cut-off message back up** (`lib/nexus-resume.ts`, `recoverNexusChats`). At boot, a message left "running" is closed as interrupted ("— picking it back up") and a continuation is queued in the same conversation — whose Claude memory (`claudeSessionId`) is kept — carrying the original request and telling Claude to check what already took effect (a push, a message sent, a sandbox launched) before repeating anything. The prompt starts with `[nexux:resume]`, so the chat hides it and shows only the answer. Not resumed: a continuation that was itself cut off (one retry, so a message that takes Nexus down cannot loop), what Nexus wrote itself (sandbox notices), anything older than 6 h, and bots with a computer of their own (they act outside Nexus — send messages, post — and a blind retry could do it twice; they keep "Ask again").
+2. **The update's Restart asks first when work is going on.** `GET /api/updates/restart` says what a restart would cut (`lib/active-work.ts`: messages running or queued, sandbox tasks). With work, the notice offers "Restart when done" — `POST {whenIdle: true}`, the server waits until nothing has run for two checks in a row (`lib/restart-when-idle.ts`) and relaunches — or "Restart now" (which the first piece makes cheap), and "Don't wait" cancels the wait.
+
+**Why:** a restart for an update meant "Ask again" on everything running.
+
+**Consequence:** a resumed message can still repeat a step Claude cannot see it took (it only knows what its session recorded); the continuation prompt says so to it, and the original run stays in the history as interrupted.

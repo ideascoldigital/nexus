@@ -51,6 +51,11 @@ export const layout: typeof en = {
   updateFailedDetail: "No se pudo instalar solo. Inténtalo de nuevo con un clic.",
   updateLater: "Más tarde",
   updateRestart: "Reiniciar",
+  updateRestartNow: "Reiniciar ya",
+  updateRestartIdle: "Reiniciar al terminar",
+  updateCancelWait: "No esperar",
+  updateWorking: "{n} trabajando: {names}. Reiniciar ahora lo pausa; un chat retoma su mensaje solo.",
+  updateWaitingIdle: "Esperando a que terminen {n} para reiniciar.",
   updateInstall: "Instalar",
   // workspace-switcher
   switcherSwitch: "Cambiar de workspace",

@@ -57,6 +57,7 @@ import { TEAM_APPROVALS_NOTE } from "@/lib/bot-approvals";
 import { chainNote, leadChainNote } from "@/lib/bot-chain";
 import { isTeamChat } from "@/lib/bot-groups";
 import { chainForBot } from "@/services/teams";
+import { planResume, resumePrompt } from "@/lib/nexus-resume";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 import { branchFor, titleFrom } from "@/lib/bot-conversations";
@@ -246,10 +247,29 @@ export async function recoverNexusChats(): Promise<void> {
   const now = new Date();
   const host = await prisma.botSession.findMany({ where: { containerName: HOST_SESSION }, select: { id: true, botId: true } });
   if (!host.length) return;
-  await prisma.botRun.updateMany({
+  const cut = await prisma.botRun.findMany({
     where: { sessionId: { in: host.map((h) => h.id) }, status: "running" },
-    data: { status: "error", error: "Nexus restarted while this was running. Ask again.", finishedAt: now },
+    select: { id: true, botId: true, conversationId: true, prompt: true, startedAt: true, createdAt: true, bot: { select: { projectId: true } } },
   });
+  const plans = cut.map((r) => ({ run: r, plan: planResume(r), resumes: planResume(r) === "resume" && Boolean(r.bot.projectId) }));
+  // What the person reads on the cut-off message: picked up again, or ask again.
+  for (const [resumes, error] of [
+    [true, "Nexus restarted while this was running — picking it back up."],
+    [false, "Nexus restarted while this was running. Ask again."],
+  ] as const) {
+    await prisma.botRun.updateMany({
+      where: { id: { in: plans.filter((p) => p.resumes === resumes).map((p) => p.run.id) } },
+      data: { status: "error", error, finishedAt: now },
+    });
+  }
+  // A project's chat picks the message back up by itself, in the same conversation.
+  for (const { run, resumes } of plans) {
+    if (resumes) {
+      await enqueueNexusPrompt(run.botId, resumePrompt(run.prompt), { conversationId: run.conversationId }).catch((err) =>
+        console.warn("[nexus] could not resume a cut-off message:", err instanceof Error ? err.message : err),
+      );
+    }
+  }
   const queued = await prisma.botRun.findMany({
     where: { sessionId: { in: host.map((h) => h.id) }, status: "queued" },
     distinct: ["botId", "conversationId"],

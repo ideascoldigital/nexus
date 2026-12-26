@@ -118,7 +118,10 @@ export function parseCredentialCard(text: string | null | undefined): Credential
 /** Prompts Nexus writes itself (sandbox progress); the chat hides them and shows only the reply. */
 export const NOTICE_TAG = "[nexux:notice]";
 export const SANDBOX_DONE_TAG = "[nexux:sandbox]";
-export const isNexusNotice = (prompt: string) => prompt.startsWith(NOTICE_TAG) || prompt.startsWith(SANDBOX_DONE_TAG);
+/** The prompt Nexus writes to pick a message back up after a restart cut it off (lib/nexus-resume.ts). */
+export const RESUME_TAG = "[nexux:resume]";
+export const isNexusNotice = (prompt: string) =>
+  prompt.startsWith(NOTICE_TAG) || prompt.startsWith(SANDBOX_DONE_TAG) || prompt.startsWith(RESUME_TAG);
 
 // ---- Run cards --------------------------------------------------------------------
 //
