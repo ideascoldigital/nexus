@@ -20,7 +20,7 @@ import type { Translator } from "@/i18n/translate";
 import { REPO, REPO_URL } from "@/lib/repo";
 import { SelfUpdateCard } from "@/components/settings/nexus-hosts";
 import { getHostReadiness } from "@/services/hosts";
-import { checkPrerelease, checkUpdates, openExternal, type PrereleaseStatus, type UpdateStatus } from "@/services/updates";
+import { checkPrerelease, checkUpdates, installUpdate, openExternal, restartApp, type PrereleaseStatus, type UpdateStatus } from "@/services/updates";
 
 /** A dev checkout has no build date; a release image does. */
 function builtWhen(t: Translator<"settings">, builtAt: string | null): string {
@@ -63,6 +63,31 @@ export function AboutSection() {
     setLookingPre(true);
     setPre(await checkPrerelease());
     setLookingPre(false);
+  };
+
+  // The native app installs a pre-release itself (download, replace, then a
+  // restart the user chooses); elsewhere it stays a download link.
+  const [installing, setInstalling] = useState<"idle" | "installing" | "installed" | "restarting">("idle");
+  const [installError, setInstallError] = useState<string | null>(null);
+  const installPre = async (tag: string) => {
+    setInstallError(null);
+    setInstalling("installing");
+    try {
+      await installUpdate(tag);
+      setInstalling("installed");
+    } catch (e) {
+      setInstallError(e instanceof Error ? e.message : String(e));
+      setInstalling("idle");
+    }
+  };
+  const restartNow = async () => {
+    setInstalling("restarting");
+    try {
+      await restartApp();
+    } catch (e) {
+      setInstallError(e instanceof Error ? e.message : String(e));
+      setInstalling("installed");
+    }
   };
 
   if (isLoading || !data) {
@@ -206,6 +231,38 @@ export function AboutSection() {
                 <ExternalLink className="h-3 w-3" />
               </button>
             </p>
+            {data.native && (
+              <div className="space-y-1.5">
+                {installing === "installed" || installing === "restarting" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="flex items-center gap-1.5 font-medium">
+                      <Check className="h-3.5 w-3.5" />
+                      {t("aboutPreInstalled", { version: pre.prerelease.version })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void restartNow()}
+                      disabled={installing === "restarting"}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-foreground px-3 text-[12.5px] font-medium text-background disabled:opacity-60"
+                    >
+                      {installing === "restarting" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      {t("aboutPreRestart")}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void installPre(pre.prerelease!.tag)}
+                    disabled={installing === "installing"}
+                    className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-foreground px-3 text-[12.5px] font-medium text-background disabled:opacity-60"
+                  >
+                    {installing === "installing" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                    {installing === "installing" ? t("aboutPreInstalling") : t("aboutPreInstall", { version: pre.prerelease.version })}
+                  </button>
+                )}
+                {installError && <p className="text-[11.5px] text-destructive">{installError}</p>}
+              </div>
+            )}
             {pre.prerelease.assets.length === 0 ? null : (
               <div className="flex flex-wrap gap-2">
                 {pre.prerelease.assets
@@ -238,7 +295,7 @@ export function AboutSection() {
                   ))}
               </p>
             )}
-            <p className="text-[11.5px] text-muted-foreground">{t("aboutPreInstallNote")}</p>
+            <p className="text-[11.5px] text-muted-foreground">{t(data.native ? "aboutPreInstallNoteNative" : "aboutPreInstallNote")}</p>
           </div>
         )}
       </div>

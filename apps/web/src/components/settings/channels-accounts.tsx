@@ -8,7 +8,7 @@
 // up with the same form as in "Apps for bots". Accounts are GitHub, GitLab
 // and ClickUp (where it reads issues and repositories).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Loader2 } from "lucide-react";
 
@@ -23,6 +23,7 @@ import type { Translator } from "@/i18n/translate";
 import { connectorById } from "@/lib/connectors";
 import { listConnectors } from "@/services/connectors";
 import { getSlackStatus, getTelegramBot } from "@/services/sandbox";
+import { openExternal } from "@/services/updates";
 
 type Setting = { key: string; value: string };
 
@@ -322,6 +323,61 @@ export function KeysForm({ app }: { app: App }) {
           );
         })}
       </div>
+      {app.id === "telegram" && <TelegramLink tokenSaved={!!saved("telegram_bot_token")} chatValue={saved("telegram_chat_id")?.value ?? null} />}
+    </div>
+  );
+}
+
+/**
+ * "Link Telegram": one tap opens the bot with a one-use code; tapping Start
+ * there saves that chat as the main one. We watch Settings until it shows up.
+ */
+function TelegramLink({ tokenSaved, chatValue }: { tokenSaved: boolean; chatValue: string | null }) {
+  const t = useT("settings");
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  // The chat id shown in Settings when the link was opened: a different one means it worked.
+  const [pending, setPending] = useState<{ base: string | null } | null>(null);
+  const done = pending !== null && chatValue !== pending.base;
+  const waiting = pending !== null && !done;
+
+  useEffect(() => {
+    if (!waiting) return;
+    const poll = setInterval(() => qc.invalidateQueries({ queryKey: ["settings"] }), 3000);
+    const stop = setTimeout(() => setPending(null), 10 * 60 * 1000);
+    return () => {
+      clearInterval(poll);
+      clearTimeout(stop);
+    };
+  }, [waiting, qc]);
+
+  useEffect(() => {
+    if (done) toast({ title: t("telegramLinkDone") });
+  }, [done, toast, t]);
+
+  const link = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/telegram/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !body.url) throw new Error(body.error ?? t("telegramLinkFailed"));
+      return body.url;
+    },
+    onSuccess: async (url) => {
+      setPending({ base: chatValue });
+      await openExternal(url);
+    },
+    onError: (err) => toast({ title: t("telegramLinkFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
+  });
+
+  return (
+    <div className="space-y-2 rounded-2xl border border-border bg-card/60 px-4 py-3.5">
+      <div className="text-[12.5px] font-medium">{t("telegramLinkTitle")}</div>
+      <p className="text-[12px] text-muted-foreground">{waiting ? t("telegramLinkWaiting") : chatValue ? t("telegramLinkLinked") : t("telegramLinkBody")}</p>
+      {!tokenSaved && <p className="text-[12px] text-muted-foreground">{t("telegramLinkNeedsToken")}</p>}
+      <Button size="sm" className="h-8 rounded-lg" disabled={!tokenSaved || link.isPending} onClick={() => link.mutate()}>
+        {(link.isPending || waiting) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {chatValue && !waiting ? t("telegramLinkAnother") : t("telegramLinkButton")}
+      </Button>
     </div>
   );
 }

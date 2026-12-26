@@ -12,9 +12,30 @@ import { NextResponse } from "next/server";
 
 import { canRelaunch } from "@/lib/auto-update";
 import { localRequestRejection } from "@/lib/local-request";
+import { activeWork, type ActiveWork } from "@/lib/active-work";
 import { relaunch } from "@/lib/relaunch";
+import { cancelRestartWhenIdle, restartScheduled, restartWhenIdle } from "@/lib/restart-when-idle";
 
 export const dynamic = "force-dynamic";
+
+export type RestartStatus = ActiveWork & { scheduled: boolean };
+
+/** What a restart would cut off, and whether one is already waiting for it to end. */
+export async function GET() {
+  if (process.env.NEXUX_NATIVE !== "1") {
+    return NextResponse.json({ error: "native app only" }, { status: 404 });
+  }
+  const body: RestartStatus = { ...(await activeWork()), scheduled: restartScheduled() };
+  return NextResponse.json(body);
+}
+
+/** Stop waiting: the update stays installed and applies the next time Nexus opens. */
+export async function DELETE(req: Request) {
+  const refused = localRequestRejection(req);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+  cancelRestartWhenIdle();
+  return NextResponse.json({ ok: true });
+}
 
 export async function POST(req: Request) {
   if (process.env.NEXUX_NATIVE !== "1") {
@@ -34,7 +55,13 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
+  // {"whenIdle": true}: wait for the running work to end, then restart.
+  const asked = (await req.json().catch(() => ({}))) as { whenIdle?: unknown };
   try {
+    if (asked.whenIdle === true) {
+      restartWhenIdle(relaunch);
+      return NextResponse.json({ ok: true, scheduled: true });
+    }
     relaunch();
   } catch (e) {
     return NextResponse.json(

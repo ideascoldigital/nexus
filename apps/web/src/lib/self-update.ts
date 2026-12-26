@@ -60,16 +60,25 @@ export function pickAsset(
   return null;
 }
 
-/** The newest release and its assets, via the GitHub API (token-aware). */
-export async function latestReleaseAssets(): Promise<{
+/**
+ * A release's tag a person may ask to install by name: a pre-release such as
+ * `v0.5.50-rc.4`. Stable releases come from `releases/latest`, never from a
+ * name, so this is not a way to pick an arbitrary (older) version.
+ */
+export const PRERELEASE_TAG = /^v?\d+\.\d+\.\d+-[0-9A-Za-z][0-9A-Za-z.-]*$/;
+
+/** The newest release (or the one with this tag) and its assets, via the GitHub API (token-aware). */
+export async function latestReleaseAssets(tag?: string): Promise<{
   tag: string;
   assets: ReleaseAsset[];
 }> {
-  const res = await githubFetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+  if (tag !== undefined && !PRERELEASE_TAG.test(tag)) throw new Error(`"${tag}" is not a pre-release tag`);
+  const which = tag === undefined ? "latest" : `tags/${tag}`;
+  const res = await githubFetch(`https://api.github.com/repos/${REPO}/releases/${which}`, {
     headers: { Accept: "application/vnd.github+json" },
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`GitHub releases/latest answered ${res.status}`);
+  if (!res.ok) throw new Error(`GitHub releases/${which} answered ${res.status}`);
   const body = (await res.json()) as {
     tag_name: string;
     assets: Array<{ name: string; browser_download_url: string; url: string }>;

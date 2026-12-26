@@ -103,6 +103,8 @@ import {
 } from "@/lib/bot-layout";
 import { botMood } from "@/lib/bot-mood";
 import { groupBots, isProjectChat, isTeamChat, moveTeam, orderTeams, splitDisabled } from "@/lib/bot-groups";
+import { shortcutNumbers, visibleBotIds } from "@/lib/bot-shortcuts";
+import { useBotNumberShortcuts, useModifierGlyph, useModifierHeld } from "@/hooks/use-bot-shortcuts";
 import type { BotLink } from "@/lib/bot-handoffs";
 import { botAbout } from "@/lib/bot-summary";
 import { HANDBACK_PROMPT } from "@/lib/bot-prompts";
@@ -278,6 +280,9 @@ export function BotsView() {
     writeJson(BOTS_KEYS.conversationOf, next);
     openBot(botId);
   };
+  /** A notification's chat, in its own conversation when it names one. */
+  const openTarget = (botId: string, conversationId?: string | null) =>
+    conversationId ? pickConversation(botId, conversationId) : openBot(botId);
   // A chat link clicked in a message (ChatLink): shown here, without a reload.
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -357,6 +362,15 @@ export function BotsView() {
   // Nothing picked yet: the first bot at work, not one that was put away.
   const selected = bots?.find((b) => b.id === selectedId) ?? activeBots[0] ?? bots?.[0] ?? null;
   const showChat = !narrow || mobileChat;
+  // ⌘1–9 (Ctrl+1–9): the rows as they read on screen, numbered; holding the modifier shows the numbers.
+  const shortcutIds = visibleBotIds(activeBots, teamNames, teamOrder, closedTeams);
+  const numbers = shortcutNumbers(shortcutIds);
+  const showNumbers = useModifierHeld();
+  const glyph = useModifierGlyph();
+  useBotNumberShortcuts((n) => {
+    const id = shortcutIds[n - 1];
+    if (id) openBot(id);
+  });
   // The chat on screen, and in a project's chat its conversation: nothing in it notifies you.
   const openChatBot = showChat ? (selected?.id ?? null) : null;
   const openChatConversation = showChat && selected?.conversations ? activeConversation(selected) : null;
@@ -423,7 +437,7 @@ export function BotsView() {
               <Search className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          {!inboxOpen ? <BotNotificationBell onOpenBot={openBot} openChat={openChat} /> : (
+          {!inboxOpen ? <BotNotificationBell onOpenBot={openTarget} openChat={openChat} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
                 <span className="titlebar-hide">{t("inboxTitle")}</span>
@@ -437,7 +451,7 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
-              <BotNotificationBell onOpenBot={openBot} openChat={openChat} />
+              <BotNotificationBell onOpenBot={openTarget} openChat={openChat} />
               <button
                 type="button"
                 aria-label={t("inboxNew")}
@@ -479,6 +493,9 @@ export function BotsView() {
                     bot={b}
                     teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
                     collapsed={!inboxOpen}
+                    shortcut={numbers.get(b.id) ?? null}
+                    showShortcut={showNumbers}
+                    glyph={glyph}
                     active={!narrow && b.id === selected?.id}
                     unread={b.id !== selected?.id && (isUnread(b, seen[b.id]) || b.needsInput)}
                     onSelect={() => openBot(b.id)}
@@ -495,6 +512,9 @@ export function BotsView() {
                   bot={b}
                   teamName={b.teamId ? (teamNames.get(b.teamId) ?? null) : null}
                   collapsed={!inboxOpen}
+                  shortcut={numbers.get(b.id) ?? null}
+                  showShortcut={showNumbers}
+                  glyph={glyph}
                   active={!narrow && b.id === selected?.id}
                   unread={conversationsNeedYou(b.conversations, shown)}
                   summary={conversationsActivity(b.conversations, t, shown)}
@@ -778,7 +798,14 @@ function InboxRow({
   onDelete,
   summary,
   teamName = null,
+  shortcut = null,
+  showShortcut = false,
+  glyph = "⌘",
 }: {
+  /** Its place in ⌘1–9 (Ctrl+1–9), when it is one of the first nine; shown while the modifier is held. */
+  shortcut?: number | null;
+  showShortcut?: boolean;
+  glyph?: string;
   /** Its team's name, for the card the pointer brings up. */
   teamName?: string | null;
   /** A project's chat (spec 44): what its conversations are up to, in place of the last message; none, the last message. */
@@ -837,6 +864,7 @@ function InboxRow({
               <button
                 type="button"
                 onClick={onSelect}
+                aria-keyshortcuts={shortcut ? `${glyph === "⌘" ? "Meta" : "Control"}+${shortcut}` : undefined}
                 className={cn(
                   "group flex w-full items-center rounded-xl text-left transition-colors",
                   collapsed ? "justify-center px-0 py-1.5" : "gap-3 px-2.5 py-2",
@@ -864,6 +892,9 @@ function InboxRow({
               <Crown className="h-2.5 w-2.5" />
             </span>
           )}
+          {collapsed && showShortcut && shortcut && (
+            <ShortcutBadge glyph={glyph} n={shortcut} className="absolute -bottom-1.5 left-1/2 -translate-x-1/2" />
+          )}
           {collapsed && unread && !off && (
             <span
               className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-sidebar"
@@ -890,6 +921,7 @@ function InboxRow({
               </span>
               )}
             </span>
+            {showShortcut && shortcut && <ShortcutBadge glyph={glyph} n={shortcut} />}
             {unread && !off && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label={t("inboxUnread")} />}
           </>
         )}
@@ -976,6 +1008,23 @@ function InboxRow({
         </PreviewCard.Positioner>
       </PreviewCard.Portal>
     </PreviewCard.Root>
+  );
+}
+
+/** "⌘1": which key reaches this row, while the modifier is held. */
+function ShortcutBadge({ glyph, n, className }: { glyph: string; n: number; className?: string }) {
+  return (
+    <kbd
+      aria-hidden
+      className={cn(
+        "shrink-0 rounded-md bg-foreground px-1.5 py-px font-mono text-[10px] leading-4 font-semibold whitespace-nowrap text-background shadow-sm animate-in fade-in-0 zoom-in-95",
+        className,
+      )}
+    >
+      {glyph}
+      {glyph.length > 1 ? " " : ""}
+      {n}
+    </kbd>
   );
 }
 

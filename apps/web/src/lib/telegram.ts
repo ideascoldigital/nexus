@@ -18,13 +18,15 @@
 // settings.
 
 import fs from "fs";
+import { inspect } from "util";
 import path from "path";
 import { prisma } from "@nexux/db";
 import { findSetting, workspaceIdOfProject } from "@/lib/workspace";
+import { LINK_PREFIX, codeFromStart, consumeLinkCode, linkChat } from "@/lib/telegram-link";
 
 const API = "https://api.telegram.org";
 
-type TelegramUpdate = {
+export type TelegramUpdate = {
   update_id: number;
   message?: {
     message_id: number;
@@ -137,6 +139,20 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** A bot token inside a URL or an error: `bot123456:ABC…` becomes `bot***`. */
+export function redactToken(text: string): string {
+  return text.replace(/bot\d+:[\w-]+/g, "bot***");
+}
+
+/** What the "/" menu of the chat offers (setMyCommands). */
+export const BOT_COMMANDS = [
+  { command: "sessions", description: "Your conversations — pick one and just write to it" },
+  { command: "ask", description: "Start work in a project" },
+  { command: "tasks", description: "Recent tasks" },
+  { command: "sandboxes", description: "Sandboxes and apps — pause, stop, destroy" },
+  { command: "help", description: "What this bot can do" },
+];
+
 export async function callApi(
   token: string,
   method: string,
@@ -164,7 +180,8 @@ export async function callApi(
     }
     return json.result ?? null;
   } catch (err) {
-    console.error(`[telegram] ${method} request failed:`, err);
+    // The error carries the request URL, and the URL carries the token.
+    console.error(`[telegram] ${method} request failed: ${redactToken(inspect(err, { depth: 2 }))}`);
     return null;
   }
 }
@@ -471,7 +488,7 @@ export async function handleReply(
   return "Reply to a task or sandbox notification to act on it, or use /help.";
 }
 
-async function handleCommand(
+export async function handleCommand(
   scope: ChatScope,
   text: string,
 ): Promise<string> {
@@ -524,8 +541,8 @@ async function handleCommand(
     "• Reply to a ✅/❌ task message → follow-up on that task",
     "• Reply to a 🚀 sandbox message → new task on that sandbox",
     "• /tasks — recent tasks (reply-able)",
-    "• /sandboxes — active sandboxes (reply-able)",
-    "• /sessions — project conversations; reply to one to message it",
+    "• /sandboxes — sandboxes and apps, with buttons to pause, stop or destroy",
+    "• /sessions — your conversations: tap one, \"Chat here\", then just write",
     "• /ask &lt;project&gt; &lt;text&gt; — start work in a project's chat",
     scopeNote,
   ].join("\n");
@@ -542,6 +559,18 @@ async function handleCallback(
 ) {
   const answer = (text: string) =>
     callApi(token, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: true });
+  // Navigation buttons (sessions, ask, choices) work in a project's chat too,
+  // inside its scope; only approvals are the global chat's.
+  if (cb.data?.startsWith("nx:") && cb.message) {
+    const chat = String(cb.message.chat.id);
+    if (!routes.has(chat)) {
+      await answer("This chat is not linked to Nexus.");
+      return;
+    }
+    const { handleNavCallback } = await import("./telegram-sessions");
+    await handleNavCallback(token, routes.get(chat) ?? null, cb);
+    return;
+  }
   const { parseTap, applyTap } = await import("./telegram-approvals");
   const tap = parseTap(cb.data);
   const msg = cb.message;
@@ -555,6 +584,7 @@ async function handleCallback(
     return;
   }
   const out = await applyTap(tap);
+  if (out.ok) await (await import("./telegram-verdict")).forgetOpen(chatKey, msg.message_id);
   // Take the buttons off, so a second tap on the same card cannot happen.
   if (out.ok) {
     await callApi(token, "editMessageText", {
@@ -569,7 +599,41 @@ async function handleCallback(
   }
 }
 
-async function handleUpdate(
+/**
+ * A bare "sí" / "no" in the main chat settles the approval card it replies to, or
+ * the newest one still open. True when it did (the text is not for anyone else).
+ */
+async function answerWithWord(
+  token: string,
+  msg: NonNullable<TelegramUpdate["message"]>,
+  text: string,
+): Promise<boolean> {
+  const { verdictOf, openFor, forgetOpen } = await import("./telegram-verdict");
+  const verdict = verdictOf(text);
+  if (!verdict) return false;
+  const chatKey = String(msg.chat.id);
+  const { pick, others } = await openFor(chatKey, msg.reply_to_message?.message_id);
+  if (!pick) return false;
+  const { parseTap, applyTap } = await import("./telegram-approvals");
+  const tap = parseTap(verdict === "yes" ? pick.y : pick.n);
+  if (!tap) return false;
+  const out = await applyTap(tap);
+  if (out.ok) {
+    await forgetOpen(chatKey, pick.m);
+    // The card's buttons are no longer good.
+    await callApi(token, "editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: pick.m, reply_markup: { inline_keyboard: [] } });
+  }
+  const more = out.ok && others > 0 ? `\n${others} más esperan tu OK — responde otra vez para la siguiente.` : "";
+  await callApi(token, "sendMessage", {
+    chat_id: msg.chat.id,
+    text: `${out.done} · <b>${escapeHtml(pick.label)}</b>${more}`,
+    parse_mode: "HTML",
+    reply_parameters: { message_id: pick.m, allow_sending_without_reply: true },
+  });
+  return true;
+}
+
+export async function handleUpdate(
   token: string,
   routes: ChatRoutes,
   update: TelegramUpdate,
@@ -588,6 +652,27 @@ async function handleUpdate(
   // makes Telegram add the bot to a (possibly brand-new) group and post
   // "/start <projectId>" — wire that chat to the project automatically.
   const start = text.match(/^\/start(?:@\S+)?(?:\s+(\S+))?/);
+  // "Link Telegram" in Settings: its one-use code makes this chat the main one.
+  const linkCode = codeFromStart(start?.[1]);
+  if (start?.[1]?.startsWith(LINK_PREFIX)) {
+    if (linkCode && (await consumeLinkCode(linkCode))) {
+      await linkChat(msg.chat.id);
+      await callApi(token, "sendMessage", {
+        chat_id: msg.chat.id,
+        text: "✅ <b>Linked.</b> This chat is now Nexus's main Telegram chat: it sees every project, and Nexus's notices come here.",
+        parse_mode: "HTML",
+      });
+      const nav = await import("./telegram-sessions");
+      await nav.sendView(token, chatKey, await nav.homeFor(null, chatKey));
+    } else {
+      await callApi(token, "sendMessage", {
+        chat_id: msg.chat.id,
+        text: "That link expired or was already used. In Nexus, open Settings → Telegram and tap <b>Link Telegram</b> for a new one.",
+        parse_mode: "HTML",
+      });
+    }
+    return;
+  }
   if (start?.[1]) {
     const project = await prisma.project.findUnique({
       where: { id: start[1] },
@@ -609,13 +694,15 @@ async function handleUpdate(
   }
 
   if (!routes.has(chatKey)) {
-    // Unknown chat: only answer /start, with the id needed to wire it up
-    // (global Settings or a project's sandbox settings). Everything else is
-    // ignored — unknown chats get no data and no control.
-    if (start) {
+    // Unknown chat: a command gets the id needed to wire it up (global
+    // Settings or a project's sandbox settings); anything else is ignored —
+    // unknown chats get no data and no control. Answering every command, not
+    // only /start, is what tells a user whose chat is not linked yet why the
+    // bot seems silent.
+    if (start || text.startsWith("/")) {
       await callApi(token, "sendMessage", {
         chat_id: msg.chat.id,
-        text: `This chat's id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings (global) or in a project's sandbox settings to route that project here.`,
+        text: `This chat is not linked to Nexus yet. In Nexus, open Settings → Telegram and tap <b>Link Telegram</b>, then tap Start here. (By hand: its id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings, or in a project's sandbox settings.)`,
         parse_mode: "HTML",
       });
     }
@@ -623,15 +710,46 @@ async function handleUpdate(
   }
 
   const scope = routes.get(chatKey) ?? null;
+  // "sí" / "no" settles a card waiting for the user's OK — the way to answer from a
+  // notification that cannot show buttons (a watch). The main chat only.
+  if (scope === null && routes.has(chatKey) && (await answerWithWord(token, msg, text))) return;
   const sessions = await import("./telegram-sessions");
-  const convTag = msg.reply_to_message?.text?.match(sessions.TAG_CONV);
+  const replied = msg.reply_to_message?.text;
+  const convTag = replied?.match(sessions.TAG_CONV);
+  const askTag = replied?.match(sessions.TAG_ASK);
+  const botTag = replied?.match(sessions.TAG_BOT);
   let reply: string;
   if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token);
-  else if (msg.reply_to_message?.text) reply = await handleReply(scope, msg.reply_to_message.text, text);
-  else if (/^\/sessions\b/.test(text)) reply = await sessions.listSessions(scope);
-  else if (/^\/ask\b/.test(text)) reply = await sessions.askProject(scope, text, chatKey, token);
-  else reply = await handleCommand(scope, text);
-  await sendTelegramMessage(reply, chatKey, token);
+  else if (askTag) reply = await sessions.replyToAsk(scope, askTag[1], text, chatKey, token);
+  else if (botTag) reply = await sessions.replyToBot(scope, botTag[1], text, chatKey, token);
+  else if (replied) reply = await handleReply(scope, replied, text);
+  else if (/^\/sessions\b/.test(text)) {
+    await sessions.sendView(token, chatKey, await sessions.sessionsView(scope));
+    return;
+  } else if (/^\/ask\b/.test(text)) {
+    if (!sessions.parseAsk(text)) {
+      await sessions.sendView(token, chatKey, await sessions.projectsView(scope));
+      return;
+    }
+    reply = await sessions.askProject(scope, text, chatKey, token);
+  } else if (/^\/sandboxes\b/.test(text)) {
+    const { controlsView } = await import("./telegram-controls");
+    await sessions.sendView(token, chatKey, await controlsView(scope));
+    return;
+  } else if (/^\/tasks\b/.test(text)) reply = await handleCommand(scope, text);
+  else {
+    // Plain text while talking to a conversation, project or bot: it goes there.
+    const { loadActive } = await import("./telegram-active");
+    const active = text.startsWith("/") ? null : await loadActive(chatKey);
+    if (active) reply = await sessions.sendToActive(scope, active, text, chatKey, token);
+    else {
+      // /start, /help and anything else: the home, with its buttons.
+      await sessions.sendView(token, chatKey, await sessions.homeFor(scope, chatKey));
+      return;
+    }
+  }
+  // Nothing to say back (the answer comes by itself): a message that was sent.
+  if (reply) await sendTelegramMessage(reply, chatKey, token);
 }
 
 // Survives dev-mode hot reloads like the prisma/stack-runner globals.
@@ -647,6 +765,7 @@ export function startTelegramPoller(): void {
   void (async () => {
     let offset: number | undefined;
     let announced = false;
+    let commandsFor: string | null = null;
     while (state.running) {
       try {
         const token = await getBotToken();
@@ -658,6 +777,14 @@ export function startTelegramPoller(): void {
         if (!announced) {
           console.log("[telegram] poller active");
           announced = true;
+        }
+        // The "/" menu: without it the chat shows no options. Again if the
+        // token changes (another bot).
+        if (commandsFor !== token) {
+          commandsFor = token;
+          await callApi(token, "setMyCommands", { commands: BOT_COMMANDS });
+          // The button left of the message box opens that menu.
+          await callApi(token, "setChatMenuButton", { menu_button: { type: "commands" } });
         }
         if (offset === undefined) {
           // Skip the backlog on boot so restarts don't replay old commands.
@@ -677,10 +804,10 @@ export function startTelegramPoller(): void {
           continue;
         }
         if (updates.length > 0) {
-          const routes = await getChatRoutes();
           for (const update of updates) {
             offset = update.update_id + 1;
-            await handleUpdate(token, routes, update);
+            // Per update: a chat linked by an earlier one in this batch counts.
+            await handleUpdate(token, await getChatRoutes(), update);
           }
         }
       } catch (err) {

@@ -48,7 +48,9 @@ test("the Nexus chat runs like a claude session: its tools, the user's config, p
 
 test("a reply, its session and cost are read from the CLI's JSON", () => {
   const out = JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "¡Hola!", session_id: "abc", total_cost_usd: 0.02 });
-  assert.deepEqual(parseClaudeOutput(out, "", 0), { ok: true, result: "¡Hola!", error: undefined, sessionId: "abc", costUsd: 0.02 });
+  assert.deepEqual(parseClaudeOutput(out, "", 0), { ok: true, result: "¡Hola!", error: undefined, sessionId: "abc", costUsd: 0.02, tokens: null });
+  const withUsage = JSON.stringify({ type: "result", subtype: "success", result: "ok", usage: { input_tokens: 7, output_tokens: 9, cache_read_input_tokens: 100 }, modelUsage: { "claude-opus-5-5": { outputTokens: 9 } } });
+  assert.deepEqual(parseClaudeOutput(withUsage, "", 0).tokens, { input: 7, output: 9, cacheRead: 100, cacheWrite: 0, model: "claude-opus-5-5" });
   const failed = JSON.stringify({ is_error: true, result: "Credit balance is too low", session_id: "abc" });
   assert.equal(parseClaudeOutput(failed, "", 1).error, "Credit balance is too low");
   const noSession = JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["No conversation found with session ID: abc"] });

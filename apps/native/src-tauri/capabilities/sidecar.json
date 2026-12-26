@@ -19,6 +19,7 @@
     "allow-set-status",
     "allow-tray-open",
     "allow-tray-quit",
+    "allow-notify-open",
     "allow-preview-show",
     "allow-preview-hide",
     "allow-preview-reload",

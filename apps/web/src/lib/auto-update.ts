@@ -120,9 +120,10 @@ function set(patch: AutoUpdateState) {
  * the run already in flight instead of two downloads racing over /Applications.
  *
  * `force` is the button — the user asked, so the local-build gate does not
- * apply (the version comparison still does).
+ * apply (the version comparison still does). `tag` names a pre-release to
+ * install instead of the newest stable one (About → Pre-releases).
  */
-export function installLatest(opts: { force?: boolean } = {}): Promise<AutoUpdateState> {
+export function installLatest(opts: { force?: boolean; tag?: string } = {}): Promise<AutoUpdateState> {
   const s = shared();
   if (s.running) return s.running;
   s.running = runInstall(opts).finally(() => {
@@ -131,7 +132,7 @@ export function installLatest(opts: { force?: boolean } = {}): Promise<AutoUpdat
   return s.running;
 }
 
-async function runInstall({ force = false }: { force?: boolean }): Promise<AutoUpdateState> {
+async function runInstall({ force = false, tag: wanted }: { force?: boolean; tag?: string }): Promise<AutoUpdateState> {
   const prev = shared().state;
   const canRestart = canRelaunch(process.platform);
   const reason = autoUpdateDisabledReason(process.env);
@@ -146,7 +147,9 @@ async function runInstall({ force = false }: { force?: boolean }): Promise<AutoU
   // version is waiting — the notice offers it with an Install button.
   let tag: string | undefined;
   try {
-    const latest = await latestReleaseAssets();
+    // `wanted` is a pre-release the user chose in About: it must be ahead of
+    // this build like any other update, so it can never downgrade.
+    const latest = await latestReleaseAssets(wanted);
     tag = latest.tag;
     const { assets } = latest;
     if (!shouldInstall(current, tag, prev)) {

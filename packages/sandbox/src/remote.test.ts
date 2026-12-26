@@ -6,6 +6,7 @@ import {
   createStreamParser,
   describeEvent,
   finalizeClaudeRun,
+  tokenUsage,
   pageSeen,
   sandboxShellCommand,
   type StreamEvent,
@@ -182,6 +183,7 @@ test("success: code 0 + result event → ok with cost/duration/session", () => {
     ok: true,
     result: "did it",
     costUsd: 1.5,
+    tokens: null,
     durationMs: 99,
     sessionId: "s-2",
     error: undefined,
@@ -436,4 +438,32 @@ test("pageSeen: the last page a browser tool left the agent on, not a subagent's
   const parser = createStreamParser(undefined, undefined, (u) => seen.push(u));
   parser.handleChunk(JSON.stringify(result(text)) + "\n");
   assert.deepEqual(seen, ["https://accounts.google.com/v3/signin/challenge/dp?TL=1"]);
+});
+
+// --- tokenUsage -------------------------------------------------------------
+
+test("tokenUsage reads the totals and names the model that wrote the most", () => {
+  const t = tokenUsage({
+    usage: { input_tokens: 12, output_tokens: 340, cache_read_input_tokens: 9000, cache_creation_input_tokens: 400 },
+    modelUsage: { "claude-haiku": { outputTokens: 10 }, "claude-opus": { outputTokens: 330 } },
+  });
+  assert.deepEqual(t, { input: 12, output: 340, cacheRead: 9000, cacheWrite: 400, model: "claude-opus" });
+});
+
+test("tokenUsage falls back to modelUsage, and is null when the event has neither", () => {
+  assert.deepEqual(
+    tokenUsage({ modelUsage: { m: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 1, cacheCreationInputTokens: 2 } } }),
+    { input: 5, output: 7, cacheRead: 1, cacheWrite: 2, model: "m" },
+  );
+  assert.equal(tokenUsage({}), null);
+  assert.equal(tokenUsage(null), null);
+});
+
+test("finalizeClaudeRun carries the tokens of the result event", () => {
+  const out = finalizeClaudeRun(
+    { type: "result", result: "ok", usage: { input_tokens: 3, output_tokens: 4 } },
+    { code: 0, stderr: "" },
+  );
+  assert.equal(out.tokens?.input, 3);
+  assert.equal(out.tokens?.output, 4);
 });

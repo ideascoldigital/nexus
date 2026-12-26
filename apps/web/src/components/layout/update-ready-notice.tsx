@@ -16,11 +16,14 @@ import { Download, Loader2, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n/provider";
 import {
+  cancelRestart,
   getAutoUpdateState,
+  getRestartStatus,
   installUpdate,
   restartApp,
   type AutoUpdateState,
 } from "@/services/updates";
+import type { RestartStatus } from "@/app/api/updates/restart/route";
 import { noticeFor } from "@/lib/update-notice";
 
 const POLL_MS = 5 * 60 * 1000;
@@ -33,6 +36,20 @@ export function UpdateReadyNotice() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const t = useT("layout");
+  // What a restart would cut off, once the update is waiting for one.
+  const [work, setWork] = useState<RestartStatus | null>(null);
+  const waitingForRestart = state?.phase === "installed" && Boolean(state.canRestart);
+  useEffect(() => {
+    if (!waitingForRestart) return;
+    let stopped = false;
+    const look = () => void getRestartStatus().then((s) => !stopped && setWork(s));
+    look();
+    const id = window.setInterval(look, 5000);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [waitingForRestart]);
 
   const load = useCallback(
     () =>
@@ -71,11 +88,17 @@ export function UpdateReadyNotice() {
   const key = `${kind}:${state?.tag}`;
   if (!kind || !state || dismissed === key) return null;
 
-  const restart = async () => {
+  const restart = async (opts: { whenIdle?: boolean } = {}) => {
     setError(null);
     setBusy(true);
     try {
-      await restartApp();
+      await restartApp(opts);
+      if (opts.whenIdle) {
+        // Waiting on the server: this window stays as it is until it restarts.
+        setBusy(false);
+        void getRestartStatus().then(setWork);
+        return;
+      }
       // The app quits in about a second; leave the spinner up until it does.
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -122,6 +145,11 @@ export function UpdateReadyNotice() {
         <div className="flex-1">
           <p className="font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">{detail}</p>
+          {kind === "installed" && state.canRestart && work && work.total > 0 && (
+            <p className="mt-1 text-xs text-amber-500">
+              {work.scheduled ? t("updateWaitingIdle", { n: work.total }) : t("updateWorking", { n: work.total, names: work.names.join(", ") })}
+            </p>
+          )}
           {kind === "failed" && state.message && !error && (
             <p className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={state.message}>
               {state.message}
@@ -139,13 +167,24 @@ export function UpdateReadyNotice() {
         </button>
       </div>
       {kind === "installed" && state.canRestart && (
-        <div className="flex justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setDismissed(key)}>
-            {t("updateLater")}
-          </Button>
-          <Button size="sm" onClick={restart} disabled={busy}>
+        <div className="flex flex-wrap justify-end gap-2">
+          {work?.scheduled ? (
+            <Button size="sm" variant="ghost" onClick={() => void cancelRestart().then(() => getRestartStatus().then(setWork))}>
+              {t("updateCancelWait")}
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => setDismissed(key)}>
+              {t("updateLater")}
+            </Button>
+          )}
+          {work && work.total > 0 && !work.scheduled && (
+            <Button size="sm" variant="outline" onClick={() => void restart({ whenIdle: true })} disabled={busy}>
+              {t("updateRestartIdle")}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => void restart()} disabled={busy}>
             {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RotateCw className="size-3.5" aria-hidden />}
-            {t("updateRestart")}
+            {work && work.total > 0 ? t("updateRestartNow") : t("updateRestart")}
           </Button>
         </div>
       )}

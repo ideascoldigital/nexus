@@ -48,6 +48,7 @@ import {
   botImageTag,
   botContainerPrefix,
 } from "@nexux/sandbox";
+import { tokenColumns } from "./token-columns";
 import { detectNeedsInput, NEEDS_INPUT_MARKER } from "@/lib/agent-core";
 import { parseChoices } from "@/lib/bot-choices";
 import { collectBotFiles, removeBotFiles } from "@/lib/bot-files";
@@ -1066,6 +1067,7 @@ async function drain(sessionId: string): Promise<void> {
             needsInput: result.ok && (detectNeedsInput(result.result) || parseChoices(result.result) !== null),
             error: result.ok ? null : (result.error ?? "The run failed"),
             costUsd: result.costUsd ?? null,
+            ...tokenColumns(result.tokens),
             durationMs: result.durationMs ?? null,
             finishedAt: now,
           },

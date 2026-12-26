@@ -4,32 +4,46 @@
 // without a machine in a particular state. The route collects the numbers; the
 // shell (apps/native, `set_status`) only draws what it is given.
 
+export type Density = "minimal" | "normal";
+
 export type StatusInput = {
   /** Conversations and runs working right now. */
   conversations: { name: string; where: string }[];
-  sandboxes: { name: string; provider: string }[];
+  /** Conversations whose last reply waits for the user. */
+  needsYou: number;
+  sandboxes: { name: string; provider: string; hours: number }[];
   /** This server process, as a fraction of one core ×100 (can pass 100). */
   cpuPercent: number | null;
   rssBytes: number;
+  density: Density;
+  /** Tell the user about a cloud sandbox left on for hours. */
+  notifySandbox: boolean;
 };
 
-export type StatusLine = { kind: "header" | "item" | "separator"; text: string };
+/** ok: nothing asks for you. warn: something does. alert: something failed or hit a limit. */
+export type Level = "ok" | "warn" | "alert";
+
+export type TrayAlert = { key: string; title: string; body: string };
 
 export type StatusSummary = {
-  /** Text next to the menu bar icon (macOS). Empty when idle: icon only. */
+  /** Text next to the menu bar icon (macOS). */
   title: string;
   /** Hover text, which is all Windows and Linux trays have. */
   tooltip: string;
-  /** The menu, top to bottom. */
-  lines: StatusLine[];
+  /** Colours the icon: the system tint when ok, amber for warn, red for alert. */
+  level: Level;
   /** Dock badge: conversations working. 0 clears it. */
   badge: number;
+  /** Worth a system notification, once each (the key says which). */
+  alerts: TrayAlert[];
 };
 
-/** Longest menu line before it is cut: a menu is not a place for paragraphs. */
+/** A cloud sandbox left on this long is worth a nudge: it bills by the hour. */
+export const CLOUD_SANDBOX_HOURS = 4;
+const CLOUD = new Set(["civo", "aws"]);
+
+/** Longest line before it is cut. */
 const MAX_LINE = 48;
-/** Rows shown per section; the rest become "+N more". */
-const MAX_ROWS = 5;
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "—";
@@ -43,49 +57,45 @@ export function clip(text: string, max = MAX_LINE): string {
   return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
 }
 
-function rows(section: string[], more: string): StatusLine[] {
-  const shown = section.slice(0, MAX_ROWS).map((text): StatusLine => ({ kind: "item", text }));
-  if (section.length > MAX_ROWS) shown.push({ kind: "item", text: more.replace("{n}", String(section.length - MAX_ROWS)) });
-  return shown;
-}
-
 export function buildStatusSummary(input: StatusInput): StatusSummary {
   const working = input.conversations.length;
   const sandboxes = input.sandboxes.length;
   const cpu = input.cpuPercent === null ? "—" : `${Math.round(input.cpuPercent)}%`;
   const mem = formatBytes(input.rssBytes);
 
-  const parts: string[] = [];
-  if (working > 0) parts.push(String(working));
-  if (sandboxes > 0) parts.push(`${sandboxes} sb`);
-  // Idle Nexus stays an icon: a number that never changes is noise in a bar
-  // everything else already crowds.
-  const title = parts.join(" · ");
+  const longCloud = input.sandboxes.filter((s) => CLOUD.has(s.provider) && s.hours >= CLOUD_SANDBOX_HOURS);
+  const level: Level = input.needsYou > 0 || longCloud.length > 0 ? "warn" : "ok";
 
-  const sep: StatusLine = { kind: "separator", text: "" };
-  const item = (text: string): StatusLine => ({ kind: "item", text: `    ${text}` });
-  const lines: StatusLine[] = [
-    { kind: "header", text: working === 0 ? "Idle" : `● Working · ${working}` },
-    ...(working === 0
-      ? []
-      : rows(
-          input.conversations.map((c) => clip(`${c.name} — ${c.where}`)),
-          "+{n} more",
-        ).map((l) => item(l.text))),
-    sep,
-    { kind: "header", text: sandboxes === 0 ? "No sandboxes running" : `Sandboxes · ${sandboxes}` },
-    ...(sandboxes === 0
-      ? []
-      : rows(
-          input.sandboxes.map((s) => clip(`${s.name} (${s.provider})`)),
-          "+{n} more",
-        ).map((l) => item(l.text))),
-    sep,
-    { kind: "header", text: `Nexus · CPU ${cpu} · ${mem}` },
-  ];
+  // The bar is crowded: minimal is the icon plus the one number that asks for
+  // you (or the working count); normal adds sandboxes and this app's load.
+  let title: string;
+  if (input.density === "minimal") {
+    const n = input.needsYou > 0 ? input.needsYou : working;
+    title = n > 0 ? String(n) : "";
+  } else {
+    title = [String(working + input.needsYou), ...(sandboxes > 0 ? [`${sandboxes} sb`] : []), `${cpu} / ${mem}`].join(" · ");
+  }
 
-  const tooltip = `Nexus — ${working} working, ${sandboxes} sandbox${sandboxes === 1 ? "" : "es"}, CPU ${cpu}, ${mem}`;
-  return { title, tooltip, lines, badge: working };
+  const tooltip = [
+    working === 0 ? "Nexus — idle" : `Nexus — ${working} working`,
+    ...(input.needsYou > 0 ? [`${input.needsYou} waiting for you`] : []),
+    ...input.conversations.slice(0, 3).map((c) => `  • ${clip(`${c.name} — ${c.where}`, 40)}`),
+    ...(working > 3 ? [`  +${working - 3} more`] : []),
+    `Sandboxes: ${sandboxes === 0 ? "none" : sandboxes}`,
+    `CPU ${cpu} · ${mem}`,
+  ].join("\n");
+
+  const alerts: TrayAlert[] = [];
+  if (input.notifySandbox) {
+    for (const s of longCloud) {
+      alerts.push({
+        key: `sandbox:${s.name}`,
+        title: "Sandbox still running",
+        body: `${s.name} (${s.provider}) has been on for ${Math.floor(s.hours)} h.`,
+      });
+    }
+  }
+  return { title, tooltip, level, badge: working, alerts };
 }
 
 /** CPU % of one core between two samples of `process.cpuUsage()`. Pure. */

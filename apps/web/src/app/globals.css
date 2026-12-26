@@ -685,13 +685,19 @@ textarea:not([wrap="off"]) {
  */
 :root {
   --page-max-width: 72rem;
+  /* The conversation column and its message box, in the main app. */
+  --chat-max-width: 960px;
 }
 :root[data-layout="full"] {
   --page-max-width: none;
+  --chat-max-width: none;
 }
 
 @utility max-w-page {
   max-width: var(--page-max-width);
+}
+@utility max-w-chat {
+  max-width: var(--chat-max-width);
 }
 
 /*

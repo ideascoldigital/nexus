@@ -113,11 +113,13 @@ export function ModelPicker({
       const n = Number(e.key);
       if (n >= 1 && n <= CLAUDE_MODELS.length) {
         e.preventDefault();
+        e.stopPropagation();
         pick({ model: CLAUDE_MODELS[n - 1]!.id });
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Captured first, so ⌘1–4 pick a model here instead of jumping to the bot with that number.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   const { models, custom } = searchModels(query);

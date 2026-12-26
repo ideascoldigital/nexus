@@ -1551,3 +1551,92 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** the native menu was replaced every 5 s, which closed it a few seconds after opening, and could not be styled. `costUsd` is Claude's list-price estimate per run, which on a subscription reads as money never spent ($700 in a day); runs store no token counts, so there is nothing truer to show yet.
 
 **Consequences:** if a token count is wanted in the menu, `BotRun` needs the usage from the result line stored first.
+
+## D-146 — The tray follows the design: density, "needs you", pause/destroy, charts, one warning (2026-12-24)
+
+**Decision:** the menu bar title is `N · M sb · CPU / MEM` (normal) or just the number that needs you, else the working count (minimal), chosen from the popover's "Configure what to show…" and saved as the `tray_prefs` setting. A conversation whose last reply ends asking for the user (`needsInput`) counts as "needs you", sorts first and turns the icon amber, as does a cloud sandbox left on 4 h or more (which also sends one system notification per run of the app). The popover's sandbox button pauses a local Docker sandbox and, on a second tap, destroys a cloud one. CPU and memory charts come from a 60-sample server-side history that the status poll fills whether or not the popover is open.
+
+**Why:** the design asked for all of it; each piece uses data Nexus already has. Anything that needs the user's attention on a bot already has a system notification (`bot-notifications`), so a second one for "needs you" would only double it.
+
+**Not done (phase 2):** per-provider usage (Claude plan %, OpenAI and xAI spend) — Nexus stores none of it and each provider's source has to be found first; the red level (no failure source yet); the mini-bars density, which needs that usage; Windows taskbar badge/progress.
+
+## D-147 — The Telegram bot talks with buttons, and registers its own menu (2026-12-25)
+
+**Decision:** `/start` and `/help` open a home with four buttons (Sessions, Ask, Tasks, Sandboxes). `/sessions` lists the project conversations as buttons; a tap opens the detail (state, the last reply, its choices as buttons, Message / Refresh / Back) by editing the same message. "Message" and "Ask" send a forced reply carrying a `#conv_<id>` / `#ask_<botId>` tag, so the user's answer is routed by the tag. A reply that ends with a `choices` block arrives with its options as buttons, and a tap sends that option as the next message. The bot calls `setMyCommands` and `setChatMenuButton` at startup, which is what puts the "/" menu behind the button left of the message box. Navigation buttons work in a project's chat inside its scope; approvals stay the global chat's.
+
+**Why:** the first version was commands and text only: without `setMyCommands` the chat offered no options, and everything needed typing. Telegram callback data is 64 bytes, so a button carries `nx:<kind>:<id>[:<n>]` and everything else is looked up.
+
+**Consequences:** a chat whose id was saved in one project's sandbox settings is scoped to that project (the home says so); the global Telegram Chat ID shows everything — the project conversations and, tagged 🤖, the six bots with a computer of their own that spoke most recently (`#bot_<id>`; a message goes through `enqueueBotPrompt`, which boots the computer, and says why when it cannot). A project chat never sees or reaches a bot.
+
+## D-148 — The panel shows consumption; the click target covers the title (2026-12-26)
+
+**Decision:** `BotRun` keeps what a run read and wrote (`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `model`), taken from Claude Code's `result` event (`tokenUsage` in `@nexux/sandbox`, used by the host chat and by bots with a computer). The panel's new Usage section (`lib/tray-usage.ts`) shows today's and the week's cost, tokens sent / received / cache read / cache written, a 7-day cost chart, the costliest projects or bots today, and the models used. "Tokens" in the headline are the fresh ones (sent + received); the prompt cache is listed apart because it dwarfs them and costs a fraction.
+
+**Why:** the first panel said what is running but not what it costs; the user wanted tokens and detail. Only `costUsd` was stored, so earlier runs count in the cost and are marked as not reporting tokens rather than shown as zero.
+
+**Not covered:** sandbox tasks (`Task`) keep only a cost, so they are not in the usage section yet.
+
+**Also:** a click on the text beside the menu-bar icon opened the native Open / Quit menu: tray-icon sizes its click target before the button has grown to fit the title. `fit_click_target` stretches it again after the layout settles. Even so AppKit kept popping the item's own menu on clicks that reached the button, so the status item has no native menu at all: left and right click both open the panel, whose footer has Open Nexus and Quit.
+
+## D-149 — Pre-releases install from About with one click (2026-12-26)
+
+**Decision:** in the native app, About → Pre-releases has an "Install <version>" button: `POST /api/updates/install` with `{"tag": "v0.5.50-rc.4"}` downloads that pre-release's installer for this machine and installs it through the same path as the statusbar update (`installLatest({ tag })`, one run at a time, the same "installed — Restart" notice). The download links stay for a browser or a host.
+
+**Why:** the pre-release flow was "download the dmg, drag it over the app" for every candidate; the user tests one after another.
+
+**Guards:** the tag must be a pre-release name (`PRERELEASE_TAG` and `isPrerelease`; a stable tag or a path is a 400), the pre-release must be ahead of this build (the usual version comparison, so it can never downgrade), and the route keeps its same-origin / local-request guard. The background updater still only follows stable releases, so an installed rc is replaced when the final version ships.
+
+**Consequence:** the build that has the button is the first one that has to be installed by hand; every later candidate installs from it.
+
+## D-150 — A click on a notification or a panel row opens that conversation (2026-12-26)
+
+**Decision:** three paths were landing on the bots screen without the conversation: the menu-bar panel (it pushed `/bots?bot=…&conversation=…`, but the screen reads its link once, when it mounts, so with the screen already open nothing changed), the bell (`onOpenBot(botId)` dropped the conversation) and system notifications (the plugin cannot say it was clicked). Now `navigationFor` (`lib/native-navigate.ts`) turns "open this page" into either a router push or, on the bots screen itself, the same `nexux:open-chat` event a chat link in a message fires; the bell passes the notification's conversation; and on macOS `notify_open` (status.rs) shows the notification with `mac-notification-sys`, waits for the click on its own thread, and brings Nexus to the notification's page.
+
+**Why not the plugin:** `tauri-plugin-notification` has no click callback on desktop. `notify_open` falls back to the plain notification when the system refuses (an unbundled dev build) or when 16 are already waiting (each holds a thread until the system reports a click or a dismissal).
+
+**Not covered:** Windows and Linux notifications still open the app, not the conversation: the plugin gives no click there. The clickable path needs a bundled build to be seen; `pnpm dev:native` shows plain notifications.
+
+## D-151 — Telegram: talk to one conversation, get told, switch things off (2026-12-26)
+
+**Decision:** three changes so Telegram can run Nexus without typing commands or replying to tagged messages.
+1. **A chat talks to one thing at a time.** "💬 Chat here" on a conversation, a project (Ask) or a bot stores it as the chat's target (`telegram-active.ts`, a Settings row `telegram_active:<chatId>`). Plain text goes there (`sendToActive`) with no acknowledgement — the typing indicator and the answer are the feedback. A target that went away (conversation marked done, bot deleted, out of the chat's scope) is dropped and the user is told. The tagged replies (`#conv_`, `#ask_`, `#bot_`) still work.
+2. **Nexus tells the chat when a run ends** (`services/telegram-notify.ts`, called from `announceRun`, so it has the same "not while you are looking at that chat" rule as the call and the WhatsApp): when it failed, when it asks something (its choices arrive as buttons), or when it took 45 s or more. It goes to the main chat and the project's own chat, once each; a run asked from Telegram is skipped (its answer is already coming, `relaying()`).
+3. **Sandboxes and apps as buttons** (`telegram-controls.ts`): pause / resume a local sandbox, destroy a cloud one (a confirmation first), stop an app started from Nexus and start it again.
+
+**Why:** the first Telegram version needed `/ask project text` or replying to the right message; that is the part that felt heavy.
+
+**Not done:** starting a new sandbox or a new app from Telegram (they need a place and a command), creating projects, and files or images. Quick runs that went well stay silent on purpose.
+
+## D-152 — A restart no longer costs the work in progress (2026-12-26)
+
+**Decision:** two pieces.
+1. **A project's chat picks a cut-off message back up** (`lib/nexus-resume.ts`, `recoverNexusChats`). At boot, a message left "running" is closed as interrupted ("— picking it back up") and a continuation is queued in the same conversation — whose Claude memory (`claudeSessionId`) is kept — carrying the original request and telling Claude to check what already took effect (a push, a message sent, a sandbox launched) before repeating anything. The prompt starts with `[nexux:resume]`, so the chat hides it and shows only the answer. Not resumed: a continuation that was itself cut off (one retry, so a message that takes Nexus down cannot loop), what Nexus wrote itself (sandbox notices), anything older than 6 h, and bots with a computer of their own (they act outside Nexus — send messages, post — and a blind retry could do it twice; they keep "Ask again").
+2. **The update's Restart asks first when work is going on.** `GET /api/updates/restart` says what a restart would cut (`lib/active-work.ts`: messages running or queued, sandbox tasks). With work, the notice offers "Restart when done" — `POST {whenIdle: true}`, the server waits until nothing has run for two checks in a row (`lib/restart-when-idle.ts`) and relaunches — or "Restart now" (which the first piece makes cheap), and "Don't wait" cancels the wait.
+
+**Why:** a restart for an update meant "Ask again" on everything running.
+
+**Consequence:** a resumed message can still repeat a step Claude cannot see it took (it only knows what its session recorded); the continuation prompt says so to it, and the original run stays in the history as interrupted.
+
+## D-153 — Link Telegram: one tap instead of copying a chat id (2026-12-26)
+
+**Decision:** Settings → Telegram has a **Link Telegram** button. `POST /api/telegram/link` (local requests only) makes a one-use code (`lib/telegram-link.ts`, 10 minutes, stored in Settings like any other value) and answers `https://t.me/<bot>?start=link_<code>`. Opening it and tapping Start sends `/start link_<code>` to the poller, which consumes the code and saves that chat as the global `telegram_chat_id` (also updating one saved under another workspace), then shows the home. The screen watches Settings until the id changes. The poller now resolves the chat routes per update, so a chat linked by one update counts for the next in the same batch.
+
+**Why:** the only way to link a chat was to read its id from the bot's reply and paste it in Settings, and a per-project field made it look mandatory for every project. A chat id is not a secret, but being able to claim the main chat is a power over every project, hence one-use, short-lived, random codes compared in constant time; the unlinked-chat reply still says nothing about projects.
+
+**Consequence:** the code is checked by value only (the stored value is encrypted at rest, so deletion matches on `updatedAt`). Linking the same chat again looks like "nothing changed" to the screen, which then waits out its 10 minutes.
+
+## D-154 — Approve with a word: "sí" / "no" (2026-12-26)
+
+**Decision:** each single approval card sent to Telegram (a touch, an email, a project chat's confirm) now remembers its two answers (`lib/telegram-verdict.ts`, Settings key `telegram_open_approvals`, entries live an hour) and ends with "Responde «sí» o «no», o toca un botón". In the main chat only, a message that is exactly a yes/no word settles the card it replies to — or, replying to nothing, the newest card if it is under ten minutes old — through the same `applyTap` the buttons use, takes that card's buttons off and says which card it settled and how many still wait. Anything else, including "sí, pero…", goes where the chat was already writing.
+
+**Why:** Telegram puts no inline button on a notification (Apple Watch, lock screen) but does let you reply to it with text, so this makes approval possible from the wrist (dictation). Not verified on a real watch.
+
+**Consequence:** the ten-minute limit for an unanswered-to word exists because "sí" can equally be the reply to the conversation the chat is talking to; replying to a card always works for an hour. "Approve all" cards (`*`) take buttons only, and the draft action of an email is button-only.
+
+## D-155 — ⌘1–9 / Ctrl+1–9 reach the first nine bots (2026-12-26)
+
+**Decision:** in the inbox, ⌘+1…9 (Ctrl+1…9 off macOS) opens the bot in that place; holding the modifier alone for 350 ms shows each of the first nine rows' number (a badge beside the name, or under the face in the folded rail). The order is the one on screen (`lib/bot-shortcuts.ts`): loose bots, teams in the viewer's order, folded teams and deactivated bots left out. Each numbered row carries `aria-keyshortcuts`. The model picker's ⌘1–4 (while it is open) now captures first, so inside it the numbers still pick a model.
+
+**Why:** reaching a bot meant the mouse or ⌘K.
+
+**Consequence:** a browser keeps Ctrl/⌘+digit for its own tabs, so this is for the desktop app. Off macOS, Ctrl+digit inside a terminal is left to the terminal. Reads the physical digit key, so Shift/Alt combinations and non-US layouts do not misfire. Not checked in the running app.

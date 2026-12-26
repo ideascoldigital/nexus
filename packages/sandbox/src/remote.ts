@@ -388,10 +388,59 @@ export function pushLocalDir(opts: {
   });
 }
 
+/** What a Claude Code run read and wrote, from its result event. */
+export type TokenUsage = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** The model that did most of the work (the one with the most output). */
+  model: string | null;
+};
+
+/**
+ * The tokens a run used, from Claude Code's `result` event: `usage` has the
+ * totals, `modelUsage` says which model. Null when the event carries neither
+ * (an older CLI, a failed start). Pure, for tests.
+ */
+export function tokenUsage(event: {
+  usage?: Record<string, unknown> | null;
+  modelUsage?: Record<string, Record<string, unknown>> | null;
+} | null | undefined): TokenUsage | null {
+  if (!event) return null;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+  const u = event.usage ?? null;
+  const models = Object.entries(event.modelUsage ?? {});
+  let input = u ? n(u.input_tokens) : 0;
+  let output = u ? n(u.output_tokens) : 0;
+  let cacheRead = u ? n(u.cache_read_input_tokens) : 0;
+  let cacheWrite = u ? n(u.cache_creation_input_tokens) : 0;
+  if (!u && models.length) {
+    for (const [, m] of models) {
+      input += n(m.inputTokens);
+      output += n(m.outputTokens);
+      cacheRead += n(m.cacheReadInputTokens);
+      cacheWrite += n(m.cacheCreationInputTokens);
+    }
+  }
+  if (!u && !models.length) return null;
+  let model: string | null = null;
+  let most = -1;
+  for (const [name, m] of models) {
+    const out = n(m.outputTokens);
+    if (out > most) {
+      most = out;
+      model = name;
+    }
+  }
+  return { input, output, cacheRead, cacheWrite, model };
+}
+
 export type ClaudeRunResult = {
   ok: boolean;
   result?: string;
   costUsd?: number;
+  tokens?: TokenUsage | null;
   durationMs?: number;
   /** Claude Code session — pass it back as resumeSessionId for a follow-up. */
   sessionId?: string;
@@ -404,6 +453,8 @@ export type StreamEvent = {
   is_error?: boolean;
   result?: string;
   total_cost_usd?: number;
+  usage?: Record<string, unknown>;
+  modelUsage?: Record<string, Record<string, unknown>>;
   duration_ms?: number;
   session_id?: string;
   /** Set on a subagent's own events: the id of the Agent tool call that started it. */
@@ -705,6 +756,7 @@ export function finalizeClaudeRun(
     ok,
     result: final.result,
     costUsd: final.total_cost_usd,
+    tokens: tokenUsage(final),
     durationMs: final.duration_ms,
     sessionId: final.session_id,
     error: ok ? undefined : (final.result ?? "Claude reported an error"),

@@ -637,7 +637,7 @@ export function BotChat({
       </div>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" style={insetRight ? { paddingRight: insetRight } : undefined}>
-        <div className="mx-auto w-full max-w-[960px] space-y-2.5 px-6 pt-16 pb-6">
+        <div className="mx-auto w-full max-w-chat space-y-2.5 px-6 pt-16 pb-6">
           {feed && runs.length === 0 && (
             <div className="flex flex-col items-center gap-3 pt-20 text-center">
               <BotAvatar shape={bot.shape} color={bot.color} size={72} />
@@ -730,8 +730,8 @@ export function BotChat({
         className={cn("shrink-0", compact ? "px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]" : "px-6 pb-5")}
         style={insetRight ? { paddingRight: insetRight + 24 } : undefined}
       >
-        {aboveComposer && <div className="mx-auto w-full max-w-[960px]">{aboveComposer}</div>}
-        <div className="relative mx-auto w-full max-w-[960px] rounded-2xl border border-border bg-card/70 px-3 pt-3 pb-2 shadow-sm focus-within:border-foreground/25">
+        {aboveComposer && <div className="mx-auto w-full max-w-chat">{aboveComposer}</div>}
+        <div className="relative mx-auto w-full max-w-chat rounded-2xl border border-border bg-card/70 px-3 pt-3 pb-2 shadow-sm focus-within:border-foreground/25">
           <MentionMenu
             options={mentionMenu}
             active={Math.min(mentionActive, Math.max(mentionMenu.length - 1, 0))}

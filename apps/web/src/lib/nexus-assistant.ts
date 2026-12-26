@@ -19,7 +19,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { prisma, type BotConversation } from "@nexux/db";
-import { createStreamParser } from "@nexux/sandbox";
+import { createStreamParser, tokenUsage, type TokenUsage } from "@nexux/sandbox";
+import { tokenColumns } from "./token-columns";
 import { toolsFor, type Scope } from "@nexux/mcp";
 
 import { detectNeedsInput, NEEDS_INPUT_MARKER } from "@/lib/agent-core";
@@ -56,6 +57,7 @@ import { TEAM_APPROVALS_NOTE } from "@/lib/bot-approvals";
 import { chainNote, leadChainNote } from "@/lib/bot-chain";
 import { isTeamChat } from "@/lib/bot-groups";
 import { chainForBot } from "@/services/teams";
+import { planResume, resumePrompt } from "@/lib/nexus-resume";
 import { carrySession } from "@/lib/claude-profiles";
 import { nexusClaudeConfigDir } from "@/services/claude-profiles";
 import { branchFor, titleFrom } from "@/lib/bot-conversations";
@@ -245,10 +247,29 @@ export async function recoverNexusChats(): Promise<void> {
   const now = new Date();
   const host = await prisma.botSession.findMany({ where: { containerName: HOST_SESSION }, select: { id: true, botId: true } });
   if (!host.length) return;
-  await prisma.botRun.updateMany({
+  const cut = await prisma.botRun.findMany({
     where: { sessionId: { in: host.map((h) => h.id) }, status: "running" },
-    data: { status: "error", error: "Nexus restarted while this was running. Ask again.", finishedAt: now },
+    select: { id: true, botId: true, conversationId: true, prompt: true, startedAt: true, createdAt: true, bot: { select: { projectId: true } } },
   });
+  const plans = cut.map((r) => ({ run: r, plan: planResume(r), resumes: planResume(r) === "resume" && Boolean(r.bot.projectId) }));
+  // What the person reads on the cut-off message: picked up again, or ask again.
+  for (const [resumes, error] of [
+    [true, "Nexus restarted while this was running — picking it back up."],
+    [false, "Nexus restarted while this was running. Ask again."],
+  ] as const) {
+    await prisma.botRun.updateMany({
+      where: { id: { in: plans.filter((p) => p.resumes === resumes).map((p) => p.run.id) } },
+      data: { status: "error", error, finishedAt: now },
+    });
+  }
+  // A project's chat picks the message back up by itself, in the same conversation.
+  for (const { run, resumes } of plans) {
+    if (resumes) {
+      await enqueueNexusPrompt(run.botId, resumePrompt(run.prompt), { conversationId: run.conversationId }).catch((err) =>
+        console.warn("[nexus] could not resume a cut-off message:", err instanceof Error ? err.message : err),
+      );
+    }
+  }
   const queued = await prisma.botRun.findMany({
     where: { sessionId: { in: host.map((h) => h.id) }, status: "queued" },
     distinct: ["botId", "conversationId"],
@@ -420,6 +441,7 @@ async function drain(botId: string, conversationId: string | null): Promise<void
             ),
             error: outcome.ok ? null : (outcome.error ?? "The run failed"),
             costUsd: outcome.costUsd ?? null,
+            ...tokenColumns(outcome.tokens),
             durationMs: Date.now() - started,
             finishedAt: now,
           },
@@ -672,6 +694,7 @@ type RunOutcome = {
   error?: string;
   sessionId?: string;
   costUsd?: number;
+  tokens?: TokenUsage | null;
   canceled?: boolean;
   /** How full the conversation is after this message, in tokens. */
   context?: ContextUse | null;
@@ -1169,6 +1192,8 @@ export function parseClaudeOutput(stdout: string, stderr: string, code: number |
       is_error?: boolean;
       session_id?: string;
       total_cost_usd?: number;
+      usage?: Record<string, unknown>;
+      modelUsage?: Record<string, Record<string, unknown>>;
       subtype?: string;
       errors?: unknown[];
     };
@@ -1181,6 +1206,7 @@ export function parseClaudeOutput(stdout: string, stderr: string, code: number |
       error: ok ? undefined : (j.result || reasons.slice(0, 400) || j.subtype || "Claude Code failed"),
       sessionId: j.session_id,
       costUsd: j.total_cost_usd,
+      tokens: tokenUsage(j),
     };
   } catch {
     // Never the raw stream: stream-json lines are events, not an error to show.

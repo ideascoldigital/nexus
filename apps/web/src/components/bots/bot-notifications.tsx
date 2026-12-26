@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
+import { botPath } from "@/lib/bot-handoffs";
 import { freshNotifications, isInOpenChat, type OpenChat } from "@/lib/bot-notifications";
 import {
   askNotificationPermission,
@@ -109,7 +110,7 @@ export function BotNotifier({ openChat = null }: { openChat?: OpenChat | null })
     const looking = lookingAtWindow();
     for (const n of fresh) {
       if (looking && isInOpenChat(n, openChat)) continue;
-      void showSystemNotification(notificationTitle(t, n), n.summary || (n.projectName ?? ""));
+      void showSystemNotification(notificationTitle(t, n), n.summary || (n.projectName ?? ""), botPath({ botId: n.botId, conversationId: n.conversationId ?? null }));
     }
     // A new object each render; what it names is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,7 +123,7 @@ export function BotNotificationBell({
   onOpenBot,
   openChat = null,
 }: {
-  onOpenBot: (botId: string) => void;
+  onOpenBot: (botId: string, conversationId?: string | null) => void;
   /** The chat on screen: what happens in it is already in front of you, so it is not listed. */
   openChat?: OpenChat | null;
 }) {
@@ -165,7 +166,7 @@ export function BotNotificationBell({
   };
 
   const go = (n: BotNotification) => {
-    onOpenBot(n.botId);
+    onOpenBot(n.botId, n.conversationId);
     setOpen(false);
   };
 

@@ -19,6 +19,7 @@ import { parseMailState, type MailDraft } from "@/lib/bot-mail";
 import { splitReply } from "@/lib/bot-routines";
 import { parseTouchState, type TouchDraft } from "@/lib/bot-touch";
 import { callApi, escapeHtml, getBotToken, getGlobalChatId } from "@/lib/telegram";
+import { rememberOpen } from "@/lib/telegram-verdict";
 import { findSetting } from "@/lib/workspace";
 
 /** More cards than this stay in Nexus: a phone is no place to page through them. */
@@ -77,14 +78,26 @@ export function mailText(botName: string, m: MailDraft): string {
 
 type Button = { text: string; callback_data: string };
 
-async function send(token: string, chatId: string, html: string, rows: Button[][]): Promise<void> {
-  await callApi(token, "sendMessage", {
+const VERDICT_HINT = "\n\n<i>Responde «sí» o «no», o toca un botón.</i>";
+
+/** Send a card. With `verdict`, a plain "sí" / "no" reply settles it too (telegram-verdict.ts). */
+async function send(
+  token: string,
+  chatId: string,
+  html: string,
+  rows: Button[][],
+  verdict?: { yes: string; no: string; label: string },
+): Promise<void> {
+  const sent = (await callApi(token, "sendMessage", {
     chat_id: chatId,
-    text: html,
+    text: verdict ? html + VERDICT_HINT : html,
     parse_mode: "HTML",
     disable_web_page_preview: true,
     reply_markup: { inline_keyboard: rows },
-  });
+  })) as { message_id?: number } | null;
+  if (verdict && typeof sent?.message_id === "number") {
+    await rememberOpen({ m: sent.message_id, chat: chatId, y: verdict.yes, n: verdict.no, at: Date.now(), label: verdict.label });
+  }
 }
 
 /** The chat and token approvals go to, or null when off or not set up. */
@@ -139,7 +152,7 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
           { text: "✅ Enviar", callback_data: `ap:t:${run.id}:${i}:s` },
           { text: "❌ Descartar", callback_data: `ap:t:${run.id}:${i}:d` },
         ],
-      ]);
+      ], { yes: `ap:t:${run.id}:${i}:s`, no: `ap:t:${run.id}:${i}:d`, label: `${name}${t.prospect ? ` · ${t.prospect}` : ""}` });
     }
     await group("m", openMails.length, "correos");
     for (const { m, i } of openMails.slice(0, MAX_CARDS_IN_CHAT)) {
@@ -149,7 +162,7 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
           { text: "📝 Borrador", callback_data: `ap:m:${run.id}:${i}:r` },
         ],
         [{ text: "❌ Descartar", callback_data: `ap:m:${run.id}:${i}:d` }],
-      ]);
+      ], { yes: `ap:m:${run.id}:${i}:s`, no: `ap:m:${run.id}:${i}:d`, label: `${name} · ${cut(m.subject || "(sin asunto)", 40)}` });
     }
     const extra = Math.max(0, openTouches.length - MAX_CARDS_IN_CHAT) + Math.max(0, openMails.length - MAX_CARDS_IN_CHAT);
     if (extra > 0) {
@@ -176,7 +189,7 @@ export async function notifyConfirmation(botId: string, actionId: string, summar
         { text: "✅ Confirmar", callback_data: `ap:c:${botId}:${actionId}:a` },
         { text: "❌ Cancelar", callback_data: `ap:c:${botId}:${actionId}:c` },
       ],
-    ]);
+    ], { yes: `ap:c:${botId}:${actionId}:a`, no: `ap:c:${botId}:${actionId}:c`, label: `${bot.name} · ${cut(summary, 40)}` });
   } catch (err) {
     console.warn("[telegram] confirmation notify failed:", err instanceof Error ? err.message : err);
   }
