@@ -1624,3 +1624,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** the only way to link a chat was to read its id from the bot's reply and paste it in Settings, and a per-project field made it look mandatory for every project. A chat id is not a secret, but being able to claim the main chat is a power over every project, hence one-use, short-lived, random codes compared in constant time; the unlinked-chat reply still says nothing about projects.
 
 **Consequence:** the code is checked by value only (the stored value is encrypted at rest, so deletion matches on `updatedAt`). Linking the same chat again looks like "nothing changed" to the screen, which then waits out its 10 minutes.
+
+## D-154 — Approve with a word: "sí" / "no" (2026-12-26)
+
+**Decision:** each single approval card sent to Telegram (a touch, an email, a project chat's confirm) now remembers its two answers (`lib/telegram-verdict.ts`, Settings key `telegram_open_approvals`, entries live an hour) and ends with "Responde «sí» o «no», o toca un botón". In the main chat only, a message that is exactly a yes/no word settles the card it replies to — or, replying to nothing, the newest card if it is under ten minutes old — through the same `applyTap` the buttons use, takes that card's buttons off and says which card it settled and how many still wait. Anything else, including "sí, pero…", goes where the chat was already writing.
+
+**Why:** Telegram puts no inline button on a notification (Apple Watch, lock screen) but does let you reply to it with text, so this makes approval possible from the wrist (dictation). Not verified on a real watch.
+
+**Consequence:** the ten-minute limit for an unanswered-to word exists because "sí" can equally be the reply to the conversation the chat is talking to; replying to a card always works for an hour. "Approve all" cards (`*`) take buttons only, and the draft action of an email is button-only.

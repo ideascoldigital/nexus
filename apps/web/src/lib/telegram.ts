@@ -584,6 +584,7 @@ async function handleCallback(
     return;
   }
   const out = await applyTap(tap);
+  if (out.ok) await (await import("./telegram-verdict")).forgetOpen(chatKey, msg.message_id);
   // Take the buttons off, so a second tap on the same card cannot happen.
   if (out.ok) {
     await callApi(token, "editMessageText", {
@@ -596,6 +597,40 @@ async function handleCallback(
   } else {
     await answer(out.done);
   }
+}
+
+/**
+ * A bare "sí" / "no" in the main chat settles the approval card it replies to, or
+ * the newest one still open. True when it did (the text is not for anyone else).
+ */
+async function answerWithWord(
+  token: string,
+  msg: NonNullable<TelegramUpdate["message"]>,
+  text: string,
+): Promise<boolean> {
+  const { verdictOf, openFor, forgetOpen } = await import("./telegram-verdict");
+  const verdict = verdictOf(text);
+  if (!verdict) return false;
+  const chatKey = String(msg.chat.id);
+  const { pick, others } = await openFor(chatKey, msg.reply_to_message?.message_id);
+  if (!pick) return false;
+  const { parseTap, applyTap } = await import("./telegram-approvals");
+  const tap = parseTap(verdict === "yes" ? pick.y : pick.n);
+  if (!tap) return false;
+  const out = await applyTap(tap);
+  if (out.ok) {
+    await forgetOpen(chatKey, pick.m);
+    // The card's buttons are no longer good.
+    await callApi(token, "editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: pick.m, reply_markup: { inline_keyboard: [] } });
+  }
+  const more = out.ok && others > 0 ? `\n${others} más esperan tu OK — responde otra vez para la siguiente.` : "";
+  await callApi(token, "sendMessage", {
+    chat_id: msg.chat.id,
+    text: `${out.done} · <b>${escapeHtml(pick.label)}</b>${more}`,
+    parse_mode: "HTML",
+    reply_parameters: { message_id: pick.m, allow_sending_without_reply: true },
+  });
+  return true;
 }
 
 export async function handleUpdate(
@@ -675,6 +710,9 @@ export async function handleUpdate(
   }
 
   const scope = routes.get(chatKey) ?? null;
+  // "sí" / "no" settles a card waiting for the user's OK — the way to answer from a
+  // notification that cannot show buttons (a watch). The main chat only.
+  if (scope === null && routes.has(chatKey) && (await answerWithWord(token, msg, text))) return;
   const sessions = await import("./telegram-sessions");
   const replied = msg.reply_to_message?.text;
   const convTag = replied?.match(sessions.TAG_CONV);
