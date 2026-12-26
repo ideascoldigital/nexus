@@ -145,10 +145,10 @@ export function redactToken(text: string): string {
 
 /** What the "/" menu of the chat offers (setMyCommands). */
 export const BOT_COMMANDS = [
-  { command: "sessions", description: "Project conversations — reply to one to message it" },
-  { command: "ask", description: "Start work in a project: /ask <project> <text>" },
+  { command: "sessions", description: "Your conversations — pick one and just write to it" },
+  { command: "ask", description: "Start work in a project" },
   { command: "tasks", description: "Recent tasks" },
-  { command: "sandboxes", description: "Active sandboxes" },
+  { command: "sandboxes", description: "Sandboxes and apps — pause, stop, destroy" },
   { command: "help", description: "What this bot can do" },
 ];
 
@@ -540,8 +540,8 @@ export async function handleCommand(
     "• Reply to a ✅/❌ task message → follow-up on that task",
     "• Reply to a 🚀 sandbox message → new task on that sandbox",
     "• /tasks — recent tasks (reply-able)",
-    "• /sandboxes — active sandboxes (reply-able)",
-    "• /sessions — project conversations; reply to one to message it",
+    "• /sandboxes — sandboxes and apps, with buttons to pause, stop or destroy",
+    "• /sessions — your conversations: tap one, \"Chat here\", then just write",
     "• /ask &lt;project&gt; &lt;text&gt; — start work in a project's chat",
     scopeNote,
   ].join("\n");
@@ -672,13 +672,24 @@ async function handleUpdate(
       return;
     }
     reply = await sessions.askProject(scope, text, chatKey, token);
-  } else if (/^\/(tasks|sandboxes)\b/.test(text)) reply = await handleCommand(scope, text);
-  else {
-    // /start, /help and anything else: the home, with its buttons.
-    await sessions.sendView(token, chatKey, sessions.homeView(scope));
+  } else if (/^\/sandboxes\b/.test(text)) {
+    const { controlsView } = await import("./telegram-controls");
+    await sessions.sendView(token, chatKey, await controlsView(scope));
     return;
+  } else if (/^\/tasks\b/.test(text)) reply = await handleCommand(scope, text);
+  else {
+    // Plain text while talking to a conversation, project or bot: it goes there.
+    const { loadActive } = await import("./telegram-active");
+    const active = text.startsWith("/") ? null : await loadActive(chatKey);
+    if (active) reply = await sessions.sendToActive(scope, active, text, chatKey, token);
+    else {
+      // /start, /help and anything else: the home, with its buttons.
+      await sessions.sendView(token, chatKey, await sessions.homeFor(scope, chatKey));
+      return;
+    }
   }
-  await sendTelegramMessage(reply, chatKey, token);
+  // Nothing to say back (the answer comes by itself): a message that was sent.
+  if (reply) await sendTelegramMessage(reply, chatKey, token);
 }
 
 // Survives dev-mode hot reloads like the prisma/stack-runner globals.

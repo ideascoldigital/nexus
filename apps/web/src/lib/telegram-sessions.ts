@@ -5,9 +5,13 @@
 //                     with a computer of its own; a tap opens its detail: state,
 //                     the last reply, the choices it offers as buttons, and
 //                     Message / Refresh / Back
-//   /ask              a button per project; a tap asks what to do (a forced reply)
+//   /ask              a button per project; a tap starts a chat with it
 //   /ask <project> <text>   the same in one line
-//   reply to a message tagged #conv_<id>, #ask_<botId> or #bot_<botId>   queues it there
+//   💬 Chat here      on a conversation, project or bot: from then on what you write
+//                     goes there (telegram-active.ts) — until you pick another or stop
+//   /sandboxes        sandboxes and the apps on this Mac, with pause / resume /
+//                     destroy / stop / start buttons (telegram-controls.ts)
+//   reply to a message tagged #conv_<id>, #ask_<botId> or #bot_<botId>   queues it there too
 //
 // The answer of a message comes back to the chat when it is in. If it ends with
 // a ```choices block, its options arrive as buttons, and a tap sends that
@@ -18,6 +22,16 @@ import { prisma } from "@nexux/db";
 
 import { parseChoices } from "./bot-choices";
 import { callApi, escapeHtml, handleCommand, type ChatScope } from "./telegram";
+import { activeLabel, loadActive, sameActive, saveActive, type Active } from "./telegram-active";
+import {
+  controlsView,
+  destroyConfirmView,
+  destroySandbox,
+  restartProcess,
+  stopProcess,
+  toggleSandbox,
+  type ControlResult,
+} from "./telegram-controls";
 
 export const TAG_CONV = /#conv_([a-z0-9]+)/i;
 export const TAG_ASK = /#ask_([a-z0-9]+)/i;
@@ -70,9 +84,11 @@ export type Nav =
   | { to: "home" | "sessions" | "projects" | "tasks" | "sandboxes" }
   | { to: "view" | "message" | "bot" | "messageBot"; id: string }
   | { to: "ask"; id: string }
+  | { to: "stopChat" }
+  | { to: "toggleSandbox" | "destroy" | "destroyYes" | "stopApp" | "startApp"; id: string }
   | { to: "choice"; id: string; index: number };
 
-const NAV = /^nx:([a-z])(?::([A-Za-z0-9]+))?(?::(\d{1,2}))?$/;
+const NAV = /^nx:([a-z])(?::([A-Za-z0-9_]+))?(?::(\d{1,2}))?$/;
 
 export function parseNav(data: string | undefined): Nav | null {
   const m = data?.match(NAV);
@@ -89,6 +105,12 @@ export function parseNav(data: string | undefined): Nav | null {
     case "a": return id ? { to: "ask", id } : null;
     case "o": return id ? { to: "bot", id } : null;
     case "n": return id ? { to: "messageBot", id } : null;
+    case "x": return { to: "stopChat" };
+    case "e": return id ? { to: "toggleSandbox", id } : null;
+    case "d": return id ? { to: "destroy", id } : null;
+    case "y": return id ? { to: "destroyYes", id } : null;
+    case "z": return id ? { to: "stopApp", id } : null;
+    case "r": return id ? { to: "startApp", id } : null;
     case "c": return id && n !== undefined ? { to: "choice", id, index: Number(n) } : null;
     default: return null;
   }
@@ -102,27 +124,41 @@ export function choiceButtons(runId: string, options: string[]): Button[][] {
 
 // --- Views ----------------------------------------------------------------
 
-export function homeView(scope: ChatScope): View {
+export function homeView(scope: ChatScope, chattingWith: string | null = null): View {
   const note = !scope
     ? "This chat sees every project."
     : scope.size === 1
       ? "This chat is linked to one project — to see them all, save its id as the global Telegram Chat ID in Nexus Settings."
       : `This chat is shared by ${scope.size} projects.`;
+  const keyboard: Button[][] = [
+    [{ text: "💬 Sessions", callback_data: "nx:s" }, { text: "✍️ Ask", callback_data: "nx:p" }],
+    [{ text: "📋 Tasks", callback_data: "nx:t" }, { text: "🖥 Sandboxes & apps", callback_data: "nx:b" }],
+  ];
+  if (chattingWith) keyboard.unshift([{ text: "✖ Stop chatting", callback_data: "nx:x" }]);
   return {
     text: [
       "<b>Nexus</b> — what do you want to do?",
       "",
-      "💬 <b>Sessions</b> — your project conversations and bots, and write to them",
+      chattingWith
+        ? `🎯 Chatting with <b>${escapeHtml(chattingWith)}</b> — just write, I'll send it there.`
+        : "Pick a conversation with <b>Sessions</b> or <b>Ask</b>, tap <b>Chat here</b>, and then just write.",
+      "",
+      "💬 <b>Sessions</b> — your conversations and bots",
       "✍️ <b>Ask</b> — start work in a project",
-      "📋 <b>Tasks</b> and 🖥 <b>Sandboxes</b> — what ran, what is on",
+      "📋 <b>Tasks</b> · 🖥 <b>Sandboxes &amp; apps</b> — what ran, what is on, and switch it off",
       "",
       `<i>${escapeHtml(note)}</i>`,
     ].join("\n"),
-    keyboard: [
-      [{ text: "💬 Sessions", callback_data: "nx:s" }, { text: "✍️ Ask", callback_data: "nx:p" }],
-      [{ text: "📋 Tasks", callback_data: "nx:t" }, { text: "🖥 Sandboxes", callback_data: "nx:b" }],
-    ],
+    keyboard,
   };
+}
+
+/** The home, with who this chat is talking to (when that is still around). */
+export async function homeFor(scope: ChatScope, chatId: string | number): Promise<View> {
+  const active = await loadActive(chatId);
+  const label = active ? await activeLabel(active) : null;
+  if (active && !label) await saveActive(chatId, null);
+  return homeView(scope, label);
 }
 
 const projectOf = (scope: ChatScope) => (scope ? { in: [...scope] } : { not: null });
@@ -194,7 +230,7 @@ export async function detailView(scope: ChatScope, convId: string): Promise<View
   const keyboard = [
     ...(run && choices ? choiceButtons(run.id, choices.options) : []),
     [
-      { text: "💬 Message", callback_data: `nx:m:${conv.id}` },
+      { text: "💬 Chat here", callback_data: `nx:m:${conv.id}` },
       { text: "🔄 Refresh", callback_data: `nx:v:${conv.id}` },
     ],
     [{ text: "⬅ Sessions", callback_data: "nx:s" }, HOME_BUTTON],
@@ -229,7 +265,7 @@ export async function botDetailView(scope: ChatScope, botId: string): Promise<Vi
   const keyboard = [
     ...(run && choices ? choiceButtons(run.id, choices.options) : []),
     [
-      { text: "💬 Message", callback_data: `nx:n:${botId}` },
+      { text: "💬 Chat here", callback_data: `nx:n:${botId}` },
       { text: "🔄 Refresh", callback_data: `nx:o:${botId}` },
     ],
     [{ text: "⬅ Sessions", callback_data: "nx:s" }, HOME_BUTTON],
@@ -295,18 +331,44 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
   }
   switch (nav.to) {
     case "home":
-      await editView(token, msg, homeView(scope));
+      await editView(token, msg, await homeFor(scope, msg.chat.id));
       break;
+    case "stopChat":
+      await saveActive(msg.chat.id, null);
+      await editView(token, msg, await homeFor(scope, msg.chat.id));
+      return void (await answer("Stopped. Pick a conversation to talk to another."));
     case "sessions":
       await editView(token, msg, await sessionsView(scope));
       break;
     case "projects":
       await editView(token, msg, await projectsView(scope));
       break;
-    case "tasks":
-    case "sandboxes": {
-      const text = await handleCommand(scope, nav.to === "tasks" ? "/tasks" : "/sandboxes");
+    case "tasks": {
+      const text = await handleCommand(scope, "/tasks");
       await editView(token, msg, { text, keyboard: [[HOME_BUTTON]] });
+      break;
+    }
+    case "sandboxes":
+      await editView(token, msg, await controlsView(scope));
+      break;
+    case "toggleSandbox":
+    case "destroyYes":
+    case "stopApp":
+    case "startApp": {
+      const run: Record<string, (s: ChatScope, id: string) => Promise<ControlResult>> = {
+        toggleSandbox,
+        destroyYes: destroySandbox,
+        stopApp: stopProcess,
+        startApp: restartProcess,
+      };
+      const out = await run[nav.to](scope, nav.id);
+      if (out.view) await editView(token, msg, out.view);
+      return void (await answer(out.toast));
+    }
+    case "destroy": {
+      const view = await destroyConfirmView(scope, nav.id);
+      if (!view) return void (await answer("Sandbox not found."));
+      await editView(token, msg, view);
       break;
     }
     case "view": {
@@ -324,24 +386,26 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
     case "messageBot": {
       const bot = await prisma.bot.findUnique({ where: { id: nav.id }, select: { id: true, name: true, projectId: true } });
       if (!bot || bot.projectId !== null || !inScope(scope, null)) return void (await answer("Bot not found."));
-      await forcedReply(token, msg.chat.id, `💬 Message for <b>${escapeHtml(bot.name)}</b> — write it as your reply.\n\n#bot_${bot.id}`);
-      break;
+      await chatWith(token, msg, scope, { k: "bot", id: bot.id }, `🤖 ${bot.name}`, `nx:o:${bot.id}`);
+      return void (await answer(`Chatting with ${bot.name}`));
     }
     case "message": {
       const conv = await prisma.botConversation.findUnique({
         where: { id: nav.id },
-        select: { id: true, title: true, settledAt: true, bot: { select: { projectId: true } } },
+        select: { id: true, title: true, settledAt: true, bot: { select: { projectId: true, project: { select: { name: true } } } } },
       });
       if (!conv || !inScope(scope, conv.bot.projectId)) return void (await answer("Conversation not found."));
       if (conv.settledAt) return void (await answer("That conversation is marked done."));
-      await forcedReply(token, msg.chat.id, `💬 Message for <b>${escapeHtml(conv.title ?? "Untitled")}</b> — write it as your reply.\n\n#conv_${conv.id}`);
-      break;
+      const label = `${conv.bot.project?.name ?? "?"} · ${conv.title ?? "Untitled"}`;
+      await chatWith(token, msg, scope, { k: "conv", id: conv.id }, label, `nx:v:${conv.id}`);
+      return void (await answer(`Chatting with ${label}`));
     }
     case "ask": {
       const bot = await prisma.bot.findUnique({ where: { id: nav.id }, select: { id: true, kind: true, projectId: true, project: { select: { name: true } } } });
       if (!bot || bot.kind !== "nexus" || !inScope(scope, bot.projectId)) return void (await answer("Project not found."));
-      await forcedReply(token, msg.chat.id, `✍️ What should I do in <b>${escapeHtml(bot.project?.name ?? "")}</b>? Write it as your reply.\n\n#ask_${bot.id}`);
-      break;
+      const label = bot.project?.name ?? "";
+      await chatWith(token, msg, scope, { k: "proj", id: bot.id }, label, "nx:s");
+      return void (await answer(`Chatting with ${label}`));
     }
     case "choice": {
       const run = await prisma.botRun.findUnique({
@@ -364,16 +428,26 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
   await answer();
 }
 
-async function forcedReply(token: string, chatId: number, html: string): Promise<void> {
-  await callApi(token, "sendMessage", {
-    chat_id: chatId,
-    text: html,
-    parse_mode: "HTML",
-    reply_markup: { force_reply: true, input_field_placeholder: "Write your message…" },
+/** Make this chat talk to `target` from now on, and say so, with how to get out. */
+async function chatWith(token: string, msg: { chat: { id: number }; message_id: number }, scope: ChatScope, target: Active, label: string, openData: string): Promise<void> {
+  void scope;
+  await saveActive(msg.chat.id, target);
+  await editView(token, msg, {
+    text: `🎯 Chatting with <b>${escapeHtml(label)}</b>\n\nJust write your message — no need to reply to anything. I'll answer here when it finishes.`,
+    keyboard: [[{ text: "📂 Open", callback_data: openData }, { text: "✖ Stop chatting", callback_data: "nx:x" }], [HOME_BUTTON]],
   });
 }
 
 // --- Messages into a conversation -----------------------------------------
+
+/**
+ * Runs whose answer this module sends itself: the proactive notice
+ * (telegram-notify.ts) must not repeat it. On globalThis, as Next bundles the
+ * routes that end a run and this poller apart.
+ */
+const RELAY_KEY = Symbol.for("nexux.telegramRelaying");
+const gRelay = globalThis as unknown as Record<symbol, Set<string> | undefined>;
+export const relaying = (): Set<string> => (gRelay[RELAY_KEY] ??= new Set<string>());
 
 /**
  * Queue a message — in a project's conversation, a project's open one, or a bot
@@ -384,7 +458,11 @@ async function sendAndRelay(botId: string, conversationId: string | null, prompt
   const { enqueueBotPrompt } = await import("./bot-manager");
   try {
     const run = await enqueueBotPrompt(botId, prompt, { conversationId });
-    void relayAnswer(run.id, botId, run.conversationId ?? conversationId, chatId, token);
+    relaying().add(run.id);
+    void relayAnswer(run.id, botId, run.conversationId ?? conversationId, chatId, token).finally(() => {
+      // Kept a minute: the run's own end-of-run hook may come just after the reply.
+      setTimeout(() => relaying().delete(run.id), 60_000).unref?.();
+    });
   } catch (err) {
     // A bot's computer that cannot start (Docker off, its machine asleep) says why.
     await callApi(token, "sendMessage", {
@@ -411,8 +489,10 @@ async function relayAnswer(runId: string, botId: string, conversationId: string 
       const choices = parseChoices(run.result);
       const text = escapeHtml(clipReply(choices ? choices.body : (run.result ?? "(no reply)")));
       const keyboard = choices ? choiceButtons(run.id, choices.options) : [];
-      if (conversationId) keyboard.push([{ text: "📂 Open", callback_data: `nx:v:${conversationId}` }, { text: "💬 Message", callback_data: `nx:m:${conversationId}` }]);
-      else if (standalone) keyboard.push([{ text: "📂 Open", callback_data: `nx:o:${botId}` }, { text: "💬 Message", callback_data: `nx:n:${botId}` }]);
+      // Already chatting with this one: nothing more to offer than a look.
+      const here = await loadActive(chatId);
+      if (conversationId) keyboard.push(followUpRow(`nx:v:${conversationId}`, `nx:m:${conversationId}`, sameActive(here, { k: "conv", id: conversationId })));
+      else if (standalone) keyboard.push(followUpRow(`nx:o:${botId}`, `nx:n:${botId}`, sameActive(here, { k: "bot", id: botId })));
       await callApi(token, "sendMessage", {
         chat_id: chatId,
         text: `${text}${choices ? `\n\n<b>${escapeHtml(choices.question)}</b>` : ""}${tag}`,
@@ -426,6 +506,42 @@ async function relayAnswer(runId: string, botId: string, conversationId: string 
     }
     return;
   }
+}
+
+/** Buttons under an answer: open it, and chat with it unless this chat already does. */
+export function followUpRow(open: string, chat: string, alreadyChatting: boolean): Button[] {
+  return alreadyChatting
+    ? [{ text: "📂 Open", callback_data: open }]
+    : [{ text: "📂 Open", callback_data: open }, { text: "💬 Chat here", callback_data: chat }];
+}
+
+/**
+ * What the chat writes while it is talking to something: sent there with no
+ * ack (the typing indicator and the answer are the feedback). A target that
+ * went away — a conversation marked done, a deleted bot — is dropped, and the
+ * user is told.
+ */
+export async function sendToActive(scope: ChatScope, active: Active, prompt: string, chatId: number | string, token: string): Promise<string> {
+  const gone = async (why: string) => {
+    await saveActive(chatId, null);
+    return `${why} Pick another with /sessions.`;
+  };
+  if (active.k === "conv") {
+    const conv = await prisma.botConversation.findUnique({ where: { id: active.id }, select: { id: true, botId: true, settledAt: true, bot: { select: { projectId: true } } } });
+    if (!conv || !inScope(scope, conv.bot.projectId)) return gone("That conversation is gone.");
+    if (conv.settledAt) return gone("That conversation is marked done.");
+    await sendAndRelay(conv.botId, conv.id, prompt, chatId, token);
+    return "";
+  }
+  const bot = await prisma.bot.findUnique({ where: { id: active.id }, select: { id: true, kind: true, projectId: true } });
+  if (!bot) return gone("That chat is gone.");
+  if (active.k === "proj") {
+    if (bot.kind !== "nexus" || !inScope(scope, bot.projectId)) return gone("That project is not reachable from this chat.");
+  } else if (bot.projectId !== null || !inScope(scope, null)) {
+    return gone("That bot is not reachable from this chat.");
+  }
+  await sendAndRelay(bot.id, null, prompt, chatId, token);
+  return "";
 }
 
 /** A reply to a #conv_ message: the text becomes that conversation's next message. */

@@ -1595,3 +1595,14 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why not the plugin:** `tauri-plugin-notification` has no click callback on desktop. `notify_open` falls back to the plain notification when the system refuses (an unbundled dev build) or when 16 are already waiting (each holds a thread until the system reports a click or a dismissal).
 
 **Not covered:** Windows and Linux notifications still open the app, not the conversation: the plugin gives no click there. The clickable path needs a bundled build to be seen; `pnpm dev:native` shows plain notifications.
+
+## D-151 — Telegram: talk to one conversation, get told, switch things off (2026-12-26)
+
+**Decision:** three changes so Telegram can run Nexus without typing commands or replying to tagged messages.
+1. **A chat talks to one thing at a time.** "💬 Chat here" on a conversation, a project (Ask) or a bot stores it as the chat's target (`telegram-active.ts`, a Settings row `telegram_active:<chatId>`). Plain text goes there (`sendToActive`) with no acknowledgement — the typing indicator and the answer are the feedback. A target that went away (conversation marked done, bot deleted, out of the chat's scope) is dropped and the user is told. The tagged replies (`#conv_`, `#ask_`, `#bot_`) still work.
+2. **Nexus tells the chat when a run ends** (`services/telegram-notify.ts`, called from `announceRun`, so it has the same "not while you are looking at that chat" rule as the call and the WhatsApp): when it failed, when it asks something (its choices arrive as buttons), or when it took 45 s or more. It goes to the main chat and the project's own chat, once each; a run asked from Telegram is skipped (its answer is already coming, `relaying()`).
+3. **Sandboxes and apps as buttons** (`telegram-controls.ts`): pause / resume a local sandbox, destroy a cloud one (a confirmation first), stop an app started from Nexus and start it again.
+
+**Why:** the first Telegram version needed `/ask project text` or replying to the right message; that is the part that felt heavy.
+
+**Not done:** starting a new sandbox or a new app from Telegram (they need a place and a command), creating projects, and files or images. Quick runs that went well stay silent on purpose.
