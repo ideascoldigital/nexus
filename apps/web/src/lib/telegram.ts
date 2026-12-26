@@ -22,10 +22,11 @@ import { inspect } from "util";
 import path from "path";
 import { prisma } from "@nexux/db";
 import { findSetting, workspaceIdOfProject } from "@/lib/workspace";
+import { LINK_PREFIX, codeFromStart, consumeLinkCode, linkChat } from "@/lib/telegram-link";
 
 const API = "https://api.telegram.org";
 
-type TelegramUpdate = {
+export type TelegramUpdate = {
   update_id: number;
   message?: {
     message_id: number;
@@ -597,7 +598,7 @@ async function handleCallback(
   }
 }
 
-async function handleUpdate(
+export async function handleUpdate(
   token: string,
   routes: ChatRoutes,
   update: TelegramUpdate,
@@ -616,6 +617,27 @@ async function handleUpdate(
   // makes Telegram add the bot to a (possibly brand-new) group and post
   // "/start <projectId>" — wire that chat to the project automatically.
   const start = text.match(/^\/start(?:@\S+)?(?:\s+(\S+))?/);
+  // "Link Telegram" in Settings: its one-use code makes this chat the main one.
+  const linkCode = codeFromStart(start?.[1]);
+  if (start?.[1]?.startsWith(LINK_PREFIX)) {
+    if (linkCode && (await consumeLinkCode(linkCode))) {
+      await linkChat(msg.chat.id);
+      await callApi(token, "sendMessage", {
+        chat_id: msg.chat.id,
+        text: "✅ <b>Linked.</b> This chat is now Nexus's main Telegram chat: it sees every project, and Nexus's notices come here.",
+        parse_mode: "HTML",
+      });
+      const nav = await import("./telegram-sessions");
+      await nav.sendView(token, chatKey, await nav.homeFor(null, chatKey));
+    } else {
+      await callApi(token, "sendMessage", {
+        chat_id: msg.chat.id,
+        text: "That link expired or was already used. In Nexus, open Settings → Telegram and tap <b>Link Telegram</b> for a new one.",
+        parse_mode: "HTML",
+      });
+    }
+    return;
+  }
   if (start?.[1]) {
     const project = await prisma.project.findUnique({
       where: { id: start[1] },
@@ -645,7 +667,7 @@ async function handleUpdate(
     if (start || text.startsWith("/")) {
       await callApi(token, "sendMessage", {
         chat_id: msg.chat.id,
-        text: `This chat is not linked to Nexus yet. Its id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings (global) or in a project's sandbox settings, and the bot will answer here.`,
+        text: `This chat is not linked to Nexus yet. In Nexus, open Settings → Telegram and tap <b>Link Telegram</b>, then tap Start here. (By hand: its id is <code>${msg.chat.id}</code> — save it as the Telegram Chat ID in Nexus Settings, or in a project's sandbox settings.)`,
         parse_mode: "HTML",
       });
     }
@@ -744,10 +766,10 @@ export function startTelegramPoller(): void {
           continue;
         }
         if (updates.length > 0) {
-          const routes = await getChatRoutes();
           for (const update of updates) {
             offset = update.update_id + 1;
-            await handleUpdate(token, routes, update);
+            // Per update: a chat linked by an earlier one in this batch counts.
+            await handleUpdate(token, await getChatRoutes(), update);
           }
         }
       } catch (err) {

@@ -1616,3 +1616,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** a restart for an update meant "Ask again" on everything running.
 
 **Consequence:** a resumed message can still repeat a step Claude cannot see it took (it only knows what its session recorded); the continuation prompt says so to it, and the original run stays in the history as interrupted.
+
+## D-153 — Link Telegram: one tap instead of copying a chat id (2026-12-26)
+
+**Decision:** Settings → Telegram has a **Link Telegram** button. `POST /api/telegram/link` (local requests only) makes a one-use code (`lib/telegram-link.ts`, 10 minutes, stored in Settings like any other value) and answers `https://t.me/<bot>?start=link_<code>`. Opening it and tapping Start sends `/start link_<code>` to the poller, which consumes the code and saves that chat as the global `telegram_chat_id` (also updating one saved under another workspace), then shows the home. The screen watches Settings until the id changes. The poller now resolves the chat routes per update, so a chat linked by one update counts for the next in the same batch.
+
+**Why:** the only way to link a chat was to read its id from the bot's reply and paste it in Settings, and a per-project field made it look mandatory for every project. A chat id is not a secret, but being able to claim the main chat is a power over every project, hence one-use, short-lived, random codes compared in constant time; the unlinked-chat reply still says nothing about projects.
+
+**Consequence:** the code is checked by value only (the stored value is encrypted at rest, so deletion matches on `updatedAt`). Linking the same chat again looks like "nothing changed" to the screen, which then waits out its 10 minutes.
