@@ -1632,3 +1632,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** Telegram puts no inline button on a notification (Apple Watch, lock screen) but does let you reply to it with text, so this makes approval possible from the wrist (dictation). Not verified on a real watch.
 
 **Consequence:** the ten-minute limit for an unanswered-to word exists because "sí" can equally be the reply to the conversation the chat is talking to; replying to a card always works for an hour. "Approve all" cards (`*`) take buttons only, and the draft action of an email is button-only.
+
+## D-155 — ⌘1–9 / Ctrl+1–9 reach the first nine bots (2026-12-26)
+
+**Decision:** in the inbox, ⌘+1…9 (Ctrl+1…9 off macOS) opens the bot in that place; holding the modifier alone for 350 ms shows each of the first nine rows' number (a badge beside the name, or under the face in the folded rail). The order is the one on screen (`lib/bot-shortcuts.ts`): loose bots, teams in the viewer's order, folded teams and deactivated bots left out. Each numbered row carries `aria-keyshortcuts`. The model picker's ⌘1–4 (while it is open) now captures first, so inside it the numbers still pick a model.
+
+**Why:** reaching a bot meant the mouse or ⌘K.
+
+**Consequence:** a browser keeps Ctrl/⌘+digit for its own tabs, so this is for the desktop app. Off macOS, Ctrl+digit inside a terminal is left to the terminal. Reads the physical digit key, so Shift/Alt combinations and non-US layouts do not misfire. Not checked in the running app.
