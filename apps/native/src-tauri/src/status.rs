@@ -269,6 +269,21 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Stretch tray-icon's click target (the last subview of the status button)
+/// over the whole button, title included.
+#[cfg(target_os = "macos")]
+fn fit_click_target(tray: &tauri::tray::TrayIcon) {
+    let _ = tray.with_inner_tray_icon(|inner| {
+        use objc2_foundation::MainThreadMarker;
+        let (Some(mtm), Some(item)) = (MainThreadMarker::new(), inner.ns_status_item()) else {
+            return;
+        };
+        let Some(button) = item.button(mtm) else { return };
+        let Some(target) = button.subviews().lastObject() else { return };
+        target.setFrame(button.bounds());
+    });
+}
+
 /// The menu entry for the panel: anchors under the icon like a left click.
 fn show_panel_from_tray(app: &AppHandle) {
     let Some(rect) = app.tray_by_id(TRAY_ID).and_then(|t| t.rect().ok().flatten()) else {
@@ -318,23 +333,24 @@ pub fn set_status(app: AppHandle, summary: Summary) -> Result<(), String> {
         let _ = tray.set_icon_as_template(color.is_none());
         let _ = tray.set_icon(Some(tray_icon(color)));
     }
-    // Title first, tooltip after: tray-icon resizes its click target to the
-    // button when either changes, and the button only grows to fit the title
-    // after AppKit lays it out. A target left icon-sized lets a click on the
-    // text through to the status item's own menu (Open / Quit) instead of the
-    // panel, so the tooltip is applied again once the layout has settled.
-    let title = if summary.title.is_empty() { None } else { Some(summary.title) };
-    let tooltip = summary.tooltip;
     // Text beside the icon exists on macOS only; elsewhere this is a no-op.
+    let title = if summary.title.is_empty() { None } else { Some(summary.title) };
     let _ = tray.set_title(title);
-    tray.set_tooltip(Some(tooltip.clone())).map_err(|e| e.to_string())?;
-    let later = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        if let Some(t) = later.tray_by_id(TRAY_ID) {
-            let _ = t.set_tooltip(Some(tooltip));
-        }
-    });
+    tray.set_tooltip(Some(summary.tooltip)).map_err(|e| e.to_string())?;
+    // tray-icon lays its click target over the button once, before the button
+    // has grown to fit the title: a click on the text then reaches the status
+    // item itself instead of the panel. Fit it again after AppKit has laid
+    // the title out.
+    #[cfg(target_os = "macos")]
+    {
+        let later = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            if let Some(t) = later.tray_by_id(TRAY_ID) {
+                fit_click_target(&t);
+            }
+        });
+    }
     // The Dock badge. Windows has no equivalent for a plain count (it takes an
     // overlay image), so the error there is expected and ignored.
     if let Some(w) = app.get_webview_window("main") {

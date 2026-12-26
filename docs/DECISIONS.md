@@ -1567,3 +1567,13 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** the first version was commands and text only: without `setMyCommands` the chat offered no options, and everything needed typing. Telegram callback data is 64 bytes, so a button carries `nx:<kind>:<id>[:<n>]` and everything else is looked up.
 
 **Consequences:** a chat whose id was saved in one project's sandbox settings is scoped to that project (the home says so); the global Telegram Chat ID shows everything — the project conversations and, tagged 🤖, the six bots with a computer of their own that spoke most recently (`#bot_<id>`; a message goes through `enqueueBotPrompt`, which boots the computer, and says why when it cannot). A project chat never sees or reaches a bot.
+
+## D-148 — The panel shows consumption; the click target covers the title (2026-12-26)
+
+**Decision:** `BotRun` keeps what a run read and wrote (`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `model`), taken from Claude Code's `result` event (`tokenUsage` in `@nexux/sandbox`, used by the host chat and by bots with a computer). The panel's new Usage section (`lib/tray-usage.ts`) shows today's and the week's cost, tokens sent / received / cache read / cache written, a 7-day cost chart, the costliest projects or bots today, and the models used. "Tokens" in the headline are the fresh ones (sent + received); the prompt cache is listed apart because it dwarfs them and costs a fraction.
+
+**Why:** the first panel said what is running but not what it costs; the user wanted tokens and detail. Only `costUsd` was stored, so earlier runs count in the cost and are marked as not reporting tokens rather than shown as zero.
+
+**Not covered:** sandbox tasks (`Task`) keep only a cost, so they are not in the usage section yet.
+
+**Also:** a click on the text beside the menu-bar icon opened the native Open / Quit menu: tray-icon sizes its click target before the button has grown to fit the title. `fit_click_target` stretches it again after the layout settles. The right-click menu gained "Show panel".

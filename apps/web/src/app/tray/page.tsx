@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 
+import type { TrayUsage } from "@/lib/tray-usage";
 import type { TrayData, TraySession, TraySandbox } from "@/app/api/tray/route";
 import { useT } from "@/i18n/provider";
 import { formatBytes } from "@/lib/status-summary";
@@ -43,6 +44,15 @@ function ago(iso: string): string {
   return h < 24 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
+/** 12400 → "12.4k", 3_200_000 → "3.2M". */
+function compact(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}k`;
+  return String(Math.round(n));
+}
+
+const usd = (n: number) => (n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
+
 function Spark({ values, color, label }: { values: number[]; color: string; label: string }) {
   const w = 150;
   const h = 28;
@@ -57,6 +67,76 @@ function Spark({ values, color, label }: { values: number[]; color: string; labe
 }
 
 const sectionLabel = { fontSize: 11, letterSpacing: ".06em", color: C.dim } as const;
+
+function UsageSection({ usage }: { usage: TrayUsage }) {
+  const t = useT("layout");
+  const { today, week, days } = usage;
+  const fresh = today.input + today.output;
+  const maxDay = Math.max(...days.map((d) => d.costUsd), 0.0001);
+  const weekDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" });
+  return (
+    <section className="flex flex-col gap-1.5">
+      <div style={sectionLabel}>{t("trayUsage")}</div>
+      <div style={{ background: C.card, borderRadius: 8, padding: "8px 10px" }} className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between">
+          <span>
+            <span style={{ fontSize: 18, fontWeight: 700 }}>{usd(today.costUsd)}</span>
+            <span style={{ fontSize: 11, color: C.dim }}> {t("trayToday")} · {t("trayRuns", { n: today.runs })}</span>
+          </span>
+          <span style={{ fontSize: 11, color: C.dim }}>
+            {t("trayWeek")} {usd(week.costUsd)} · {t("trayRuns", { n: week.runs })}
+          </span>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5 text-center">
+          {[
+            [t("trayTokIn"), today.input, C.ok],
+            [t("trayTokOut"), today.output, C.mem],
+            [t("trayTokCacheRead"), today.cacheRead, C.dim],
+            [t("trayTokCacheWrite"), today.cacheWrite, C.dim],
+          ].map(([label, n, color]) => (
+            <div key={label as string}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: color as string }}>{compact(n as number)}</div>
+              <div style={{ fontSize: 10, color: C.dim }}>{label as string}</div>
+            </div>
+          ))}
+        </div>
+        {fresh === 0 && today.runs > 0 && <div style={{ fontSize: 11, color: C.dim }}>{t("trayNoTokens")}</div>}
+        <div className="flex items-end gap-1" style={{ height: 44 }} role="img" aria-label={t("trayWeek")}>
+          {days.map((d, i) => (
+            <div key={d.day} className="flex flex-1 flex-col items-center gap-0.5" title={`${d.day} · ${usd(d.costUsd)} · ${compact(d.tokens)}`}>
+              <div
+                style={{
+                  width: "100%",
+                  height: Math.max(2, (d.costUsd / maxDay) * 30),
+                  borderRadius: 2,
+                  background: i === days.length - 1 ? C.ok : "#3b4658",
+                }}
+              />
+              <span style={{ fontSize: 9, color: C.dim }}>{weekDay(d.day)}</span>
+            </div>
+          ))}
+        </div>
+        {usage.bySource.length > 0 && (
+          <div className="flex flex-col gap-1" style={{ borderTop: `1px solid ${C.line}`, paddingTop: 6 }}>
+            {usage.bySource.map((r) => (
+              <div key={r.name} style={{ fontSize: 12 }} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                <span style={{ color: C.dim }} className="shrink-0">
+                  {compact(r.tokens)} · {usd(r.costUsd)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {usage.byModel.some((m) => m.name !== "—") && (
+          <div style={{ fontSize: 11, color: C.dim }} className="truncate">
+            {usage.byModel.map((m) => `${m.name.replace(/^claude-/, "")} ${usd(m.costUsd)}`).join(" · ")}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function TrayPage() {
   const t = useT("layout");
@@ -171,6 +251,8 @@ export default function TrayPage() {
               </button>
             ))}
           </section>
+
+          {data && <UsageSection usage={data.usage} />}
 
           <section className="flex flex-col gap-1.5">
             <div style={sectionLabel}>{t("traySandboxes", { n: data?.sandboxes.length ?? 0 })}</div>

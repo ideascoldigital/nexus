@@ -1317,6 +1317,13 @@ model BotRun {
   touchState String? // JSON: the same for a team's touch cards (spec 43), by index
   error      String?
   costUsd    Float?
+  // What the run read and wrote (Claude Code's result event). Null on runs from
+  // before they were kept and on those that never reached a result.
+  inputTokens      Int?
+  outputTokens     Int?
+  cacheReadTokens  Int?
+  cacheWriteTokens Int?
+  model            String?
   durationMs Int?
   createdAt  DateTime  @default(now())
   startedAt  DateTime?

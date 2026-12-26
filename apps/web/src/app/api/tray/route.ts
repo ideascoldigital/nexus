@@ -1,6 +1,7 @@
 import { prisma } from "@nexux/db";
 import { NextResponse } from "next/server";
 
+import { summarizeUsage, startOfDay, type TrayUsage } from "@/lib/tray-usage";
 import { trayHistory, type TraySample } from "@/lib/tray-history";
 import { loadTrayPrefs } from "@/lib/tray-prefs-store";
 import type { TrayPrefs } from "@/lib/tray-prefs";
@@ -43,13 +44,15 @@ export type TrayData = {
   cpu: number | null;
   rssBytes: number;
   prefs: TrayPrefs;
+  usage: TrayUsage;
 };
 
 const CLOUD = new Set(["civo", "aws"]);
 
 export async function GET() {
   const workspaceId = await getActiveWorkspaceId();
-  const [convs, botRuns, sandboxes, prefs] = await Promise.all([
+  const now = new Date();
+  const [convs, botRuns, sandboxes, prefs, usageRuns] = await Promise.all([
     prisma.botConversation.findMany({
       where: { settledAt: null, bot: { workspaceId, projectId: { not: null } } },
       orderBy: { lastActivityAt: "desc" },
@@ -73,6 +76,20 @@ export async function GET() {
       select: { id: true, projectId: true, name: true, provider: true, createdAt: true },
     }),
     loadTrayPrefs(),
+    // The last seven days of runs: what they read, wrote and cost.
+    prisma.botRun.findMany({
+      where: { createdAt: { gte: startOfDay(now, 6) }, bot: { workspaceId }, status: { in: ["completed", "error"] } },
+      select: {
+        createdAt: true,
+        costUsd: true,
+        inputTokens: true,
+        outputTokens: true,
+        cacheReadTokens: true,
+        cacheWriteTokens: true,
+        model: true,
+        bot: { select: { name: true, project: { select: { name: true } } } },
+      },
+    }),
   ]);
 
   const sessions: TraySession[] = convs.map((c) => {
@@ -129,6 +146,10 @@ export async function GET() {
     cpu: last?.cpu ?? null,
     rssBytes: last?.rss ?? process.memoryUsage().rss,
     prefs,
+    usage: summarizeUsage(
+      usageRuns.map((u) => ({ ...u, source: u.bot.project?.name ?? u.bot.name })),
+      now,
+    ),
   };
   return NextResponse.json(data);
 }

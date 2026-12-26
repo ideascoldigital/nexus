@@ -43,6 +43,17 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSGraphics",
   "NSResponder",
   "NSWindow",
+  "NSStatusItem",
+  "NSStatusBarButton",
+  "NSButton",
+  "NSControl",
+  "NSView",
+] }
+# The menu-bar click target (status.rs fit_click_target): the views and frames
+# it reads. Same version tray-icon builds with.
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSArray",
+  "NSGeometry",
 ] }
 
 [profile.release]
