@@ -278,6 +278,9 @@ export function BotsView() {
     writeJson(BOTS_KEYS.conversationOf, next);
     openBot(botId);
   };
+  /** A notification's chat, in its own conversation when it names one. */
+  const openTarget = (botId: string, conversationId?: string | null) =>
+    conversationId ? pickConversation(botId, conversationId) : openBot(botId);
   // A chat link clicked in a message (ChatLink): shown here, without a reload.
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -423,7 +426,7 @@ export function BotsView() {
               <Search className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          {!inboxOpen ? <BotNotificationBell onOpenBot={openBot} openChat={openChat} /> : (
+          {!inboxOpen ? <BotNotificationBell onOpenBot={openTarget} openChat={openChat} /> : (
             <>
               <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-1 text-[14px] font-semibold">
                 <span className="titlebar-hide">{t("inboxTitle")}</span>
@@ -437,7 +440,7 @@ export function BotsView() {
                 onManage={() => setPanel({ kind: "settings", tab: "workspaces" })}
                 onNew={() => setPanel({ kind: "settings", tab: "workspaces", intent: "new-workspace" })}
               />
-              <BotNotificationBell onOpenBot={openBot} openChat={openChat} />
+              <BotNotificationBell onOpenBot={openTarget} openChat={openChat} />
               <button
                 type="button"
                 aria-label={t("inboxNew")}

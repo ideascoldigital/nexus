@@ -7,6 +7,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { OPEN_CHAT_EVENT } from "@/components/ui/chat-link";
+import type { BotLink } from "@/lib/bot-handoffs";
+import { navigationFor } from "@/lib/native-navigate";
 import { showSystemNotification } from "@/services/bot-notifications";
 
 type Shell = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -18,8 +21,15 @@ export function NativeStatusBridge() {
   // The menu bar popover asks the main window to open a page (a conversation).
   useEffect(() => {
     const go = (e: Event) => {
-      const path = (e as CustomEvent<string>).detail;
-      if (typeof path === "string" && path.startsWith("/") && !path.startsWith("//")) router.push(path);
+      const nav = navigationFor((e as CustomEvent<string>).detail, window.location.origin, window.location.pathname);
+      if (nav.kind === "ignore") return;
+      // On the bots screen the chat is shown in place, as a link in a message
+      // does; the screen cancels the event when it did.
+      if (nav.kind === "chat") {
+        const ask = new CustomEvent<BotLink>(OPEN_CHAT_EVENT, { detail: nav.link, cancelable: true });
+        if (!window.dispatchEvent(ask)) return;
+      }
+      router.push(nav.path);
     };
     window.addEventListener("nexus:navigate", go);
     return () => window.removeEventListener("nexus:navigate", go);

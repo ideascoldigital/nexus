@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notify-open"
+description = "Enables the notify_open command without any pre-configured scope."
+commands.allow = ["notify_open"]
+
+[[permission]]
+identifier = "deny-notify-open"
+description = "Denies the notify_open command without any pre-configured scope."
+commands.deny = ["notify_open"]

@@ -67,12 +67,25 @@ export async function askNotificationPermission(): Promise<boolean> {
 
 /**
  * A system notification: Notification Center on macOS, the Action Center on
- * Windows (the Tauri plugin), or the browser's own. Never throws.
+ * Windows (the Tauri plugin), or the browser's own. Never throws. `path` is the
+ * page of the app a click on it should open (a conversation), where the shell
+ * can tell it was clicked (macOS).
  */
-export async function showSystemNotification(title: string, body: string): Promise<void> {
+export async function showSystemNotification(title: string, body: string, path?: string): Promise<void> {
   const invoke = nativeInvoke();
   try {
     if (invoke) {
+      // With a page to open, the shell shows one that brings Nexus to that page
+      // when clicked. A shell from before that command answers with an error,
+      // and the plain notification below still shows.
+      if (path) {
+        try {
+          await invoke("notify_open", { title, body, path });
+          return;
+        } catch {
+          /* an older shell: the plain one */
+        }
+      }
       await invoke("plugin:notification|notify", { options: { title, body } });
       return;
     }

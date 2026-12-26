@@ -1587,3 +1587,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Guards:** the tag must be a pre-release name (`PRERELEASE_TAG` and `isPrerelease`; a stable tag or a path is a 400), the pre-release must be ahead of this build (the usual version comparison, so it can never downgrade), and the route keeps its same-origin / local-request guard. The background updater still only follows stable releases, so an installed rc is replaced when the final version ships.
 
 **Consequence:** the build that has the button is the first one that has to be installed by hand; every later candidate installs from it.
+
+## D-150 — A click on a notification or a panel row opens that conversation (2026-12-26)
+
+**Decision:** three paths were landing on the bots screen without the conversation: the menu-bar panel (it pushed `/bots?bot=…&conversation=…`, but the screen reads its link once, when it mounts, so with the screen already open nothing changed), the bell (`onOpenBot(botId)` dropped the conversation) and system notifications (the plugin cannot say it was clicked). Now `navigationFor` (`lib/native-navigate.ts`) turns "open this page" into either a router push or, on the bots screen itself, the same `nexux:open-chat` event a chat link in a message fires; the bell passes the notification's conversation; and on macOS `notify_open` (status.rs) shows the notification with `mac-notification-sys`, waits for the click on its own thread, and brings Nexus to the notification's page.
+
+**Why not the plugin:** `tauri-plugin-notification` has no click callback on desktop. `notify_open` falls back to the plain notification when the system refuses (an unbundled dev build) or when 16 are already waiting (each holds a thread until the system reports a click or a dismissal).
+
+**Not covered:** Windows and Linux notifications still open the app, not the conversation: the plugin gives no click there. The clickable path needs a bundled build to be seen; `pnpm dev:native` shows plain notifications.

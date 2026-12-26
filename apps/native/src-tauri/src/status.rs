@@ -199,7 +199,14 @@ pub fn tray_open(app: AppHandle, path: Option<String>) -> Result<(), String> {
     if let Some(p) = app.get_webview_window(POPOVER) {
         let _ = p.hide();
     }
-    show_main(&app);
+    open_main_at(&app, path);
+    Ok(())
+}
+
+/// Bring the main window forward and, given a path of the app, tell the page
+/// to show it (`nexus:navigate`, see NativeStatusBridge).
+fn open_main_at(app: &AppHandle, path: Option<String>) {
+    show_main(app);
     if let (Some(path), Some(main)) = (path, app.get_webview_window("main")) {
         // Only a path of the app itself.
         if path.starts_with('/') && !path.starts_with("//") {
@@ -208,7 +215,66 @@ pub fn tray_open(app: AppHandle, path: Option<String>) -> Result<(), String> {
             ));
         }
     }
+}
+
+/// How many clickable notifications wait for a click or a dismissal; each one
+/// holds a thread until the system reports what happened to it.
+#[cfg(target_os = "macos")]
+static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(target_os = "macos")]
+const MAX_WAITING: usize = 16;
+
+/// A system notification that, when clicked, opens `path` (a conversation).
+/// The notification plugin only shows them: on macOS this one waits for the
+/// click and brings Nexus to that page. Elsewhere, or when the system refuses
+/// (an unbundled dev build), it falls back to the plain notification.
+#[tauri::command]
+pub fn notify_open(app: AppHandle, title: String, body: String, path: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::Ordering;
+        if WAITING.load(Ordering::SeqCst) < MAX_WAITING {
+            WAITING.fetch_add(1, Ordering::SeqCst);
+            let handle = app.clone();
+            let (t, b, p) = (title.clone(), body.clone(), path.clone());
+            std::thread::spawn(move || {
+                let id = handle.config().identifier.clone();
+                // The process name would otherwise pick Finder as the sender.
+                let _ = mac_notification_sys::set_application(&id);
+                let sent = mac_notification_sys::Notification::new()
+                    .title(&t)
+                    .message(&b)
+                    .wait_for_click(true)
+                    .send();
+                WAITING.fetch_sub(1, Ordering::SeqCst);
+                match sent {
+                    Ok(mac_notification_sys::NotificationResponse::Click)
+                    | Ok(mac_notification_sys::NotificationResponse::ActionButton(_)) => {
+                        dbg("notification clicked, opening its page");
+                        let h = handle.clone();
+                        let _ = handle.run_on_main_thread(move || open_main_at(&h, p));
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        // Not shown: say it the plain way instead of losing it.
+                        dbg(&format!("clickable notification failed ({e}), plain one"));
+                        plain_notification(&handle, &t, &b);
+                    }
+                }
+            });
+            return Ok(());
+        }
+    }
+    let _ = path;
+    plain_notification(&app, &title, &body);
     Ok(())
+}
+
+fn plain_notification(app: &AppHandle, title: &str, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        dbg(&format!("notification not shown: {e}"));
+    }
 }
 
 #[tauri::command]

@@ -302,6 +302,7 @@ pub fn run() {
             status::set_status,
             status::tray_open,
             status::tray_quit,
+            status::notify_open,
             preview::preview_show,
             preview::preview_hide,
             preview::preview_reload,

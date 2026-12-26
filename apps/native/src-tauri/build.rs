@@ -10,6 +10,7 @@ fn main() {
                 "set_status",
                 "tray_open",
                 "tray_quit",
+                "notify_open",
                 "preview_show",
                 "preview_hide",
                 "preview_reload",

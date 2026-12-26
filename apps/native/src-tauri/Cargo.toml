@@ -39,6 +39,9 @@ windows-sys = { version = "0.61", features = [
 # go of a child window when it is ordered out, and tauri has no call to tie it
 # again. The version tao and wry already build with.
 [target.'cfg(target_os = "macos")'.dependencies]
+# A notification you can click: the plugin shows one but cannot say it was
+# clicked (status.rs notify_open). The version tauri-plugin-notification builds with.
+mac-notification-sys = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSGraphics",
   "NSResponder",
