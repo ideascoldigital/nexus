@@ -18,6 +18,23 @@ use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuild
 const TRAY_ID: &str = "status";
 const OPEN_ID: &str = "status_open";
 const QUIT_ID: &str = "status_quit";
+const SHOW_ID: &str = "status_show";
+
+/// Best-effort line in ~/.nexux/native.log: the popover is shown from a click
+/// on the menu bar, where nothing else tells us why it did not appear.
+fn dbg(msg: &str) {
+    use std::io::Write;
+    eprintln!("[tray] {msg}");
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let path = std::path::Path::new(&home).join(".nexux").join("native.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{ts}] [tray] {msg}");
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Summary {
@@ -73,11 +90,18 @@ struct LastLevel(Mutex<String>);
 #[derive(Default)]
 struct LastHidden(Mutex<Option<Instant>>);
 
+/// When the popover was last shown. macOS can report the window as unfocused
+/// right after `show` (the app is not active yet when the menu bar is
+/// clicked); that blur must not close it.
+#[derive(Default)]
+struct ShownAt(Mutex<Option<Instant>>);
+
 /// The popover is the app's own page (/tray) in a small borderless window
 /// under the icon. It lives on the same origin as the main window.
 fn toggle_popover(app: &AppHandle, icon_x: f64, icon_bottom: f64) {
     if let Some(w) = app.get_webview_window(POPOVER) {
         if w.is_visible().unwrap_or(false) {
+            dbg("popover visible, hiding");
             let _ = w.hide();
             return;
         }
@@ -90,12 +114,20 @@ fn toggle_popover(app: &AppHandle, icon_x: f64, icon_bottom: f64) {
         .map(|t| t.elapsed() < Duration::from_millis(300))
         .unwrap_or(false);
     if recently_hidden {
+        dbg("popover hidden <300ms ago, ignoring click");
         return;
     }
-    let Some(main) = app.get_webview_window("main") else { return };
-    let Ok(url) = main.url() else { return };
+    let Some(main) = app.get_webview_window("main") else {
+        dbg("no main window");
+        return;
+    };
+    let Ok(url) = main.url() else {
+        dbg("main window has no url");
+        return;
+    };
     // Before the page is up the main window shows the bundled placeholder.
     if url.scheme() != "http" {
+        dbg(&format!("main url is {} (page not up), opening main", url.scheme()));
         show_main(app);
         return;
     }
@@ -103,13 +135,17 @@ fn toggle_popover(app: &AppHandle, icon_x: f64, icon_bottom: f64) {
     let scale = main.scale_factor().unwrap_or(1.0);
     let x = (icon_x - (POPOVER_W * scale) / 2.0).max(8.0);
     let y = icon_bottom + 4.0 * scale;
+    dbg(&format!("opening popover {target} at {x:.0},{y:.0} (scale {scale})"));
     let window = match app.get_webview_window(POPOVER) {
         Some(w) => {
             let _ = w.eval(&format!("window.location.replace({target:?})"));
             w
         }
         None => {
-            let Ok(parsed) = target.parse() else { return };
+            let Ok(parsed) = target.parse() else {
+                dbg("bad popover url");
+                return;
+            };
             let built = WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::External(parsed))
                 .inner_size(POPOVER_W, POPOVER_H)
                 .decorations(false)
@@ -119,11 +155,28 @@ fn toggle_popover(app: &AppHandle, icon_x: f64, icon_bottom: f64) {
                 .visible(false)
                 .shadow(true)
                 .build();
-            let Ok(w) = built else { return };
+            let w = match built {
+                Ok(w) => w,
+                Err(e) => {
+                    dbg(&format!("popover window build failed: {e}"));
+                    return;
+                }
+            };
             let handle = app.clone();
             let w2 = w.clone();
             w.on_window_event(move |e| {
                 if let tauri::WindowEvent::Focused(false) = e {
+                    let early = handle
+                        .state::<ShownAt>()
+                        .0
+                        .lock()
+                        .unwrap()
+                        .map(|t| t.elapsed() < Duration::from_millis(500))
+                        .unwrap_or(false);
+                    if early {
+                        dbg("popover blur right after show, ignored");
+                        return;
+                    }
                     let _ = w2.hide();
                     *handle.state::<LastHidden>().0.lock().unwrap() = Some(Instant::now());
                 }
@@ -131,8 +184,15 @@ fn toggle_popover(app: &AppHandle, icon_x: f64, icon_bottom: f64) {
             w
         }
     };
+    *app.state::<ShownAt>().0.lock().unwrap() = Some(Instant::now());
+    // A click on the menu bar does not make Nexus the active app, and a window
+    // of an inactive app is not key: activate first.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     let _ = window.set_position(PhysicalPosition::new(x, y));
-    let _ = window.show();
+    if let Err(e) = window.show() {
+        dbg(&format!("popover show failed: {e}"));
+    }
     let _ = window.set_focus();
 }
 
@@ -165,6 +225,7 @@ pub fn tray_quit(app: AppHandle) {
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(LastHidden::default());
     app.manage(LastLevel::default());
+    app.manage(ShownAt::default());
     // Left click opens the popover; the menu (Open / Quit) is the right click.
     let menu = base_menu(app)?;
     TrayIconBuilder::with_id(TRAY_ID)
@@ -182,6 +243,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             } = event
             {
                 let app = tray.app_handle();
+                dbg("left click on the tray icon");
                 let scale = app
                     .get_webview_window("main")
                     .and_then(|w| w.scale_factor().ok())
@@ -197,6 +259,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             // "Open Nexus"). Contain it.
             let id = event.id().as_ref().to_string();
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match id.as_str() {
+                SHOW_ID => show_panel_from_tray(app),
                 OPEN_ID => show_main(app),
                 QUIT_ID => app.exit(0),
                 _ => {}
@@ -206,10 +269,26 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The menu entry for the panel: anchors under the icon like a left click.
+fn show_panel_from_tray(app: &AppHandle) {
+    let Some(rect) = app.tray_by_id(TRAY_ID).and_then(|t| t.rect().ok().flatten()) else {
+        dbg("show panel: no tray rect");
+        return;
+    };
+    let scale = app
+        .get_webview_window("main")
+        .and_then(|w| w.scale_factor().ok())
+        .unwrap_or(1.0);
+    let pos = rect.position.to_physical::<f64>(scale);
+    let size = rect.size.to_physical::<f64>(scale);
+    toggle_popover(app, pos.x + size.width / 2.0, pos.y + size.height);
+}
+
 /// The right-click menu: just the two actions. What Nexus is doing is in the
 /// popover (left click).
 fn base_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(app, SHOW_ID, "Show panel", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, OPEN_ID, "Open Nexus", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, QUIT_ID, "Quit Nexus", true, None::<&str>)?)?;
@@ -239,10 +318,23 @@ pub fn set_status(app: AppHandle, summary: Summary) -> Result<(), String> {
         let _ = tray.set_icon_as_template(color.is_none());
         let _ = tray.set_icon(Some(tray_icon(color)));
     }
-    tray.set_tooltip(Some(summary.tooltip)).map_err(|e| e.to_string())?;
-    // Text beside the icon exists on macOS only; elsewhere this is a no-op.
+    // Title first, tooltip after: tray-icon resizes its click target to the
+    // button when either changes, and the button only grows to fit the title
+    // after AppKit lays it out. A target left icon-sized lets a click on the
+    // text through to the status item's own menu (Open / Quit) instead of the
+    // panel, so the tooltip is applied again once the layout has settled.
     let title = if summary.title.is_empty() { None } else { Some(summary.title) };
+    let tooltip = summary.tooltip;
+    // Text beside the icon exists on macOS only; elsewhere this is a no-op.
     let _ = tray.set_title(title);
+    tray.set_tooltip(Some(tooltip.clone())).map_err(|e| e.to_string())?;
+    let later = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        if let Some(t) = later.tray_by_id(TRAY_ID) {
+            let _ = t.set_tooltip(Some(tooltip));
+        }
+    });
     // The Dock badge. Windows has no equivalent for a plain count (it takes an
     // overlay image), so the error there is expected and ignored.
     if let Some(w) = app.get_webview_window("main") {
