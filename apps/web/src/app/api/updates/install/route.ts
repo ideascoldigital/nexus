@@ -14,6 +14,8 @@ import { NextResponse } from "next/server";
 
 import { installLatest } from "@/lib/auto-update";
 import { localRequestRejection } from "@/lib/local-request";
+import { isPrerelease } from "@/lib/semver";
+import { PRERELEASE_TAG } from "@/lib/self-update";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +37,17 @@ export async function POST(req: Request) {
   const refused = localRequestRejection(req);
   if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   // force: the user asked, so the release-build gate does not apply.
-  const state = await installLatest({ force: true });
+  // A body naming a pre-release installs that one (About → Pre-releases);
+  // an empty one is the statusbar's "install the newest stable".
+  const asked = (await req.json().catch(() => ({}))) as { tag?: unknown };
+  let tag: string | undefined;
+  if (asked.tag !== undefined) {
+    if (typeof asked.tag !== "string" || !PRERELEASE_TAG.test(asked.tag) || !isPrerelease(asked.tag)) {
+      return NextResponse.json({ error: "tag must be a pre-release tag, e.g. v0.5.50-rc.4" }, { status: 400 });
+    }
+    tag = asked.tag;
+  }
+  const state = await installLatest({ force: true, tag });
   if (state.phase === "error") {
     return NextResponse.json({ error: state.message ?? "update failed" }, { status: 502 });
   }

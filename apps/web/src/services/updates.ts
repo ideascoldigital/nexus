@@ -42,12 +42,12 @@ export async function checkPrerelease(): Promise<PrereleaseStatus | null> {
 }
 
 /** Download and install the newest release — native app only. Throws to the badge. */
-export async function installUpdate(): Promise<InstallResult> {
+export async function installUpdate(tag?: string): Promise<InstallResult> {
   // JSON content type: the route's cross-site guard (lib/local-request.ts).
   const res = await fetch("/api/updates/install", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify(tag ? { tag } : {}),
   });
   const body = (await res.json().catch(() => ({}))) as {
     error?: string;

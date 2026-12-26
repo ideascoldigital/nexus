@@ -784,6 +784,11 @@ export const settings: typeof en = {
   aboutPreNone: "Ningún pre-lanzamiento está por delante de v{version}.",
   aboutPreFound: "Salió el pre-lanzamiento {version}.",
   aboutPreDownload: "Descargar {name}",
+  aboutPreInstall: "Instalar {version}",
+  aboutPreInstalling: "Descargando e instalando…",
+  aboutPreInstalled: "{version} quedó instalada.",
+  aboutPreRestart: "Reiniciar Nexus",
+  aboutPreInstallNoteNative: "Reemplaza esta app; Nexus sigue abierta hasta que la reinicies. Para volver, instala la última versión estable. Los archivos de abajo son para instalar a mano.",
   aboutPreOthers: "Otros archivos",
   aboutPreInstallNote: "Instálalo sobre esta app o junto a ella. Para volver, descarga la última versión estable.",
   // desktop-app

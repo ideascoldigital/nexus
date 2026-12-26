@@ -1577,3 +1577,13 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Not covered:** sandbox tasks (`Task`) keep only a cost, so they are not in the usage section yet.
 
 **Also:** a click on the text beside the menu-bar icon opened the native Open / Quit menu: tray-icon sizes its click target before the button has grown to fit the title. `fit_click_target` stretches it again after the layout settles. Even so AppKit kept popping the item's own menu on clicks that reached the button, so the status item has no native menu at all: left and right click both open the panel, whose footer has Open Nexus and Quit.
+
+## D-149 — Pre-releases install from About with one click (2026-12-26)
+
+**Decision:** in the native app, About → Pre-releases has an "Install <version>" button: `POST /api/updates/install` with `{"tag": "v0.5.50-rc.4"}` downloads that pre-release's installer for this machine and installs it through the same path as the statusbar update (`installLatest({ tag })`, one run at a time, the same "installed — Restart" notice). The download links stay for a browser or a host.
+
+**Why:** the pre-release flow was "download the dmg, drag it over the app" for every candidate; the user tests one after another.
+
+**Guards:** the tag must be a pre-release name (`PRERELEASE_TAG` and `isPrerelease`; a stable tag or a path is a 400), the pre-release must be ahead of this build (the usual version comparison, so it can never downgrade), and the route keeps its same-origin / local-request guard. The background updater still only follows stable releases, so an installed rc is replaced when the final version ships.
+
+**Consequence:** the build that has the button is the first one that has to be installed by hand; every later candidate installs from it.

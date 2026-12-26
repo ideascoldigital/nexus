@@ -782,6 +782,11 @@ export const settings = {
   aboutPreNone: "No pre-release is ahead of v{version}.",
   aboutPreFound: "Pre-release {version} is out.",
   aboutPreDownload: "Download {name}",
+  aboutPreInstall: "Install {version}",
+  aboutPreInstalling: "Downloading and installing…",
+  aboutPreInstalled: "{version} is installed.",
+  aboutPreRestart: "Restart Nexus",
+  aboutPreInstallNoteNative: "It replaces this app; Nexus keeps running until you restart. To go back, install the latest stable release. The files below are for installing by hand.",
   aboutPreOthers: "Other files",
   aboutPreInstallNote: "Install it over this app, or beside it. To go back, download the latest stable release.",
   // desktop-app

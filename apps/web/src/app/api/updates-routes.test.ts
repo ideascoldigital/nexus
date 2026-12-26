@@ -291,3 +291,21 @@ test("an unresolvable tag falls back to comparing versions", async () => {
     delete process.env.NEXUX_GIT_SHA;
   }
 });
+
+test("POST /install with a tag installs only a pre-release by name, never a stable or a made-up one", async () => {
+  process.env.NEXUX_NATIVE = "1";
+  try {
+    for (const tag of ["v0.5.49", "0.1.0", "../../etc", "v1.0.0-rc.1/../x", 7, ""]) {
+      const res = await installUpdate(
+        new Request("http://127.0.0.1/api/updates/install", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ tag }),
+        }),
+      );
+      assert.equal(res.status, 400, `tag ${JSON.stringify(tag)} must be refused`);
+    }
+  } finally {
+    delete process.env.NEXUX_NATIVE;
+  }
+});
