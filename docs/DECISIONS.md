@@ -1576,4 +1576,4 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Not covered:** sandbox tasks (`Task`) keep only a cost, so they are not in the usage section yet.
 
-**Also:** a click on the text beside the menu-bar icon opened the native Open / Quit menu: tray-icon sizes its click target before the button has grown to fit the title. `fit_click_target` stretches it again after the layout settles. The right-click menu gained "Show panel".
+**Also:** a click on the text beside the menu-bar icon opened the native Open / Quit menu: tray-icon sizes its click target before the button has grown to fit the title. `fit_click_target` stretches it again after the layout settles. Even so AppKit kept popping the item's own menu on clicks that reached the button, so the status item has no native menu at all: left and right click both open the panel, whose footer has Open Nexus and Quit.

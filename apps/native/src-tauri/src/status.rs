@@ -1,5 +1,5 @@
 //! What Nexus shows outside its window: an item in the macOS menu bar (the
-//! Windows/Linux tray), its menu, and the number on the Dock icon.
+//! Windows/Linux tray), and the number on the Dock icon.
 //!
 //! The shell cannot see the database, so the page polls `/api/status-summary`
 //! and hands the result to `set_status` (apps/web `NativeStatusBridge`). The
@@ -11,14 +11,10 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 const TRAY_ID: &str = "status";
-const OPEN_ID: &str = "status_open";
-const QUIT_ID: &str = "status_quit";
-const SHOW_ID: &str = "status_show";
 
 /// Best-effort line in ~/.nexux/native.log: the popover is shown from a click
 /// on the menu bar, where nothing else tells us why it did not appear.
@@ -226,24 +222,25 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(LastHidden::default());
     app.manage(LastLevel::default());
     app.manage(ShownAt::default());
-    // Left click opens the popover; the menu (Open / Quit) is the right click.
-    let menu = base_menu(app)?;
+    // No native menu on the item: AppKit pops an item's menu on any click that
+    // reaches the status button itself (the text beside the icon, a click that
+    // slips past tray-icon's overlay), and the panel never opens. Every click,
+    // left or right, opens the panel; Open Nexus and Quit are in its footer.
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(tray_icon(None))
         .icon_as_template(true)
         .tooltip("Nexus")
-        .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
-                button: MouseButton::Left,
+                button: MouseButton::Left | MouseButton::Right,
                 button_state: MouseButtonState::Up,
                 rect,
                 ..
             } = event
             {
                 let app = tray.app_handle();
-                dbg("left click on the tray icon");
+                dbg("click on the tray icon");
                 let scale = app
                     .get_webview_window("main")
                     .and_then(|w| w.scale_factor().ok())
@@ -252,18 +249,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 let size = rect.size.to_physical::<f64>(scale);
                 toggle_popover(app, pos.x + size.width / 2.0, pos.y + size.height);
             }
-        })
-        .on_menu_event(|app, event| {
-            // This runs inside AppKit's menu action: a panic here cannot unwind
-            // through it and aborts the whole app (v0.5.47 crashed that way on
-            // "Open Nexus"). Contain it.
-            let id = event.id().as_ref().to_string();
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match id.as_str() {
-                SHOW_ID => show_panel_from_tray(app),
-                OPEN_ID => show_main(app),
-                QUIT_ID => app.exit(0),
-                _ => {}
-            }));
         })
         .build(app)?;
     Ok(())
@@ -282,32 +267,6 @@ fn fit_click_target(tray: &tauri::tray::TrayIcon) {
         let Some(target) = button.subviews().lastObject() else { return };
         target.setFrame(button.bounds());
     });
-}
-
-/// The menu entry for the panel: anchors under the icon like a left click.
-fn show_panel_from_tray(app: &AppHandle) {
-    let Some(rect) = app.tray_by_id(TRAY_ID).and_then(|t| t.rect().ok().flatten()) else {
-        dbg("show panel: no tray rect");
-        return;
-    };
-    let scale = app
-        .get_webview_window("main")
-        .and_then(|w| w.scale_factor().ok())
-        .unwrap_or(1.0);
-    let pos = rect.position.to_physical::<f64>(scale);
-    let size = rect.size.to_physical::<f64>(scale);
-    toggle_popover(app, pos.x + size.width / 2.0, pos.y + size.height);
-}
-
-/// The right-click menu: just the two actions. What Nexus is doing is in the
-/// popover (left click).
-fn base_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, SHOW_ID, "Show panel", true, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, OPEN_ID, "Open Nexus", true, None::<&str>)?)?;
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, QUIT_ID, "Quit Nexus", true, None::<&str>)?)?;
-    Ok(menu)
 }
 
 /// Called by the page every few seconds with what to show.
