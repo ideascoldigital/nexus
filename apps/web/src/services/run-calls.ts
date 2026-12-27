@@ -173,7 +173,12 @@ const POLL_MS = 15_000;
 /** Longer than any call: ElevenLabs ends them on its own well before. */
 const LISTEN_MS = 45 * 60_000;
 
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
+/** A listening call never holds the process open; a test that waits on one does. */
+const pause = (ms: number, hold: boolean) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    if (!hold) t.unref?.();
+  });
 
 /**
  * After a call: wait until ElevenLabs has its analysis, and send what the user
@@ -190,7 +195,7 @@ export async function followUpAfterCall(
   const deadline = Date.now() + (opts.maxMs ?? LISTEN_MS);
   try {
     while (Date.now() < deadline) {
-      await pause(opts.pollMs ?? POLL_MS);
+      await pause(opts.pollMs ?? POLL_MS, opts.pollMs !== undefined);
       let call: ElevenConversation;
       try {
         call = await eleven<ElevenConversation>(values.apiKey!, `/v1/convai/conversations/${encodeURIComponent(callId)}`, {}, opts.base);
