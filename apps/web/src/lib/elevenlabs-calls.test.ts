@@ -8,6 +8,9 @@ import {
   callRequest,
   callVariables,
   eventOf,
+  FOLLOW_UP_FIELD,
+  followUpOf,
+  followUpPrompt,
   pickPhoneNumber,
   readAgents,
   shouldAnnounce,
@@ -80,6 +83,38 @@ test("each bot's agent speaks as the bot, in the chosen language, and opens with
   // Renamed bot or another voice: the agent is updated.
   assert.notEqual(agentSignature("SEO", {}), agentSignature("SEO 2", {}));
   assert.notEqual(agentSignature("SEO", {}), agentSignature("SEO", { voiceId: "v1" }));
+  // It takes requests instead of sending the user to the chat, and writes them down after the call.
+  assert.doesNotMatch(es.conversation_config.agent.prompt.prompt, /reply to you in the Nexus chat/);
+  assert.match(es.conversation_config.agent.prompt.prompt, /never send them to the chat/);
+  const field = (agentSpec("SEO", {}) as { platform_settings: { data_collection: Record<string, { type: string; description: string }> } })
+    .platform_settings.data_collection[FOLLOW_UP_FIELD]!;
+  assert.equal(field.type, "string");
+  assert.match(field.description, /SEO/);
+});
+
+test("what the user asked for on a call becomes the bot's follow-up; nothing asked, nothing sent", () => {
+  const asked = (value: unknown, status = "done") => ({
+    status,
+    transcript: [
+      { role: "agent", message: "Hola, soy SEO." },
+      { role: "user", message: "Perfecto,  ahora sube el PR\n y avísame" },
+      { role: "user", message: "" },
+    ],
+    analysis: { data_collection_results: { [FOLLOW_UP_FIELD]: { value } } },
+  });
+  assert.deepEqual(followUpOf(asked("Sube el PR con los cambios y avisa al terminar.")), {
+    request: "Sube el PR con los cambios y avisa al terminar.",
+    said: ["Perfecto, ahora sube el PR y avísame"],
+  });
+  // Still being analysed, or nothing asked.
+  assert.equal(followUpOf(asked("Sube el PR", "processing")), null);
+  for (const nothing of ["", "  ", "none", "Nada.", null, undefined, 3]) assert.equal(followUpOf(asked(nothing)), null);
+  assert.equal(followUpOf({ status: "done", analysis: null }), null);
+
+  const es = followUpPrompt({ request: "Sube el PR", said: ["sube el PR"] });
+  assert.match(es, /^📞 De la llamada/);
+  assert.match(es, /\n\nSube el PR\n\nLo que te dije en la llamada:\n> sube el PR$/);
+  assert.match(followUpPrompt({ request: "Ship it", said: [] }, "en"), /^📞 From our phone call just now — please do this:\n\nShip it$/);
 });
 
 test("the number to call from: the chosen one, else the first that can call", () => {
