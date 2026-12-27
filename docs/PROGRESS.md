@@ -23,6 +23,7 @@ _Last updated: 2026-12-21._
 
 ## Milestones (timeline by PR)
 
+- **2026-12-26** — Preview opens as many tabs as needed (D-156): "+ Preview" adds another tab, each with its own page, profile and shell window (`preview_show` by instance); links and `nexux_browser` go to the tab in front. Unit-tested; the windows still want a hands-on pass in `pnpm dev:native`.
 - **2026-12-24** — The integrated browser grows (D-142): Preview gets profiles (each a cookie store of its own) and incognito, a setting for what a link out of Nexus does (system browser, ask each time, or Nexus's browser), and remote control from the chat — the `nexux_browser` tool opens, reads, clicks, types and runs scripts in it. macOS desktop app only; all optional, defaults unchanged. Unit-tested (scripts, prefs, queue, Rust helpers); the live webview path still wants a hands-on pass in `pnpm dev:native`.
 - **2026-12-22** — Releases ship the server compiled with Bun on macOS and Linux (D-141): `release-native.yml` installs Bun 1.5.0, pinned, builds with `--bun`, and starts the compiled server on an empty data folder before the draft can be published. Windows stays on Node. Bun is the compiler, so it is pinned in CI instead of waiting out D-132's month.
 - **2026-12-22** — A conversation's link is `nexus://chat/<bot>/<conversation>`, without the desktop app's changing port, and a chat shows it as a chip with the bot's and the conversation's names (spec 44); older `…/bots?bot=…` links still work and show the same way.

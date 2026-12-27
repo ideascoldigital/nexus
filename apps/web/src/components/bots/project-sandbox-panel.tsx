@@ -30,7 +30,7 @@ import {
 
 import { FileApart, FileGlyph, FilesSurface, type FileRef } from "@/components/bots/files-surface";
 import { startLocalProcesses, tailCommand, type LocalProcessView } from "@/components/bots/local-processes-strip";
-import { PreviewSurface } from "@/components/bots/preview-surface";
+import { forgetPreviewTab, PreviewSurface } from "@/components/bots/preview-surface";
 import { OPEN_PREVIEW_EVENT, type PreviewClaim } from "@/lib/preview-requests";
 import { ProcessesSurface } from "@/components/bots/processes-surface";
 import { ProjectDetailsPanel } from "@/components/bots/project-details-panel";
@@ -189,6 +189,7 @@ const tabLabel = (t: Translator<"botPanel">, tab: Tab) => {
   if (tab.title) return tab.title;
   if (tab.file) return tab.file.path.slice(tab.file.path.lastIndexOf("/") + 1);
   if (tab.kind === "terminal" && tab.n > 1) return t("surfaceTerminalN", { n: tab.n });
+  if (tab.kind === "preview" && tab.n > 1) return t("surfacePreviewN", { n: tab.n });
   const label = SURFACES.find((s) => s.kind === tab.kind)?.label;
   return label ? t(label) : tab.kind;
 };
@@ -265,17 +266,28 @@ export function ProjectSandboxPanel({
   /** A terminal opens in the sandbox when it runs, otherwise (or when asked) on this Mac. */
   const terminalPlace = (onMac?: boolean): Partial<Tab> =>
     !onMac && cwd ? { cwd, local: false } : { cwd: here ?? "", local: true };
-  const openSurface = (kind: SurfaceKind, onMac?: boolean) => {
-    // One of each, except terminals: "+ Terminal" is another shell.
-    const existing = kind === "terminal" ? null : tabs.find((t) => t.kind === kind);
-    if (existing) return setActive(existing.id);
+  /**
+   * One of each, except terminals and previews: "+ Terminal" is another shell,
+   * and "+ Preview" (or P) another browser tab — `another`; anything else that
+   * asks for Preview goes to the one already open.
+   */
+  const openSurface = (kind: SurfaceKind, onMac?: boolean, another = false): string => {
+    const many = kind === "terminal" || (kind === "preview" && another);
+    const activeTab = tabs.find((t) => t.id === active);
+    const existing = many ? null : activeTab?.kind === kind ? activeTab : tabs.filter((t) => t.kind === kind).at(-1);
+    if (existing) {
+      setActive(existing.id);
+      return existing.id;
+    }
     const tab = newTab(kind, tabs, kind === "terminal" ? terminalPlace(onMac) : {});
     setTabs([...tabs, tab]);
     setActive(tab.id);
+    return tab.id;
   };
   // Something asked for the integrated browser (a link the user sent here, or
-  // the chat driving it): this panel takes it and shows its Preview tab. Only
-  // the one that is on screen answers, so the request is not shown twice.
+  // the chat driving it): this panel takes it and shows a Preview tab — the
+  // one in front, else the last one, else a new one. Only the one that is on
+  // screen answers, so the request is not shown twice.
   const openSurfaceRef = useRef(openSurface);
   useEffect(() => {
     openSurfaceRef.current = openSurface;
@@ -283,8 +295,7 @@ export function ProjectSandboxPanel({
   useEffect(() => {
     const on = (e: Event) => {
       const { claim } = (e as CustomEvent<PreviewClaim>).detail;
-      claim();
-      openSurfaceRef.current("preview");
+      claim(openSurfaceRef.current("preview"));
     };
     window.addEventListener(OPEN_PREVIEW_EVENT, on);
     return () => window.removeEventListener(OPEN_PREVIEW_EVENT, on);
@@ -306,6 +317,7 @@ export function ProjectSandboxPanel({
     if (closing?.kind === "terminal") {
       for (const pane of paneLeaves(tabPanes(closing))) if (pane.session) endTerminalSession(pane.session);
     } else if (closing?.session) endTerminalSession(closing.session);
+    if (closing?.kind === "preview") forgetPreviewTab(projectId, id);
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
     if (active === id) setActive(rest.at(-1)?.id ?? null);
@@ -438,7 +450,7 @@ export function ProjectSandboxPanel({
       const s = SURFACES.find((x) => x.key === e.key.toUpperCase());
       if (s) {
         e.preventDefault();
-        openSurface(s.kind);
+        openSurface(s.kind, undefined, true);
       }
     };
     el.addEventListener("keydown", onKey);
@@ -523,7 +535,7 @@ export function ProjectSandboxPanel({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">
               {SURFACES.map((s) => (
-                <DropdownMenuItem key={s.kind} onClick={() => openSurface(s.kind)}>
+                <DropdownMenuItem key={s.kind} onClick={() => openSurface(s.kind, undefined, true)}>
                   <s.icon />
                   <span className="flex-1">{s.kind === "terminal" && cwd ? t("surfaceTerminalSandbox") : t(s.label)}</span>
                   <kbd className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">{s.key}</kbd>
@@ -707,18 +719,21 @@ export function ProjectSandboxPanel({
             );
           })}
         {current && activeTab?.kind === "log" && <SetupLogSurface projectId={projectId} sandbox={current} />}
-        {tabs.some((t) => t.kind === "preview") && (
-          <div className={cn("absolute inset-0", activeTab?.kind === "preview" ? "block" : "hidden")}>
-            <PreviewSurface
-              projectId={projectId}
-              sandbox={current}
-              remoteDocker={Boolean(current?.dockerHost)}
-              visible={activeTab?.kind === "preview"}
-              preferSandbox={Boolean(followSandboxId && current?.id === followSandboxId)}
-              onOpenProcesses={() => openSurface("processes")}
-            />
-          </div>
-        )}
+        {tabs
+          .filter((tab) => tab.kind === "preview")
+          .map((tab) => (
+            <div key={tab.id} className={cn("absolute inset-0", tab.id === active ? "block" : "hidden")}>
+              <PreviewSurface
+                projectId={projectId}
+                instance={tab.id}
+                sandbox={current}
+                remoteDocker={Boolean(current?.dockerHost)}
+                visible={tab.id === active}
+                preferSandbox={Boolean(followSandboxId && current?.id === followSandboxId)}
+                onOpenProcesses={() => openSurface("processes")}
+              />
+            </div>
+          ))}
       </div>
 
       {/* Where it runs, at a glance. */}

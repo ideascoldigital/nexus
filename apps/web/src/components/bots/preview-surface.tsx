@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useT } from "@/i18n/provider";
 import {
+  closeNativePreview,
   hasNativePreview,
   hideNativePreview,
   onNativePreviewNavigated,
@@ -31,7 +32,7 @@ import {
   showNativePreview,
   visiblePanelRect,
 } from "@/lib/native-preview";
-import { addProfile, browserPrefs, DEFAULT_PROFILE, INCOGNITO, removeProfile, type LinkTarget } from "@/lib/browser-prefs";
+import { addProfile, browserPrefs, cleanProfileName, DEFAULT_PROFILE, INCOGNITO, removeProfile, type LinkTarget } from "@/lib/browser-prefs";
 import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
 import { previewRequests } from "@/lib/preview-requests";
 import { cn } from "@/lib/utils";
@@ -40,25 +41,43 @@ import { openExternal, pageFrameable } from "@/services/updates";
 
 const LAST_KEY = "nexux:preview-last";
 
+const tabKey = (projectId: string, instance: string) => `${projectId}#${instance}`;
+
 // Only an app of this project comes back on its own. A site somebody looked
-// up once is not what the panel is for the next time it opens.
-function lastAddress(projectId: string): string {
+// up once is not what the panel is for the next time it opens. Each tab has
+// its own; a new tab starts where the project's last one was.
+function lastAddress(projectId: string, instance: string): string {
   try {
-    const last = (JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>)[projectId] ?? "";
+    const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
+    const last = all[tabKey(projectId, instance)] ?? all[projectId] ?? "";
     return isPublicAddress(last) ? "" : last;
   } catch {
     return "";
   }
 }
 
-function rememberAddress(projectId: string, url: string) {
+function rememberAddress(projectId: string, instance: string, url: string) {
   if (isPublicAddress(url)) return;
   try {
     const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
     all[projectId] = url;
+    all[tabKey(projectId, instance)] = url;
     localStorage.setItem(LAST_KEY, JSON.stringify(all));
   } catch {
     // Not remembered: the next visit starts from the running apps.
+  }
+}
+
+/** A Preview tab was closed: its address is not kept, and its windows close. */
+export function forgetPreviewTab(projectId: string, instance: string) {
+  void closeNativePreview(instance);
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
+    if (!(tabKey(projectId, instance) in all)) return;
+    delete all[tabKey(projectId, instance)];
+    localStorage.setItem(LAST_KEY, JSON.stringify(all));
+  } catch {
+    // Nothing to forget.
   }
 }
 
@@ -67,6 +86,7 @@ let lastTaken = 0;
 
 export function PreviewSurface({
   projectId,
+  instance,
   sandbox,
   remoteDocker,
   visible,
@@ -74,6 +94,8 @@ export function PreviewSurface({
   onOpenProcesses,
 }: {
   projectId: string;
+  /** This tab's id: each Preview tab has its own page, profile and window (D-156). */
+  instance: string;
   /** The sandbox the panel follows, when one runs. */
   sandbox: SandboxSummary | null;
   remoteDocker?: boolean;
@@ -125,7 +147,7 @@ export function PreviewSurface({
             autoStart={visible}
           />
         ) : (
-          <LocalPreview projectId={projectId} apps={apps.map((p) => ({ label: p.label, url: p.url! }))} onOpenProcesses={onOpenProcesses} />
+          <LocalPreview projectId={projectId} instance={instance} apps={apps.map((p) => ({ label: p.label, url: p.url! }))} onOpenProcesses={onOpenProcesses} />
         )}
       </div>
     </div>
@@ -134,15 +156,17 @@ export function PreviewSurface({
 
 function LocalPreview({
   projectId,
+  instance,
   apps,
   onOpenProcesses,
 }: {
   projectId: string;
+  instance: string;
   apps: { label: string; url: string }[];
   onOpenProcesses: () => void;
 }) {
   const t = useT("botPanel");
-  const [chosen, setChosen] = useState<string>(() => lastAddress(projectId));
+  const [chosen, setChosen] = useState<string>(() => lastAddress(projectId, instance));
   // Nothing chosen yet: the first app that runs is the page.
   const url = chosen || apps[0]?.url || "";
   const [typed, setTyped] = useState<string | null>(null);
@@ -151,6 +175,13 @@ function LocalPreview({
   // site can refuse — until the shell says it cannot, and the frame takes over.
   const [native, setNative] = useState(() => hasNativePreview());
   const prefs = useSyncExternalStore(browserPrefs.subscribe, browserPrefs.get, browserPrefs.getServerSnapshot);
+  // Whose cookies this tab browses with: its own, so two tabs can be signed in
+  // as two people. A new tab starts with the one picked last.
+  const [profile, setProfile] = useState(() => browserPrefs.get().profile);
+  const pickProfile = (p: string) => {
+    setProfile(p);
+    browserPrefs.set({ profile: p });
+  };
   const site = Boolean(url) && isPublicAddress(url);
   // Anywhere else a site that forbids framing leaves the frame blank without
   // a word: ask before showing it, so the panel can say why and offer the way out.
@@ -166,9 +197,9 @@ function LocalPreview({
     (next: string) => {
       setTyped(null);
       setChosen(next);
-      rememberAddress(projectId, next);
+      rememberAddress(projectId, instance, next);
     },
-    [projectId],
+    [projectId, instance],
   );
 
   const go = (raw: string) => {
@@ -177,24 +208,30 @@ function LocalPreview({
     setTyped(null);
     if (next === url) setReloads((n) => n + 1);
     setChosen(next);
-    rememberAddress(projectId, next);
+    rememberAddress(projectId, instance, next);
   };
 
   // Asked from outside (a link the user sent here, or the chat driving the
-  // browser): go there, in the profile it names. Each request once.
-  const request = useSyncExternalStore(previewRequests.subscribe, previewRequests.get, () => null);
+  // browser): go there, in the profile it names. Each request once, and only
+  // in the tab the panel picked for it.
+  const asked = useSyncExternalStore(previewRequests.subscribe, previewRequests.get, () => null);
+  const request = asked && (asked.target ?? "") === instance ? asked : null;
   const [taken, setTaken] = useState(lastTaken);
   if (request && request.nonce > taken) {
     setTaken(request.nonce);
     go(request.url);
+    if (request.profile !== undefined) {
+      const named = request.profile === DEFAULT_PROFILE || request.profile === INCOGNITO ? request.profile : cleanProfileName(request.profile);
+      if (named !== null) setProfile(named);
+    }
   }
+  // The profile it named is also the one the next tab starts with.
   useEffect(() => {
     if (!request || request.nonce <= lastTaken) return;
     lastTaken = request.nonce;
-    if (request.profile !== undefined && request.profile !== browserPrefs.get().profile) {
-      if (request.profile === DEFAULT_PROFILE || request.profile === INCOGNITO) browserPrefs.set({ profile: request.profile });
-      else addProfile(request.profile);
-    }
+    if (request.profile === undefined) return;
+    if (request.profile === DEFAULT_PROFILE || request.profile === INCOGNITO) browserPrefs.set({ profile: request.profile });
+    else addProfile(request.profile);
   }, [request]);
 
   return (
@@ -208,7 +245,7 @@ function LocalPreview({
           placeholder="localhost:3000"
           className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring"
         />
-        {native && <ProfileMenu prefs={prefs} />}
+        {native && <ProfileMenu prefs={prefs} profile={profile} onPick={pickProfile} onMade={setProfile} />}
         <Button size="icon-sm" variant="ghost" className="rounded-md" disabled={!url} onClick={() => setReloads((n) => n + 1)} title={t("previewReload")} aria-label={t("previewReload")}>
           <RotateCw className="h-3.5 w-3.5" />
         </Button>
@@ -244,7 +281,7 @@ function LocalPreview({
       )}
       <div className="relative min-h-0 flex-1">
         {site && native ? (
-          <NativePage url={url} profile={prefs.profile} reloads={reloads} onNavigated={navigated} onUnavailable={() => setNative(false)} />
+          <NativePage url={url} instance={instance} profile={profile} reloads={reloads} onNavigated={navigated} onUnavailable={() => setNative(false)} />
         ) : url && refused ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
             <p className="max-w-80">{t("previewRefused", { site: new URL(url).hostname })}</p>
@@ -282,12 +319,15 @@ function LocalPreview({
  */
 function NativePage({
   url,
+  instance,
   profile,
   reloads,
   onNavigated,
   onUnavailable,
 }: {
   url: string;
+  /** The tab whose window this is. */
+  instance: string;
   /** "" the app's own cookies, "incognito", or a profile's name. */
   profile: string;
   reloads: number;
@@ -305,10 +345,10 @@ function NativePage({
   useEffect(() => {
     if (reloads === seen.current) return;
     seen.current = reloads;
-    void reloadNativePreview();
-  }, [reloads]);
+    void reloadNativePreview(instance);
+  }, [reloads, instance]);
 
-  useEffect(() => onNativePreviewNavigated(onNavigated), [onNavigated]);
+  useEffect(() => onNativePreviewNavigated(instance, onNavigated), [instance, onNavigated]);
 
   useEffect(() => {
     let last: string | null = null;
@@ -321,8 +361,8 @@ function NativePage({
       const key = rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : "";
       if (key === last) return;
       last = key;
-      if (!rect) return void hideNativePreview();
-      showNativePreview(url, rect, profile).then(
+      if (!rect) return void hideNativePreview(instance);
+      showNativePreview(url, rect, profile, instance).then(
         () => {
           shown = true;
         },
@@ -338,9 +378,9 @@ function NativePage({
     return () => {
       stopped = true;
       clearInterval(timer);
-      void hideNativePreview();
+      void hideNativePreview(instance);
     };
-  }, [url, profile]);
+  }, [url, profile, instance]);
 
   // Pinned to the panel's box rather than sized in percent: the window goes
   // exactly where this is. Clear of the left edge, where the panel's resize
@@ -354,12 +394,23 @@ function NativePage({
  * Optional both ways: the first is the app's own store, the second the
  * system's browser, until someone picks otherwise.
  */
-function ProfileMenu({ prefs }: { prefs: ReturnType<typeof browserPrefs.get> }) {
+function ProfileMenu({
+  prefs,
+  profile,
+  onPick,
+  onMade,
+}: {
+  prefs: ReturnType<typeof browserPrefs.get>;
+  /** This tab's. */
+  profile: string;
+  onPick: (profile: string) => void;
+  onMade: (profile: string) => void;
+}) {
   const t = useT("browser");
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
-  const incognito = prefs.profile === INCOGNITO;
-  const label = incognito ? t("incognito") : prefs.profile || t("profileDefault");
+  const incognito = profile === INCOGNITO;
+  const label = incognito ? t("incognito") : profile || t("profileDefault");
   const links: { id: LinkTarget; label: string }[] = [
     { id: "system", label: t("linksSystem") },
     { id: "ask", label: t("linksAsk") },
@@ -386,10 +437,10 @@ function ProfileMenu({ prefs }: { prefs: ReturnType<typeof browserPrefs.get> }) 
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t("profilesLabel")}</DropdownMenuLabel>
             {[DEFAULT_PROFILE, ...prefs.profiles].map((p) => (
-              <DropdownMenuItem key={p || "default"} onClick={() => browserPrefs.set({ profile: p })}>
+              <DropdownMenuItem key={p || "default"} onClick={() => onPick(p)}>
                 <span className="min-w-0 flex-1 truncate">{p || t("profileDefault")}</span>
-                {prefs.profile === p && <Check className="h-3.5 w-3.5" />}
-                {p && prefs.profile !== p && (
+                {profile === p && <Check className="h-3.5 w-3.5" />}
+                {p && profile !== p && (
                   <button
                     type="button"
                     className="text-[10.5px] text-muted-foreground hover:text-foreground"
@@ -403,7 +454,7 @@ function ProfileMenu({ prefs }: { prefs: ReturnType<typeof browserPrefs.get> }) 
                 )}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem onClick={() => browserPrefs.set({ profile: INCOGNITO })}>
+            <DropdownMenuItem onClick={() => onPick(INCOGNITO)}>
               <VenetianMask className="h-3.5 w-3.5" />
               <span className="min-w-0 flex-1 truncate">{t("incognito")}</span>
               {incognito && <Check className="h-3.5 w-3.5" />}
@@ -427,7 +478,9 @@ function ProfileMenu({ prefs }: { prefs: ReturnType<typeof browserPrefs.get> }) 
           className="absolute top-10 right-2 z-10 flex gap-1 rounded-md border border-border bg-popover p-1.5 shadow-md"
           onSubmit={(e) => {
             e.preventDefault();
-            if (addProfile(name)) {
+            const made = addProfile(name);
+            if (made) {
+              onMade(made);
               setName("");
               setNaming(false);
             }

@@ -75,18 +75,35 @@ function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   return result;
 }
 
-/** Open it, send it somewhere else, or move it: whichever of the three changed. */
-export const showNativePreview = (url: string, rect: PanelRect, profile = "") =>
-  call("preview_show", { url, ...rect, profile });
-export const hideNativePreview = () => call("preview_hide").catch(() => undefined);
-export const reloadNativePreview = () => call("preview_reload").catch(() => undefined);
+// Each Preview tab is an *instance* with windows of its own (D-156): it shows,
+// hides, reloads and closes by its id, so two tabs never share a page.
 
-/** The shell says where the visitor navigated, so the address bar can follow. */
-export function onNativePreviewNavigated(listener: (url: string) => void): () => void {
-  const w = window as unknown as { __nexuxPreviewAt?: (url: string) => void };
-  w.__nexuxPreviewAt = listener;
+/** Open it, send it somewhere else, or move it: whichever of the three changed. */
+export const showNativePreview = (url: string, rect: PanelRect, profile = "", instance = "") =>
+  call("preview_show", { url, ...rect, profile, instance });
+/** Off the screen, its page still loaded: one instance's, or every one's. */
+export const hideNativePreview = (instance?: string) =>
+  call("preview_hide", instance === undefined ? {} : { instance }).catch(() => undefined);
+/** Its tab was closed: its windows go too. */
+export const closeNativePreview = (instance: string) => call("preview_hide", { instance, close: true }).catch(() => undefined);
+/** One instance's page again, or (none named) the one shown last. */
+export const reloadNativePreview = (instance?: string) =>
+  call("preview_reload", instance === undefined ? {} : { instance }).catch(() => undefined);
+
+type Navigated = (url: string) => void;
+const navigatedListeners = new Map<string, Navigated>();
+let lastNavigated: Navigated | null = null;
+
+/** The shell says where the visitor of an instance navigated, so its address bar can follow. */
+export function onNativePreviewNavigated(instance: string, listener: Navigated): () => void {
+  const w = window as unknown as { __nexuxPreviewAt?: (url: string, instance?: string) => void };
+  navigatedListeners.set(instance, listener);
+  lastNavigated = listener;
+  // An older shell names no instance: the tab that listened last takes it.
+  w.__nexuxPreviewAt = (url, from) => (from === undefined ? lastNavigated : navigatedListeners.get(from))?.(url);
   return () => {
-    if (w.__nexuxPreviewAt === listener) delete w.__nexuxPreviewAt;
+    if (navigatedListeners.get(instance) === listener) navigatedListeners.delete(instance);
+    if (lastNavigated === listener) lastNavigated = [...navigatedListeners.values()].at(-1) ?? null;
   };
 }
 

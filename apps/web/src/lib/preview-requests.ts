@@ -11,6 +11,8 @@ export type PreviewRequest = {
   url: string;
   /** "" the default profile, "incognito", or a name; undefined keeps the panel's own. */
   profile?: string;
+  /** The Preview tab that takes it (D-156): the panel that claimed it picks one. */
+  target?: string;
 };
 
 let current: PreviewRequest | null = null;
@@ -30,17 +32,29 @@ export const previewRequests = {
  * on screen to take it (the caller falls back to the system's browser).
  */
 export function requestPreview(url: string, profile?: string): boolean {
-  const request = { nonce: ++nonce, url, profile };
+  let target: string | undefined;
   let claimed = false;
-  // The project's panel listens for this one, to open its Preview tab.
-  window.dispatchEvent(new CustomEvent<PreviewClaim>(OPEN_PREVIEW_EVENT, { detail: { request, claim: () => (claimed = true) } }));
+  const request: PreviewRequest = { nonce: ++nonce, url, profile };
+  // The project's panel listens for this one, to open one of its Preview tabs.
+  window.dispatchEvent(
+    new CustomEvent<PreviewClaim>(OPEN_PREVIEW_EVENT, {
+      detail: {
+        request,
+        claim: (tab) => {
+          claimed = true;
+          target = tab;
+        },
+      },
+    }),
+  );
   if (!claimed) return false;
-  current = request;
+  current = { ...request, target };
   listeners.forEach((l) => l());
   return true;
 }
 
-export type PreviewClaim = { request: PreviewRequest; claim: () => void };
+/** `claim(tab)`: this panel takes it, in the Preview tab of that id. */
+export type PreviewClaim = { request: PreviewRequest; claim: (tab?: string) => void };
 
 export const OPEN_PREVIEW_EVENT = "nexux:open-preview";
 

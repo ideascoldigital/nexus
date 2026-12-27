@@ -102,6 +102,7 @@ export const botPanel = {
   surfaceTerminalN: "Terminal {n}",
   surfaceFiles: "Files",
   surfacePreview: "Preview",
+  surfacePreviewN: "Preview {n}",
   surfacePullRequests: "Pull requests",
   surfaceSettings: "Settings",
   surfaceTerminalSandbox: "Terminal in the sandbox",
