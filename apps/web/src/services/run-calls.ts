@@ -23,7 +23,11 @@ import {
   rulesFor,
   type BotCallRules,
   CALLS_CONNECTOR_ID,
+  callLanguage,
+  callOver,
   ELEVENLABS_API,
+  followUpOf,
+  followUpPrompt,
   pickPhoneNumber,
   readAgents,
   shouldAnnounce,
@@ -31,6 +35,7 @@ import {
   voiceSampleText,
   type AgentMap,
   type CallContext,
+  type ElevenConversation,
   type ElevenPhone,
   type ElevenVoice,
 } from "@/lib/elevenlabs-calls";
@@ -160,8 +165,70 @@ export async function placeCall(
   }
 }
 
+export type FollowUpTarget = { botId: string; conversationId: string | null };
+type Enqueue = (botId: string, prompt: string, opts: { hold?: boolean; conversationId?: string | null }) => Promise<unknown>;
+export type FollowUpOptions = { base?: string; pollMs?: number; maxMs?: number; enqueue?: Enqueue };
+
+const POLL_MS = 15_000;
+/** Longer than any call: ElevenLabs ends them on its own well before. */
+const LISTEN_MS = 45 * 60_000;
+
+/** A listening call never holds the process open; a test that waits on one does. */
+const pause = (ms: number, hold: boolean) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    if (!hold) t.unref?.();
+  });
+
+/**
+ * After a call: wait until ElevenLabs has its analysis, and send what the user
+ * asked for (if anything) to the bot's chat as their follow-up — the
+ * conversation the call came from. Resolves with the prompt sent, or null.
+ * Never throws: a missing follow-up is logged.
+ */
+export async function followUpAfterCall(
+  values: Record<string, string>,
+  callId: string,
+  target: FollowUpTarget,
+  opts: FollowUpOptions = {},
+): Promise<string | null> {
+  const deadline = Date.now() + (opts.maxMs ?? LISTEN_MS);
+  try {
+    while (Date.now() < deadline) {
+      await pause(opts.pollMs ?? POLL_MS, opts.pollMs !== undefined);
+      let call: ElevenConversation;
+      try {
+        call = await eleven<ElevenConversation>(values.apiKey!, `/v1/convai/conversations/${encodeURIComponent(callId)}`, {}, opts.base);
+      } catch (err) {
+        // Not there yet right after it is placed, or a hiccup: ask again.
+        console.warn(`[calls] waiting for call ${callId}: ${err instanceof Error ? err.message : err}`);
+        continue;
+      }
+      if (!callOver(call)) continue;
+      const asked = followUpOf(call);
+      if (!asked) return null;
+      const prompt = followUpPrompt(asked, callLanguage(values));
+      const enqueue = opts.enqueue ?? (await import("@/lib/bot-manager")).enqueueBotPrompt;
+      await enqueue(target.botId, prompt, { hold: true, conversationId: target.conversationId });
+      console.log(`[calls] sent what the user asked on the call to their chat`);
+      return prompt;
+    }
+    console.warn(`[calls] gave up waiting for call ${callId} to end`);
+  } catch (err) {
+    console.warn(`[calls] could not send the call's follow-up: ${err instanceof Error ? err.message : err}`);
+  }
+  return null;
+}
+
+function listenForFollowUp(values: Record<string, string>, out: CallOutcome, target: FollowUpTarget, opts?: FollowUpOptions): void {
+  if (out.ok && out.conversationId) void followUpAfterCall(values, out.conversationId, target, opts);
+}
+
 /** A run just ended: call the user if it earns a call. */
-export async function callForRun(runId: string, opts: { base?: string; now?: number } = {}): Promise<CallOutcome | null> {
+export async function callForRun(
+  runId: string,
+  opts: { base?: string; now?: number; followUp?: FollowUpOptions } = {},
+): Promise<CallOutcome | null> {
   try {
     const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
     if (!cfg) return null;
@@ -176,6 +243,7 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
         finishedAt: true,
         durationMs: true,
         botId: true,
+        conversationId: true,
         bot: { select: { name: true, project: { select: { name: true } } } },
       },
     });
@@ -201,8 +269,10 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
       },
       opts.base,
     );
-    if (out.ok) console.log(`[calls] called about ${run.bot.name} (${decision.event})`);
-    else console.warn(`[calls] could not call about ${run.bot.name}: ${out.error}`);
+    if (out.ok) {
+      console.log(`[calls] called about ${run.bot.name} (${decision.event})`);
+      listenForFollowUp(cfg.values, out, { botId: run.botId, conversationId: run.conversationId }, opts.followUp);
+    } else console.warn(`[calls] could not call about ${run.bot.name}: ${out.error}`);
     return out;
   } catch (err) {
     console.warn("[calls] skipped:", err instanceof Error ? err.message : err);
@@ -215,7 +285,11 @@ export async function callForRun(runId: string, opts: { base?: string; now?: num
  * ("call me when the deploy is done"), or something is worth a call. Says it
  * with the bot's voice agent, at most once a minute per bot.
  */
-export async function callFromBot(botId: string, message: string, opts: { base?: string; now?: number } = {}): Promise<CallOutcome> {
+export async function callFromBot(
+  botId: string,
+  message: string,
+  opts: { base?: string; now?: number; followUp?: FollowUpOptions } = {},
+): Promise<CallOutcome> {
   const text = message.replace(/\s+/g, " ").trim();
   if (!text) return { ok: false, error: "Say what the call is about (message)." };
   const cfg = await connectorConfig(CALLS_CONNECTOR_ID);
@@ -233,8 +307,12 @@ export async function callFromBot(botId: string, message: string, opts: { base?:
   botCalledAt.set(botId, now);
   lastCallAt = now;
   const out = await placeCall(cfg.values, bot, { botName: bot.name, projectName: bot.project?.name ?? null, event: "message", summary: text.slice(0, 600) }, opts.base);
-  if (out.ok) console.log(`[calls] ${bot.name} called the user`);
-  else console.warn(`[calls] ${bot.name} could not call: ${out.error}`);
+  if (out.ok) {
+    console.log(`[calls] ${bot.name} called the user`);
+    // What the user asks for goes back to the conversation whose task made the call.
+    const task = await prisma.botRun.findFirst({ where: { botId, status: "running" }, orderBy: { startedAt: "desc" }, select: { conversationId: true } });
+    listenForFollowUp(cfg.values, out, { botId, conversationId: task?.conversationId ?? null }, opts.followUp);
+  } else console.warn(`[calls] ${bot.name} could not call: ${out.error}`);
   return out;
 }
 
@@ -271,12 +349,14 @@ export async function testCall(base?: string): Promise<CallOutcome> {
   if (!cfg) return { ok: false, error: "Save the call settings first." };
   const first = cfg.botIds?.length ? await prisma.bot.findFirst({ where: { id: { in: cfg.botIds } }, select: { id: true, name: true } }) : null;
   const bot = first ?? { id: "nexus", name: "Nexus" };
-  return placeCall(
+  const out = await placeCall(
     cfg.values,
     bot,
     { botName: bot.name, event: "finished", summary: "Esta es una llamada de prueba de Nexus. This is a test call from Nexus." },
     base,
   );
+  if (first) listenForFollowUp(cfg.values, out, { botId: first.id, conversationId: null });
+  return out;
 }
 
 /** The key a settings request means: the one just typed, else the saved one. */

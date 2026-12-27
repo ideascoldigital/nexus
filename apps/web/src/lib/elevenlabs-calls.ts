@@ -322,8 +322,9 @@ export function agentSpec(botName: string, values: Record<string, string>): Reco
     "- project: {{nexus_project}}",
     "- summary: {{nexus_summary}}",
     `Speak ${es ? "Spanish" : `the language with code "${lang}"`}, briefly and warmly, like a colleague.`,
-    "Answer only from what is above. If they ask for more detail or want something done, tell them to reply to you in the Nexus chat, where you will pick it up.",
-    "When they have no more questions, say goodbye and end the call.",
+    "Answer questions only from what is above. When you don't know, say so and offer to ask it in Nexus.",
+    `When they ask you to do something, change something, or give instructions or feedback: never send them to the chat to type it. Say back in one sentence what you understood, ask one short question only when something essential is missing, and tell them you'll take it to Nexus as soon as you hang up and get on it. Never say it is already done.`,
+    "When they have nothing else, say goodbye and end the call.",
   ].join("\n");
   return {
     name: `Nexus · ${botName}`.slice(0, 120),
@@ -332,12 +333,69 @@ export function agentSpec(botName: string, values: Record<string, string>): Reco
       agent: { first_message: first, language: lang, prompt: { prompt } },
       tts: { model_id: AGENT_TTS_MODEL, ...(values.voiceId ? { voice_id: values.voiceId } : {}) },
     },
+    // Read after the call: what the user asked for, sent to the bot's chat as a follow-up.
+    platform_settings: {
+      data_collection: {
+        [FOLLOW_UP_FIELD]: {
+          type: "string",
+          description:
+            `Everything the user asked ${botName} to do, change, check or remember during this call, written as one clear instruction to ${botName}, in the language the user spoke, with every detail they gave (names, numbers, files, deadlines). Leave it empty when they asked for nothing: they only listened, asked questions, thanked or said goodbye.`,
+        },
+      },
+    },
   };
 }
 
 /** A signature of what the agent is made from, to update it when that changes. */
 export function agentSignature(botName: string, values: Record<string, string>): string {
-  return JSON.stringify([botName, callLanguage(values), values.voiceId ?? "", 2]);
+  return JSON.stringify([botName, callLanguage(values), values.voiceId ?? "", 3]);
+}
+
+/** The analysis field each agent fills after a call: what the user asked the bot for. */
+export const FOLLOW_UP_FIELD = "nexus_follow_up";
+
+export type ElevenConversation = {
+  status?: string;
+  transcript?: { role?: string; message?: string | null }[];
+  analysis?: { data_collection_results?: Record<string, { value?: unknown }> } | null;
+};
+
+/** ElevenLabs is done with the call (and its analysis), or it never connected. */
+export const callOver = (c: ElevenConversation) => c.status === "done" || c.status === "failed";
+
+const NOTHING = /^(none|n\/a|null|nothing|ninguna?|nada|-|empty|vac[ií]o)\.?$/i;
+
+/**
+ * What the user asked for on a finished call — the agent's analysis, with
+ * their own words to check it against — or null when they asked for nothing.
+ */
+export function followUpOf(c: ElevenConversation): { request: string; said: string[] } | null {
+  if (c.status !== "done") return null;
+  const raw = c.analysis?.data_collection_results?.[FOLLOW_UP_FIELD]?.value;
+  const request = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (!request || NOTHING.test(request)) return null;
+  const said = (c.transcript ?? [])
+    .filter((t) => t.role === "user" && t.message?.trim())
+    .map((t) => t.message!.replace(/\s+/g, " ").trim());
+  return { request: request.slice(0, 2000), said };
+}
+
+/** The follow-up the bot gets in its chat: the request, then what the user said, word for word. */
+export function followUpPrompt(f: { request: string; said: string[] }, language = "es"): string {
+  const es = language.toLowerCase().startsWith("es");
+  const words: string[] = [];
+  let size = 0;
+  for (const line of f.said) {
+    if (size + line.length > 3000) break;
+    words.push(`> ${line}`);
+    size += line.length;
+  }
+  return [
+    es ? "📞 De la llamada que acabamos de tener — haz esto:" : "📞 From our phone call just now — please do this:",
+    "",
+    f.request,
+    ...(words.length ? ["", es ? "Lo que te dije en la llamada:" : "What I said on the call:", ...words] : []),
+  ].join("\n");
 }
 
 export type ElevenPhone = { phone_number_id: string; phone_number?: string; label?: string; provider?: string };

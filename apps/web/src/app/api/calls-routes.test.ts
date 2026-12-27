@@ -11,7 +11,7 @@ import { DELETE as disconnect, PATCH as patch, PUT as put } from "./connectors/[
 import { POST as testRoute } from "./connectors/[id]/test/route";
 import { POST as voicesRoute } from "./connectors/[id]/voices/route";
 import { POST as sampleRoute } from "./connectors/[id]/voices/sample/route";
-import { callForRun, resetCallCooldown } from "@/services/run-calls";
+import { callForRun, followUpAfterCall, resetCallCooldown } from "@/services/run-calls";
 import { POST as botCallRoute } from "./bots/[botId]/call/route";
 import { GET as getRules, PUT as putRules } from "./bots/[botId]/call-rules/route";
 import { grantVault, revokeVault } from "@/lib/bot-vault-access";
@@ -23,6 +23,7 @@ const seen: Seen[] = [];
 let phones: unknown[] = [{ phone_number_id: "phnum_1", phone_number: "+15550100", provider: "twilio" }];
 let agentCount = 0;
 let callFails = false;
+let conversation: Record<string, unknown> = { status: "done", analysis: null };
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
@@ -49,6 +50,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (url.includes("/v1/text-to-speech/")) return new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: 200, headers: { "content-type": "audio/mpeg" } });
     if (url.endsWith("/v1/convai/agents/create")) return json(200, { agent_id: `agent_${++agentCount}` });
     if (url.includes("/v1/convai/agents/")) return json(200, {});
+    if (url.includes("/v1/convai/conversations/")) return json(200, conversation);
     if (url.endsWith("/outbound-call")) {
       return callFails ? json(422, { detail: [{ msg: "to_number is not valid" }] }) : json(200, { success: true, conversation_id: "conv_1" });
     }
@@ -73,6 +75,7 @@ beforeEach(async () => {
   seen.length = 0;
   phones = [{ phone_number_id: "phnum_1", phone_number: "+15550100", provider: "twilio" }];
   callFails = false;
+  conversation = { status: "done", analysis: null };
   resetCallCooldown();
   resetMessageCooldown();
   await prisma.connector.deleteMany({});
@@ -292,4 +295,50 @@ test("a bot's own rules: off means only its own calls, custom overrides the gene
   assert.equal((await putRules(rules({ auto: "sometimes" }), botParams(seo.id))).status, 400);
   const foreign = new NextRequest("http://localhost:3100/r", { method: "PUT", body: "{}", headers: { "content-type": "text/plain", host: "localhost:3100" } });
   assert.equal((await putRules(foreign, botParams(seo.id))).status, 403);
+});
+
+test("what the user asks on the call goes to the conversation the call came from, once the call is analysed", async () => {
+  await put(req("/c", "PUT", { values: calls }), params("elevenlabs-calls"));
+  const seo = await prisma.bot.create({ data: { name: "SEO" } });
+  const chat = await prisma.botConversation.create({ data: { botId: seo.id } });
+  const run = await finishedRun(seo);
+  await prisma.botRun.update({ where: { id: run.id }, data: { conversationId: chat.id } });
+
+  // In progress first, then done with the analysis.
+  conversation = { status: "in-progress" };
+  let polls = 0;
+  const sent = new Promise<{ botId: string; prompt: string; opts: { hold?: boolean; conversationId?: string | null } }>((resolve) => {
+    void callForRun(run.id, {
+      followUp: {
+        pollMs: 1,
+        enqueue: async (botId, prompt, opts) => resolve({ botId, prompt, opts }),
+      },
+    });
+  });
+  const ready = setInterval(() => {
+    if (seen.some((s) => s.url.includes("/conversations/conv_1")) && ++polls > 1) {
+      conversation = {
+        status: "done",
+        transcript: [{ role: "user", message: "Sí, ahora publica el reporte" }],
+        analysis: { data_collection_results: { nexus_follow_up: { value: "Publica el reporte de la auditoría." } } },
+      };
+      clearInterval(ready);
+    }
+  }, 1);
+  const got = await sent;
+  assert.equal(got.botId, seo.id);
+  assert.deepEqual(got.opts, { hold: true, conversationId: chat.id });
+  assert.match(got.prompt, /Publica el reporte de la auditoría\./);
+  assert.match(got.prompt, /> Sí, ahora publica el reporte/);
+  assert.ok(seen.every((s) => !s.url.includes("/conversations/") || s.key === "sk_test"));
+
+  // A call where the user asked for nothing sends nothing.
+  conversation = { status: "done", analysis: { data_collection_results: { nexus_follow_up: { value: "" } } } };
+  let enqueued = 0;
+  const none = await followUpAfterCall({ apiKey: "sk_test" }, "conv_2", { botId: seo.id, conversationId: null }, {
+    pollMs: 1,
+    enqueue: async () => void enqueued++,
+  });
+  assert.equal(none, null);
+  assert.equal(enqueued, 0);
 });
