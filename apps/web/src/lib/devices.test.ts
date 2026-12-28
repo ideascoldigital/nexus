@@ -11,6 +11,7 @@ import {
   isUdid,
   logPredicate,
   normalize,
+  ownNode,
   parseSimctlDevices,
   runtimeName,
   screenText,
@@ -203,4 +204,9 @@ test("the app in front comes after serve-sim clears it; none is the home screen"
   assert.equal(frontApp([clear], false), undefined);
   assert.deepEqual(frontApp([clear, app], false), app.data);
   assert.equal(frontApp([clear], true), null);
+});
+
+test("serve-sim's CLI runs on Nexus's own node, never on a Bun-built Nexus", () => {
+  assert.equal(ownNode({}, "/Applications/Nexus.app/Contents/MacOS/node"), "/Applications/Nexus.app/Contents/MacOS/node");
+  assert.equal(ownNode({ bun: "1.5.0" }, "/Applications/Nexus.app/Contents/MacOS/nexus-server"), null);
 });

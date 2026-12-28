@@ -235,8 +235,8 @@ export function flowAllowed(file: string, roots: string[]): boolean {
   return roots.map((r) => path.resolve(r)).some((root) => resolved === root || resolved.startsWith(root + path.sep));
 }
 
-/** The user's login shell, so maestro (in ~/.maestro/bin) and Java are on PATH as in their terminal. */
-function loginShell(): string {
+/** The user's login shell, so maestro (in ~/.maestro/bin), Java and node are on PATH as in their terminal. */
+export function loginShell(): string {
   const shell = process.env.SHELL;
   return shell && fs.existsSync(shell) ? shell : "/bin/zsh";
 }

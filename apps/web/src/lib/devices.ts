@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 
 import { getConfig } from "@nexux/config";
 
-import { applySetting, DeviceTestError, recordingNow, runFlow, startRecording, stopRecording } from "@/lib/device-testing";
+import { applySetting, DeviceTestError, loginShell, recordingNow, runFlow, startRecording, stopRecording } from "@/lib/device-testing";
 import { fnpmPath, fnpmVersion, versionAtLeast } from "@/lib/fnpm";
 import { isAlive, listLocalProcesses, startLocalProcess, stopLocalProcess, type LocalProcessView } from "@/lib/local-processes";
 
@@ -368,9 +368,37 @@ function serveSimScript(): string {
   return found;
 }
 
+/**
+ * Nexus's own runtime when it is a Node command line; null under Bun. A release
+ * built with Bun (D-141) is one executable whose command line is Nexus's server,
+ * not `node <script>`: serve-sim's CLI run on it would start a second Nexus. Pure.
+ */
+export function ownNode(versions: Record<string, string | undefined>, execPath: string): string | null {
+  return versions.bun ? null : execPath;
+}
+
+let nodeFound: string | null = null;
+
+/** The node serve-sim's CLI runs on: Nexus's own, or else the user's (the one their login shell finds, as the stream's). */
+async function serveSimNode(): Promise<string> {
+  const own = ownNode(process.versions, process.execPath);
+  if (own) return own;
+  if (nodeFound && fs.existsSync(nodeFound)) return nodeFound;
+  let found = "";
+  try {
+    const { stdout } = await execFileP(loginShell(), ["-l", "-c", "command -v node"], { timeout: 15_000 });
+    found = stdout.trim().split("\n").pop()?.trim() ?? "";
+  } catch {
+    // Not found: said below.
+  }
+  if (!found.startsWith("/") || !fs.existsSync(found)) throw new DeviceError("The phone's controls need Node.js on this Mac (serve-sim runs on it), and none is on the PATH.");
+  nodeFound = found;
+  return found;
+}
+
 async function serveSim(args: string[]): Promise<string> {
   try {
-    const { stdout } = await execFileP(process.execPath, [serveSimScript(), ...args], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
+    const { stdout } = await execFileP(await serveSimNode(), [serveSimScript(), ...args], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
     return stdout;
   } catch (err) {
     if (err instanceof DeviceError) throw err;
