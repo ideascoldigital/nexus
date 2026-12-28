@@ -129,8 +129,10 @@ export function homeView(scope: ChatScope, chattingWith: string | null = null, t
   const note = !scope
     ? "This chat sees every project."
     : scope.size === 1
-      ? "This chat is linked to one project — to see them all, save its id as the global Telegram Chat ID in Nexus Settings."
-      : `This chat is shared by ${scope.size} projects.`;
+      ? [...scope][0].startsWith("bot:")
+        ? "This group is one bot's: just write here and it goes to that bot."
+        : "This group is one project's: just write here and it goes to that project's chat."
+      : `This chat is shared by ${scope.size} projects or bots.`;
   const keyboard: Button[][] = [
     [{ text: "💬 Sessions", callback_data: "nx:s" }, { text: "✍️ Ask", callback_data: "nx:p" }],
     [{ text: "📋 Tasks", callback_data: "nx:t" }, { text: "🖥 Sandboxes & apps", callback_data: "nx:b" }],
@@ -178,9 +180,11 @@ const BOT_LIMIT = 6;
 
 /** Bots with a computer of their own that spoke most recently (the global chat only). */
 async function recentBots(scope: ChatScope) {
-  if (scope) return [];
+  // A group sees the bots it belongs to; the main chat, all of them.
+  const own = scope ? [...scope].filter((e) => e.startsWith("bot:")).map((e) => e.slice(4)) : null;
+  if (own && own.length === 0) return [];
   const bots = await prisma.bot.findMany({
-    where: { projectId: null },
+    where: { projectId: null, ...(own ? { id: { in: own } } : {}) },
     select: { id: true, name: true, runs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, needsInput: true, createdAt: true } } },
   });
   return bots
@@ -260,7 +264,7 @@ export async function botDetailView(scope: ChatScope, botId: string, topics = fa
       runs: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, needsInput: true, result: true, error: true } },
     },
   });
-  if (!bot || bot.projectId !== null || !inScope(scope, null)) return null;
+  if (!bot || bot.projectId !== null || !botInScope(scope, botId)) return null;
   const run = bot.runs[0] ?? null;
   const raw = run?.status === "error" ? (run.error ?? "") : (run?.result ?? "");
   const choices = parseChoices(raw);
@@ -324,6 +328,11 @@ async function editView(token: string, msg: { chat: { id: number }; message_id: 
 
 function inScope(scope: ChatScope, projectId: string | null): boolean {
   return !scope || (projectId !== null && scope.has(projectId));
+}
+
+/** A bot with a computer of its own: the main chat, or a group that is its own. */
+function botInScope(scope: ChatScope, botId: string): boolean {
+  return !scope || scope.has(`bot:${botId}`);
 }
 
 type Callback = {
@@ -399,7 +408,7 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
     }
     case "messageBot": {
       const bot = await prisma.bot.findUnique({ where: { id: nav.id }, select: { id: true, name: true, projectId: true } });
-      if (!bot || bot.projectId !== null || !inScope(scope, null)) return void (await answer("Bot not found."));
+      if (!bot || bot.projectId !== null || !botInScope(scope, bot.id)) return void (await answer("Bot not found."));
       await chatWith(token, msg, scope, { k: "bot", id: bot.id }, `🤖 ${bot.name}`, `nx:o:${bot.id}`);
       return void (await answer(`Chatting with ${bot.name}`));
     }
@@ -581,7 +590,7 @@ export async function sendToActive(scope: ChatScope, active: Active, prompt: str
   if (!bot) return gone("That chat is gone.");
   if (active.k === "proj") {
     if (bot.kind !== "nexus" || !inScope(scope, bot.projectId)) return gone("That project is not reachable from this chat.");
-  } else if (bot.projectId !== null || !inScope(scope, null)) {
+  } else if (bot.projectId !== null || !botInScope(scope, bot.id)) {
     return gone("That bot is not reachable from this chat.");
   }
   await sendAndRelay(bot.id, null, prompt, chatId, token, thread);
@@ -614,7 +623,7 @@ export async function replyToAsk(scope: ChatScope, botId: string, prompt: string
 export async function replyToBot(scope: ChatScope, botId: string, prompt: string, chatId: number | string, token: string, thread?: number): Promise<string> {
   const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, name: true, projectId: true } });
   if (!bot || bot.projectId !== null) return "Bot not found.";
-  if (!inScope(scope, null)) return "Bots are only reachable from the main chat.";
+  if (!botInScope(scope, bot.id)) return "That bot is only reachable from the main chat or its own group.";
   await sendAndRelay(bot.id, null, prompt, chatId, token, thread);
   return `💬 Sent to <b>${escapeHtml(bot.name)}</b> — I'll answer here when it finishes.`;
 }

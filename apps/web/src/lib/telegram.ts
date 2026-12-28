@@ -36,6 +36,11 @@ export type TelegramUpdate = {
     message_thread_id?: number;
     is_topic_message?: boolean;
     reply_to_message?: { message_id: number; text?: string };
+    from?: { id: number; is_bot?: boolean };
+    /** The group became a supergroup (turning Topics on does it) and has this id now. */
+    migrate_to_chat_id?: number;
+    /** Someone made a topic (telegram-topics.ts). */
+    forum_topic_created?: { name: string };
   };
   /** A tap on an inline button (approvals, telegram-approvals.ts). */
   callback_query?: {
@@ -145,8 +150,10 @@ async function getChatRoutes(): Promise<ChatRoutes> {
     where: { NOT: { telegramChatId: null } },
     select: { projectId: true, telegramChatId: true },
   });
+  // A bot with a computer of its own and a group of its own: "bot:<id>" in the scope.
+  const { botChatRows } = await import("./telegram-places");
   return buildChatRoutes(
-    configs.map((c) => ({ chatId: c.telegramChatId, projectId: c.projectId })),
+    [...configs.map((c) => ({ chatId: c.telegramChatId, projectId: c.projectId })), ...(await botChatRows())],
     await getGlobalChatId(),
   );
 }
@@ -320,6 +327,7 @@ export async function notifyTaskFinished(taskId: string): Promise<void> {
     .findUnique({ where: { id: taskId }, select: { sandbox: { select: { projectId: true } } } })
     .then((t) => t?.sandbox.projectId ?? null);
   if (!projectId) return;
+  if (await (await import("./telegram-places")).isMuted({ k: "proj", id: projectId })) return;
   await telegramGate("info", `task:${taskId}`, () => sendTaskFinished(taskId), await workspaceIdOfProject(projectId));
 }
 
@@ -374,6 +382,7 @@ export async function notifyDevTask(taskId: string): Promise<void> {
     select: { kind: true, phase: true, status: true, sandbox: { select: { projectId: true } } },
   });
   if (!t || t.kind !== "dev") return;
+  if (await (await import("./telegram-places")).isMuted({ k: "proj", id: t.sandbox.projectId })) return;
   // A question waits for the user to leave the Mac; a plain answer is on screen already.
   const needs = t.status !== "completed" ? false : t.phase === "needs_input";
   await telegramGate(needs ? "needs" : "info", `dev:${taskId}`, () => sendDevTask(taskId, needs), await workspaceIdOfProject(t.sandbox.projectId));
@@ -434,6 +443,7 @@ export async function notifySandboxStatus(sandboxId: string): Promise<void> {
     .findUnique({ where: { id: sandboxId }, select: { projectId: true } })
     .then((s) => s?.projectId ?? null);
   if (!projectId) return;
+  if (await (await import("./telegram-places")).isMuted({ k: "proj", id: projectId })) return;
   await telegramGate("info", `sandbox:${sandboxId}`, () => sendSandboxStatus(sandboxId), await workspaceIdOfProject(projectId));
 }
 
@@ -701,6 +711,63 @@ async function answerWithWord(
   return true;
 }
 
+/** A chat that belongs to exactly one project chat or one bot: that one. */
+async function onlyTarget(scope: ChatScope): Promise<{ k: "proj" | "bot"; id: string } | null> {
+  if (!scope || scope.size !== 1) return null;
+  const [entry] = [...scope];
+  if (entry.startsWith("bot:")) return { k: "bot", id: entry.slice(4) };
+  const bot = await prisma.bot.findFirst({ where: { projectId: entry, kind: "nexus" }, select: { id: true } });
+  return bot ? { k: "proj", id: bot.id } : null;
+}
+
+/**
+ * The person made a topic in a group of one project: it is a new conversation,
+ * named like the topic. In a bot's group it talks to that bot. Elsewhere it waits
+ * until something is picked in it.
+ */
+async function topicMadeByUser(scope: ChatScope, chatId: number, thread: number, name: string): Promise<void> {
+  const topics = await import("./telegram-topics");
+  if (await topics.targetOfThread(chatId, thread)) return;
+  const only = await onlyTarget(scope);
+  if (!only) return;
+  if (only.k === "bot") {
+    await topics.bindThread(chatId, thread, only);
+    return;
+  }
+  const { createConversation } = await import("@/services/bot-conversations");
+  const conv = await createConversation(only.id, { title: name });
+  await topics.bindThread(chatId, thread, { k: "conv", id: conv.id });
+}
+
+/** "/start grp_<code>" in a group: it becomes that chat's or bot's, and says so. */
+async function linkGroupFrom(token: string, chatId: number, code: string | null): Promise<void> {
+  const places = await import("./telegram-places");
+  const place = code ? await places.consumeGroupCode(code) : null;
+  const name = place ? await places.placeName(place) : null;
+  if (!place || !name) {
+    await callApi(token, "sendMessage", {
+      chat_id: chatId,
+      text: "That link expired or was already used. In Nexus, open the chat's settings and tap <b>Create group</b> again.",
+      parse_mode: "HTML",
+    });
+    return;
+  }
+  await places.setGroup(place, String(chatId));
+  const chat = (await callApi(token, "getChat", { chat_id: chatId })) as { is_forum?: boolean } | null;
+  const who = place.k === "bot" ? `🤖 <b>${escapeHtml(name)}</b>` : `<b>${escapeHtml(name)}</b>`;
+  await callApi(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `✅ This group is now ${who}'s. Its notices come here, and what you write here goes to it.`,
+      "",
+      chat?.is_forum
+        ? "Topics are on: each conversation gets its own topic, and a topic you make is a new conversation."
+        : "Tip: turn on <b>Topics</b> in the group's settings, and each conversation gets a topic of its own.",
+    ].join("\n"),
+    parse_mode: "HTML",
+  });
+}
+
 export async function handleUpdate(
   token: string,
   routes: ChatRoutes,
@@ -713,6 +780,15 @@ export async function handleUpdate(
     return;
   }
   const msg = update.message;
+  if (msg?.migrate_to_chat_id && routes.has(String(msg.chat.id))) {
+    // Topics turned on: the group has a new id, and everything saved goes with it.
+    await (await import("./telegram-places")).migrateChat(msg.chat.id, msg.migrate_to_chat_id);
+    return;
+  }
+  if (msg?.forum_topic_created && !msg.from?.is_bot && routes.has(String(msg.chat.id)) && msg.message_thread_id) {
+    await topicMadeByUser(routes.get(String(msg.chat.id)) ?? null, msg.chat.id, msg.message_thread_id, msg.forum_topic_created.name);
+    return;
+  }
   const text = msg?.text?.trim();
   if (!msg || !text) return;
 
@@ -720,10 +796,15 @@ export async function handleUpdate(
   // Writing in Telegram is a sign of being away from the Mac (telegram-presence).
   if (routes.has(chatKey)) (await import("./telegram-presence")).noteTelegramActivity();
 
-  // "Create/link group" flow: the t.me/<bot>?startgroup=<projectId> deep link
-  // makes Telegram add the bot to a (possibly brand-new) group and post
-  // "/start <projectId>" — wire that chat to the project automatically.
+  // "Create group" in a chat's settings: the one-use t.me/<bot>?startgroup=grp_<code>
+  // link makes Telegram add the bot to a (possibly brand-new) group and post
+  // "/start grp_<code>" there — that group becomes the chat's (telegram-places.ts).
   const start = text.match(/^\/start(?:@\S+)?(?:\s+(\S+))?/);
+  const places = await import("./telegram-places");
+  if (start?.[1]?.startsWith(places.GROUP_PREFIX)) {
+    await linkGroupFrom(token, msg.chat.id, places.groupCodeFromStart(start[1]));
+    return;
+  }
   // "Link Telegram" in Settings: its one-use code makes this chat the main one.
   const linkCode = codeFromStart(start?.[1]);
   if (start?.[1]?.startsWith(LINK_PREFIX)) {
@@ -744,25 +825,6 @@ export async function handleUpdate(
       });
     }
     return;
-  }
-  if (start?.[1]) {
-    const project = await prisma.project.findUnique({
-      where: { id: start[1] },
-      select: { id: true, name: true },
-    });
-    if (project) {
-      await prisma.sandboxConfig.upsert({
-        where: { projectId: project.id },
-        update: { telegramChatId: chatKey },
-        create: { projectId: project.id, telegramChatId: chatKey },
-      });
-      await callApi(token, "sendMessage", {
-        chat_id: msg.chat.id,
-        text: `✅ This chat is now linked to <b>${escapeHtml(project.name)}</b> — its task and sandbox notifications land here, and replies control it. /help for commands.`,
-        parse_mode: "HTML",
-      });
-      return;
-    }
   }
 
   if (!routes.has(chatKey)) {
@@ -820,7 +882,10 @@ export async function handleUpdate(
     // Plain text while talking to a conversation, project or bot: it goes there.
     const { loadActive } = await import("./telegram-active");
     const active = text.startsWith("/") || thread !== undefined ? null : await loadActive(chatKey);
+    // A group of one project or one bot: what is written in it is for that one.
+    const only = text.startsWith("/") ? null : await onlyTarget(scope);
     if (active) reply = await sessions.sendToActive(scope, active, text, chatKey, token);
+    else if (only) reply = await sessions.sendToActive(scope, only, text, chatKey, token, thread);
     else {
       // /start, /help and anything else: the home, with its buttons.
       await sessions.sendView(token, chatKey, await sessions.homeFor(scope, chatKey, token, thread), thread);

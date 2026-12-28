@@ -195,6 +195,8 @@ export async function deliver(
   body: Record<string, unknown>,
   fromThread?: number,
 ): Promise<{ message_id: number; thread?: number } | null> {
+  // A bot's own group is that bot: a topic named after it would add nothing.
+  if (target?.k === "bot" && (await (await import("./telegram-places")).isBotOwnChat(chatId, target.id))) target = null;
   if (target && (await topicsOn(token, chatId))) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const thread = await threadForReply(token, chatId, target, fromThread);

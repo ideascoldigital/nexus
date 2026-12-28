@@ -1665,3 +1665,16 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Consequences:** in a topic Telegram marks every message as a reply to the topic's first one; that is not treated as a reply (tags, sí/no). A bare "sí"/"no" settles only a card in the same topic. Held notices do not survive a restart. Watching a video without touching the Mac for 3 minutes counts as away. A report (tdlib/telegram-bot-api#847) says private-chat topics broke for some bots in May 2026: if `createForumTopic` is refused the chat falls back to the old mode by itself. Not checked against the live Telegram API.
 
+## D-157 — A chat's Telegram place: a group of its own in one tap, for project chats and bots alike (2026-12-28)
+
+**Decision:** a project chat's settings and a bot-with-a-computer's settings share one Telegram section (`components/bots/telegram-place.tsx`, `lib/telegram-places.ts`, `/api/telegram/place`). It says in words where the notices go (the main chat, in its own topic when that chat has topics, or a named group), offers **Create group**, **Back to the main chat**, a mute switch, and a chat id by hand tucked under a fold.
+- **Create group** makes a one-use code (Settings `telegram_group_link:<code>`, 10 minutes, the newest of a place only) and opens `t.me/<bot>?startgroup=grp_<code>&admin=manage_topics+pin_messages+delete_messages`: Telegram asks which group — or makes a new one — and adds the bot as an admin, which is also what lets it read every message, not only commands. The `/start grp_<code>` it posts links that group. The old `/start <projectId>` is gone: a project's id is not a secret.
+- **A bot with a computer of its own** keeps its group in `telegram_bot_chat:<botId>` and joins the routes as `bot:<id>` in the chat's scope (project ids never look like that), so its group can list, open and write to it and nothing else.
+- **A group of one project or one bot is that one:** plain text there goes to it (the project's open conversation, or the bot). In a group with Topics, a topic the person makes is a new conversation named after it; in a bot's group every topic talks to the bot, and no extra topic is made for it.
+- **Turning Topics on** turns a group into a supergroup with a new id; `migrate_to_chat_id` moves the group, the main chat id, the topic map and the chat's target to it.
+- **Mute** (`telegram_mute:proj:<id>`, `telegram_mute:bot:<id>`) stops its run, task and sandbox notices; approvals still come.
+
+**Why:** the section asked for a raw `-100…` id, and bots with a computer of their own had no Telegram place at all.
+
+**Consequences:** Telegram cannot make the group nor turn its Topics on for the bot: the person taps New Group and switches Topics on. A group where the bot is not an admin sees only commands; the section says so (getChatMember). Approvals are still the main chat's only. Not checked against the live Telegram API.
+

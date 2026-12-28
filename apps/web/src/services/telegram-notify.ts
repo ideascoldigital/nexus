@@ -14,6 +14,7 @@ import { loadActive, sameActive, type Active } from "@/lib/telegram-active";
 import { earnsNotice, noticeFor } from "@/lib/telegram-run-notice";
 import { telegramGate } from "@/lib/telegram-presence";
 import { relaying } from "@/lib/telegram-sessions";
+import { groupOf, isMuted, type Place } from "@/lib/telegram-places";
 import { deliver, topicsOn } from "@/lib/telegram-topics";
 import { workspaceIdOfProject } from "@/lib/workspace";
 
@@ -59,13 +60,15 @@ async function sendRunNotice(runId: string, late: boolean): Promise<void> {
     const token = await getBotToken(ws);
     if (!token) return;
 
+    // Muted in its settings: no notices for it (approvals still come, telegram-approvals.ts).
+    const place: Place = projectId ? { k: "proj", id: projectId } : { k: "bot", id: run.botId };
+    if (await isMuted(place)) return;
     const chats = new Set<string>();
     const global = await getGlobalChatId(ws);
     if (global) chats.add(global.trim());
-    if (projectId) {
-      const cfg = await prisma.sandboxConfig.findUnique({ where: { projectId }, select: { telegramChatId: true } });
-      if (cfg?.telegramChatId?.trim()) chats.add(cfg.telegramChatId.trim());
-    }
+    // Its own group (a project's chat, or a bot with a computer of its own).
+    const group = await groupOf(place);
+    if (group) chats.add(group);
     const target: Active = run.conversationId
       ? { k: "conv", id: run.conversationId }
       : { k: projectId ? "proj" : "bot", id: run.botId };
