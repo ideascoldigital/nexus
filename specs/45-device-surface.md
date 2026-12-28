@@ -59,7 +59,9 @@ to it, a narrow **devices panel** of Nexus's own.
   they are already there and maintained by Expo. Pointer is touch, keyboard
   types, ⌥-drag pinches.
 - **No address bar.** In its place a slim header with the device's name, its
-  OS, reload, screenshot and *Open in Simulator*. The page's address is
+  OS, reload, screenshot and *Open in Simulator* (Simulator.app; Xcode 27 has
+  none and opens its Devices app, DeviceHub, on its list). A button that fails
+  says so in a bar; the phone stays on screen. The page's address is
   Nexus's business, not the user's: a link the stream page opens elsewhere
   goes to a regular Preview tab.
 - **What is missing is said in one line with the fix**, never a dead screen:

@@ -126,13 +126,16 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
     );
   }, [needsStream, current, projectId, qc]);
 
+  // A button that failed (open in Simulator, record, appearance…): said in a bar,
+  // the phone stays on screen. `error` is only for a phone that cannot be shown.
+  const [failed, setFailed] = useState<string | null>(null);
   const act = async (body: Record<string, unknown>) => {
-    setError(null);
+    setFailed(null);
     try {
       await post(projectId, body);
       await qc.invalidateQueries({ queryKey: ["devices", projectId] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setFailed(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -140,14 +143,14 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
   const [clip, setClip] = useState<string | null>(null);
   const [recordBusy, setRecordBusy] = useState(false);
   const record = async (udid: string, value: "start" | "stop") => {
-    setError(null);
+    setFailed(null);
     setRecordBusy(true);
     try {
       const out = await post(projectId, { action: "record", device: udid, value });
       if (value === "stop" && typeof out.file === "string") setClip(out.file);
       await qc.invalidateQueries({ queryKey: ["devices", projectId] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setFailed(err instanceof Error ? err.message : String(err));
     } finally {
       setRecordBusy(false);
     }
@@ -310,6 +313,16 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
               aria-label={t("devicesOpenSimulator")}
             >
               <AppWindow className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+        {failed && (
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2 text-[11.5px] text-destructive">
+            <span className="min-w-0 flex-1 truncate" title={failed}>
+              {failed}
+            </span>
+            <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={() => setFailed(null)} aria-label={t("devicesDismiss")}>
+              <X className="h-3.5 w-3.5" />
             </Button>
           </div>
         )}

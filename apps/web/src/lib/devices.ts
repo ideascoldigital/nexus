@@ -179,9 +179,24 @@ export async function shutdownDevice(udid: string): Promise<void> {
 }
 
 /** The device in Simulator.app, for whatever the stream cannot do. */
+/**
+ * Apple's own window for a simulator: Simulator.app up to Xcode 26; Xcode 27
+ * dropped it and shows simulators in Devices (DeviceHub.app, com.apple.dt.Devices),
+ * which cannot be told which one — it opens on its list.
+ */
 export async function openInSimulator(udid: string): Promise<void> {
   if (!isUdid(udid)) throw new DeviceError("Not a simulator id");
-  await execFileP("open", ["-a", "Simulator", "--args", "-CurrentDeviceUDID", udid], { timeout: 15_000 });
+  try {
+    await execFileP("open", ["-b", "com.apple.iphonesimulator", "--args", "-CurrentDeviceUDID", udid], { timeout: 15_000 });
+    return;
+  } catch {
+    // No Simulator.app: Xcode 27's Devices.
+  }
+  try {
+    await execFileP("open", ["-b", "com.apple.dt.Devices"], { timeout: 15_000 });
+  } catch {
+    throw new DeviceError("Neither Simulator nor Xcode's Devices app is installed on this Mac", 404);
+  }
 }
 
 /** The iOS runtime's download (about 9 GB), as a process the user sees in Processes. */

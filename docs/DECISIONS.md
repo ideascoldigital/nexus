@@ -1716,3 +1716,7 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 - **Network capture waits (2b).** It needs mitmproxy and serve-sim's session token; its own page already shows the requests to the user.
 
 **Consequences:** clips and step screenshots live under `dataDir/run/` (not cleaned up yet). Checked live on an iPhone 18 Pro: an 8 s clip (H.264, 1206×2622), dark/light, location, text size, a photos permission; a flow outside the project and a bad value are refused. A Maestro run was not tried here (not installed).
+
+## D-163 — Preview: the webview says it is Safari (2026-12-28)
+
+**Decision:** every Preview window (the app's own profile, named ones and incognito) sends the installed Safari's user agent (`Version/<CFBundleShortVersionString of /Applications/Safari.app> Safari/605.1.15`, read once per launch, a recent constant if unreadable), because a WKWebView's default one has no `Version/… Safari/…` part and sites such as Google then show "this browser version is no longer supported".
