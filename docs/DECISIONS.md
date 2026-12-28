@@ -1706,3 +1706,13 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 - **Installs only from the project's folders or DerivedData**, `.app`/`.ipa`; bundle ids, udids and log predicates are checked before they reach a command; typed text goes as an argument after `--`.
 
 **Consequences:** iOS only (phase 1), Apple silicon only for the stream. serve-sim listens on 127.0.0.1 without a token: another program on this Mac could drive the simulator. Shut down stops the device's stream too. Checked live against an iPhone 18 Pro (iOS 27.3): show in ~8 s, tap by label, screen with the app in front, swipe, screenshot, logs, deep link, home.
+
+## D-162 — Testing on the phone: simctl for clips and settings, Maestro for flows (2026-12-28)
+
+**Context:** spec 45 phase 2: the chat should leave proof (a clip), set the device the way a test needs it, and run flows the project keeps.
+**Decision:** `nexux_device` gains `record` (start/stop), `set` and `flow`, in `lib/device-testing.ts`. Recording is `simctl io recordVideo --codec=h264` in its own process group, kept in `dataDir/run/device-recordings.json` so a restart of Nexus does not orphan it, and stopped with SIGINT (what simctl needs to finish the file) — not through `local-processes`, whose stop sends SIGTERM/SIGHUP. `set` maps each setting to one simctl command and only accepts values simctl knows (appearance, content size, a latitude/longitude, a privacy verb and service, a push payload with `aps` written to a temp file). Flows are Maestro (`maestro --device <udid> test <flow> --format junit --output … --test-output-dir …`) through the login shell, so `~/.maestro/bin` and Java are found as in the user's terminal; the flow must be inside the project; the arguments go in as `$1…$4`. Nexus does not install Maestro: the tool answers with the install line and asks the chat to ask the user.
+- **Not serve-sim's `record-video`.** It works, but needs serve-sim's server running; simctl's does not, and both give H.264 at the device's size.
+- **Maestro, not XCUITest or Detox.** A flow is a YAML file a chat can write and a person can read, needs nothing in the app, and runs on Android too (phase 3).
+- **Network capture waits (2b).** It needs mitmproxy and serve-sim's session token; its own page already shows the requests to the user.
+
+**Consequences:** clips and step screenshots live under `dataDir/run/` (not cleaned up yet). Checked live on an iPhone 18 Pro: an 8 s clip (H.264, 1206×2622), dark/light, location, text size, a photos permission; a flow outside the project and a bad value are refused. A Maestro run was not tried here (not installed).

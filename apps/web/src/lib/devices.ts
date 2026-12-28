@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 
 import { getConfig } from "@nexux/config";
 
+import { applySetting, DeviceTestError, recordingNow, runFlow, startRecording, stopRecording } from "@/lib/device-testing";
 import { fnpmPath } from "@/lib/fnpm";
 import { isAlive, listLocalProcesses, startLocalProcess, stopLocalProcess, type LocalProcessView } from "@/lib/local-processes";
 
@@ -127,8 +128,8 @@ export type DevicesOverview = {
   needsRuntime: boolean;
   /** serve-sim's helpers are arm64 only: an Intel Mac lists and boots, but shows nothing. */
   canStream: boolean;
-  /** inUse: the chat acted on it in the last few seconds. */
-  devices: (Device & { streamUrl: string | null; inUse: boolean })[];
+  /** inUse: the chat acted on it in the last few seconds. recording: a clip is being recorded. */
+  devices: (Device & { streamUrl: string | null; inUse: boolean; recording: boolean })[];
 };
 
 /** What the Devices surface lists: the simulators, which ones stream, and what is missing. */
@@ -151,6 +152,7 @@ export async function devicesOverview(): Promise<DevicesOverview> {
       ...d,
       streamUrl: streams.get(d.udid)?.url ?? null,
       inUse: Date.now() - (usedAt.get(d.udid) ?? 0) < IN_USE_MS,
+      recording: d.state === "booted" && recordingNow(d.udid) !== null,
     })),
   };
 }
@@ -580,6 +582,10 @@ export type DeviceCall = {
   url?: string;
   lines?: number;
   seconds?: number;
+  /** For set: which setting. */
+  setting?: string;
+  /** For set: its value. For record: start or stop. */
+  value?: string;
 };
 
 /** What the Devices surface should show for a project: the chat's `show`, picked up by the panel. */
@@ -592,6 +598,16 @@ export const setShownDevice = (projectId: string, udid: string) => shown.set(pro
  * install); `cwd` is where a stream starts (the main repository's folder).
  */
 export async function runDeviceAction(call: DeviceCall, ctx: { roots: string[]; cwd: string }): Promise<unknown> {
+  try {
+    return await deviceActionIn(call, ctx);
+  } catch (err) {
+    // The testing helpers' refusals are answers to the chat, like any other.
+    if (err instanceof DeviceTestError) throw new DeviceError(err.message);
+    throw err;
+  }
+}
+
+async function deviceActionIn(call: DeviceCall, ctx: { roots: string[]; cwd: string }): Promise<unknown> {
   if (call.action === "list") {
     const o = await devicesOverview();
     if (!o.supported) return { supported: false, reason: o.reason };
@@ -697,6 +713,26 @@ export async function runDeviceAction(call: DeviceCall, ctx: { roots: string[]; 
     }
     case "logs":
       return deviceLogs(udid, call);
+    case "record": {
+      const v = (call.value ?? "").trim();
+      if (v === "start") return startRecording(udid);
+      if (v === "stop") return { ...(await stopRecording(udid)), note: "Attach the clip where it helps (a PR, a reply); it is a file on this Mac." };
+      throw new DeviceError("record needs value: start or stop");
+    }
+    case "set":
+      if (!call.setting) throw new DeviceError("set needs setting: appearance, textSize, location, permission or push");
+      return applySetting(udid, call.setting, call.value, call.bundleId);
+    case "flow": {
+      if (!call.path) throw new DeviceError("flow needs path: a Maestro flow (.yaml) or a folder of them, in the project");
+      const r = await runFlow(udid, path.resolve(ctx.cwd, call.path), ctx.roots);
+      return {
+        passed: r.passed,
+        flows: r.flows,
+        report: r.report,
+        artifacts: r.outputDir,
+        ...(r.passed ? {} : { log: r.log, note: "Screenshots of each step are in artifacts. Read the failure, look at the screen (action screen), fix and run it again." }),
+      };
+    }
     default:
       throw new DeviceError(`Unknown action ${call.action}`);
   }

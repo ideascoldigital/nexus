@@ -1,6 +1,6 @@
 # 45 — Devices: an iPhone or Android emulator in the panel, driven by the user and the chat
 
-**Status:** phase 1 built (iOS: Devices tab, `nexux_device`) · 2026-12-28 · D-160, D-161
+**Status:** phases 1 and 2 built (iOS: Devices tab, `nexux_device`, recording, settings, Maestro flows); 2b (network) and 3 (Android) open · 2026-12-28 · D-160, D-161, D-162
 
 ## Goal
 
@@ -191,9 +191,20 @@ macOS refused every `http://` page in the webview.
    address bar),
    `nexux_device` with list/boot/show/install/launch/screen/screenshot/tap/
    swipe/type/key/openurl/logs. The runtime download line. The Preview change
-   above (done on `feat/preview-http`).
-2. **Testing.** `network`, `record`, `set`, `flow` (Maestro), logs and network in the header's menu,
-   the "Nexus is using it" indicator.
+   above. **Built.**
+2. **Testing.** `record` (simctl recordVideo, H.264 at the device's size;
+   stopped with SIGINT so the file is written out), `set` (appearance, text
+   size, location, permission, push), `flow` (Maestro: JUnit report, pass/fail
+   per flow, the step screenshots in `--test-output-dir`); in the tab's
+   header, Record/Stop with "Show in Finder", and light/dark. The "Nexus is
+   using it" indicator came with phase 1. **Built** (Maestro's run not yet
+   tried on this Mac: it was not installed).
+   - **2b, `network`:** serve-sim's capture needs mitmproxy on the Mac and its
+     routes need the preview session's bearer token, which only serve-sim's
+     page holds. Its own page already lists the requests in its tools panel,
+     so the user has them; the chat gets them when Nexus starts serve-sim
+     with `--require-token` and keeps the token (which also closes the
+     "no token" gap in D-161).
 3. **Android.** AVDs, headless boot, the same tool over adb, scrcpy stream.
 
 ## Later

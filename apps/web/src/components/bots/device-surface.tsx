@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppWindow, Download, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Power, RotateCw, Smartphone, Tablet } from "lucide-react";
+import { AppWindow, Circle, Download, FolderOpen, Loader2, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Power, RotateCw, Smartphone, Square, Sun, Tablet, X } from "lucide-react";
 
 import { NativePage } from "@/components/bots/preview-surface";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,8 @@ type DeviceRow = {
   streamUrl: string | null;
   /** The chat acted on it a moment ago. */
   inUse: boolean;
+  /** A clip is being recorded (by the user or the chat). */
+  recording: boolean;
 };
 
 type Overview = {
@@ -131,6 +133,23 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
       await qc.invalidateQueries({ queryKey: ["devices", projectId] });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // The clip just recorded, offered until dismissed.
+  const [clip, setClip] = useState<string | null>(null);
+  const [recordBusy, setRecordBusy] = useState(false);
+  const record = async (udid: string, value: "start" | "stop") => {
+    setError(null);
+    setRecordBusy(true);
+    try {
+      const out = await post(projectId, { action: "record", device: udid, value });
+      if (value === "stop" && typeof out.file === "string") setClip(out.file);
+      await qc.invalidateQueries({ queryKey: ["devices", projectId] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRecordBusy(false);
     }
   };
 
@@ -243,6 +262,35 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
               {current.name} <span className="text-muted-foreground">· {current.os}</span>
             </span>
             <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-7 gap-1.5 rounded-md px-2 text-[11.5px]", current.recording && "text-red-400")}
+              disabled={current.state !== "booted" || recordBusy}
+              onClick={() => void record(current.udid, current.recording ? "stop" : "start")}
+              title={current.recording ? t("devicesRecordStop") : t("devicesRecordStart")}
+            >
+              {current.recording ? <Square className="h-3 w-3 fill-current" /> : <Circle className="h-3 w-3 fill-red-500 text-red-500" />}
+              {current.recording ? t("devicesRecording") : t("devicesRecord")}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                disabled={current.state !== "booted"}
+                title={t("devicesAppearance")}
+                aria-label={t("devicesAppearance")}
+              >
+                <Sun className="h-3.5 w-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void act({ action: "set", device: current.udid, setting: "appearance", value: "light" })}>
+                  <Sun className="h-3.5 w-3.5" /> {t("devicesLight")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void act({ action: "set", device: current.udid, setting: "appearance", value: "dark" })}>
+                  <Moon className="h-3.5 w-3.5" /> {t("devicesDark")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
               size="icon-sm"
               variant="ghost"
               className="rounded-md"
@@ -262,6 +310,19 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
               aria-label={t("devicesOpenSimulator")}
             >
               <AppWindow className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+        {clip && (
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2 text-[11.5px] text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate" title={clip}>
+              {t("devicesClipSaved", { file: clip.slice(clip.lastIndexOf("/") + 1) })}
+            </span>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11.5px]" onClick={() => void act({ action: "reveal", path: clip })}>
+              <FolderOpen className="h-3.5 w-3.5" /> {t("devicesShowInFinder")}
+            </Button>
+            <Button size="icon-sm" variant="ghost" className="rounded-md" onClick={() => setClip(null)} aria-label={t("devicesDismiss")}>
+              <X className="h-3.5 w-3.5" />
             </Button>
           </div>
         )}

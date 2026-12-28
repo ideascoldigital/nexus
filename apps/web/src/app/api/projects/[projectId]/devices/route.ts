@@ -1,6 +1,10 @@
+import { execFile } from "node:child_process";
+import path from "node:path";
+
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { recordingsDir } from "@/lib/device-testing";
 import { DeviceError, devicesOverview, downloadRuntime, isUdid, openInSimulator, shownDevice } from "@/lib/devices";
 import { localRequestRejection } from "@/lib/local-request";
 import { deviceAction, projectDeviceContext } from "@/services/devices";
@@ -19,12 +23,16 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["show", "boot", "shutdown"]), device: z.string().trim().min(1).max(100) }),
   z.object({ action: z.literal("simulator"), device: z.string().refine(isUdid) }),
   z.object({ action: z.literal("runtime") }),
+  z.object({ action: z.literal("record"), device: z.string().refine(isUdid), value: z.enum(["start", "stop"]) }),
+  z.object({ action: z.literal("set"), device: z.string().refine(isUdid), setting: z.literal("appearance"), value: z.enum(["light", "dark"]) }),
+  z.object({ action: z.literal("reveal"), path: z.string().max(1000) }),
 ]);
 
 /**
  * What the Devices tab does with a phone: show it (boot it, start its stream),
- * boot or shut it down, open it in Simulator.app; or download the iOS
- * runtime. JSON only, from this machine: it starts processes.
+ * boot or shut it down, open it in Simulator.app, record a clip, switch it
+ * to light or dark; download the iOS runtime; show a clip in the Finder.
+ * JSON only, from this machine: it starts processes.
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const rejected = localRequestRejection(req);
@@ -39,6 +47,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       return NextResponse.json({ ok: true });
     }
     if (body.action === "runtime") return NextResponse.json(downloadRuntime(projectId, (await projectDeviceContext(projectId)).cwd));
+    if (body.action === "reveal") {
+      // Only a clip Nexus recorded: this opens the Finder on a path from the page.
+      const file = path.resolve(body.path);
+      if (!file.startsWith(recordingsDir() + path.sep)) return NextResponse.json({ error: "Not a recording" }, { status: 400 });
+      execFile("open", ["-R", file]);
+      return NextResponse.json({ ok: true });
+    }
     return NextResponse.json(await deviceAction({ projectId, ...body }));
   } catch (err) {
     if (err instanceof DeviceError) return NextResponse.json({ error: err.message }, { status: err.status });

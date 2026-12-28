@@ -55,6 +55,8 @@ test("a call reaches the host narrowed: typed text kept as is, points as integer
     url: undefined,
     lines: 2000,
     seconds: undefined,
+    setting: undefined,
+    value: undefined,
   });
 });
 
@@ -64,6 +66,22 @@ test("an unknown action or direction is a tool error, not a call", async () => {
   assert.equal(bad.ok, false);
   const way = await callTool(ctx, ["projects:write"], "nexux_device", { projectId: "p1", action: "swipe", direction: "diagonal" });
   assert.equal(way.ok, false);
+});
+
+test("set names one of the known settings; its value goes through as a string", async () => {
+  let got: DeviceCall | null = null;
+  const ctx = ctxWith({
+    device: async (call) => {
+      got = call;
+      return {};
+    },
+  });
+  const ok = await callTool(ctx, ["projects:write"], "nexux_device", { projectId: "p1", action: "set", setting: "appearance", value: "dark" });
+  assert.equal(ok.ok, true);
+  assert.equal(got!.setting, "appearance");
+  assert.equal(got!.value, "dark");
+  const bad = await callTool(ctx, ["projects:write"], "nexux_device", { projectId: "p1", action: "set", setting: "wallpaper", value: "x" });
+  assert.equal(bad.ok, false);
 });
 
 test("without projects:write the tool is not there", async () => {
