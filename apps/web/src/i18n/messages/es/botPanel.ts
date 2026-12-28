@@ -177,6 +177,11 @@ export const botPanel: typeof en = {
   tgLinkFailed: "No se pudo crear el enlace",
   tgNotify: "Enviar sus avisos a Telegram",
   tgNotifyHint: "Apagado: ningún aviso suyo. Las aprobaciones siguen llegando.",
+  tgOpenInTelegram: "Abrir en Telegram",
+  tgOpenLink: "Abrir el enlace",
+  tgCopyLink: "Copiar el enlace",
+  tgCopied: "Enlace copiado",
+  tgLinkPhoneHint: "¿No se abrió? Toca el enlace, o cópialo y ábrelo en tu teléfono.",
   tgByHand: "Id del chat a mano",
   // files-surface
   filesDiscardConfirm: "¿Descartar tus cambios sin guardar en {name}?",

@@ -175,6 +175,11 @@ export const botPanel = {
   tgLinkFailed: "Could not make the link",
   tgNotify: "Send its notices to Telegram",
   tgNotifyHint: "Off: no notices from it. Approvals still come.",
+  tgOpenInTelegram: "Open in Telegram",
+  tgOpenLink: "Open the link",
+  tgCopyLink: "Copy the link",
+  tgCopied: "Link copied",
+  tgLinkPhoneHint: "Didn't open? Tap the link, or copy it and open it on your phone.",
   tgByHand: "Chat id by hand",
   // files-surface
   filesDiscardConfirm: "Discard your unsaved changes to {name}?",
