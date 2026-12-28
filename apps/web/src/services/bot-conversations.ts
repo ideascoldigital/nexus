@@ -237,6 +237,8 @@ async function checkoutTaken(conv: BotConversation): Promise<boolean> {
 
 export async function settleConversation(conv: BotConversation): Promise<{ worktreeKept: boolean }> {
   await prisma.botConversation.update({ where: { id: conv.id }, data: { settledAt: new Date(), lastReadAt: new Date() } });
+  // Its Telegram topics say it is done and close (lib/telegram-topics).
+  void import("@/lib/telegram-topics").then((m) => m.settleTopics({ k: "conv", id: conv.id })).catch(() => {});
   const released = await releasePlace(conv);
   return { worktreeKept: !released };
 }

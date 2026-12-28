@@ -54,3 +54,10 @@ export function dropConfirmation(botId: string, actionId: string): boolean {
   byId.delete(actionId);
   return true;
 }
+
+/** Still waiting for the user's tap (not approved, cancelled or expired). */
+export function isConfirmationOpen(actionId: string): boolean {
+  sweep();
+  const p = byId.get(actionId);
+  return !!p && !p.approved;
+}

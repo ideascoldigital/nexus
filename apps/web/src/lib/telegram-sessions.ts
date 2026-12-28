@@ -23,6 +23,7 @@ import { prisma } from "@nexux/db";
 import { parseChoices } from "./bot-choices";
 import { callApi, escapeHtml, handleCommand, type ChatScope } from "./telegram";
 import { activeLabel, loadActive, sameActive, saveActive, type Active } from "./telegram-active";
+import { bindThread, deliver, ensureTopic, peekThread, targetOfThread, topicsOn, unbindThread } from "./telegram-topics";
 import {
   controlsView,
   destroyConfirmView,
@@ -124,24 +125,31 @@ export function choiceButtons(runId: string, options: string[]): Button[][] {
 
 // --- Views ----------------------------------------------------------------
 
-export function homeView(scope: ChatScope, chattingWith: string | null = null): View {
+export function homeView(scope: ChatScope, chattingWith: string | null = null, topics = false, looseTopic = false): View {
   const note = !scope
     ? "This chat sees every project."
     : scope.size === 1
-      ? "This chat is linked to one project — to see them all, save its id as the global Telegram Chat ID in Nexus Settings."
-      : `This chat is shared by ${scope.size} projects.`;
+      ? [...scope][0].startsWith("bot:")
+        ? "This group is one bot's: just write here and it goes to that bot."
+        : "This group is one project's: just write here and it goes to that project's chat."
+      : `This chat is shared by ${scope.size} projects or bots.`;
   const keyboard: Button[][] = [
     [{ text: "💬 Sessions", callback_data: "nx:s" }, { text: "✍️ Ask", callback_data: "nx:p" }],
     [{ text: "📋 Tasks", callback_data: "nx:t" }, { text: "🖥 Sandboxes & apps", callback_data: "nx:b" }],
   ];
-  if (chattingWith) keyboard.unshift([{ text: "✖ Stop chatting", callback_data: "nx:x" }]);
+  if (chattingWith && !topics) keyboard.unshift([{ text: "✖ Stop chatting", callback_data: "nx:x" }]);
+  const how = looseTopic
+    ? "This topic talks to nothing yet: pick a conversation in <b>Sessions</b> or a project in <b>Ask</b>, and it becomes that one's topic."
+    : topics
+      ? "Each conversation and bot has its <b>own topic</b> here — write in it and it goes there. Open one with <b>Sessions</b> or <b>Ask</b>."
+      : chattingWith
+        ? `🎯 Chatting with <b>${escapeHtml(chattingWith)}</b> — just write, I'll send it there.`
+        : "Pick a conversation with <b>Sessions</b> or <b>Ask</b>, tap <b>Chat here</b>, and then just write.";
   return {
     text: [
       "<b>Nexus</b> — what do you want to do?",
       "",
-      chattingWith
-        ? `🎯 Chatting with <b>${escapeHtml(chattingWith)}</b> — just write, I'll send it there.`
-        : "Pick a conversation with <b>Sessions</b> or <b>Ask</b>, tap <b>Chat here</b>, and then just write.",
+      how,
       "",
       "💬 <b>Sessions</b> — your conversations and bots",
       "✍️ <b>Ask</b> — start work in a project",
@@ -154,12 +162,17 @@ export function homeView(scope: ChatScope, chattingWith: string | null = null): 
 }
 
 /** The home, with who this chat is talking to (when that is still around). */
-export async function homeFor(scope: ChatScope, chatId: string | number): Promise<View> {
+export async function homeFor(scope: ChatScope, chatId: string | number, token?: string, thread?: number): Promise<View> {
   const active = await loadActive(chatId);
   const label = active ? await activeLabel(active) : null;
   if (active && !label) await saveActive(chatId, null);
-  return homeView(scope, label);
+  const topics = token ? await topicsOn(token, chatId) : false;
+  const loose = topics && thread !== undefined && !(await targetOfThread(chatId, thread));
+  return homeView(scope, label, topics, loose);
 }
+
+/** The words on the button that makes a chat talk to something. */
+const chatHere = (topics: boolean) => (topics ? "🧵 Open its topic" : "💬 Chat here");
 
 const projectOf = (scope: ChatScope) => (scope ? { in: [...scope] } : { not: null });
 
@@ -167,9 +180,11 @@ const BOT_LIMIT = 6;
 
 /** Bots with a computer of their own that spoke most recently (the global chat only). */
 async function recentBots(scope: ChatScope) {
-  if (scope) return [];
+  // A group sees the bots it belongs to; the main chat, all of them.
+  const own = scope ? [...scope].filter((e) => e.startsWith("bot:")).map((e) => e.slice(4)) : null;
+  if (own && own.length === 0) return [];
   const bots = await prisma.bot.findMany({
-    where: { projectId: null },
+    where: { projectId: null, ...(own ? { id: { in: own } } : {}) },
     select: { id: true, name: true, runs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, needsInput: true, createdAt: true } } },
   });
   return bots
@@ -206,7 +221,7 @@ export async function sessionsView(scope: ChatScope): Promise<View> {
   return { text: `<b>Sessions</b> · ${parts.filter(Boolean).join(" · ")}\nTap one to see it and write to it.`, keyboard };
 }
 
-export async function detailView(scope: ChatScope, convId: string): Promise<View | null> {
+export async function detailView(scope: ChatScope, convId: string, topics = false): Promise<View | null> {
   const conv = await prisma.botConversation.findUnique({
     where: { id: convId },
     include: {
@@ -230,7 +245,7 @@ export async function detailView(scope: ChatScope, convId: string): Promise<View
   const keyboard = [
     ...(run && choices ? choiceButtons(run.id, choices.options) : []),
     [
-      { text: "💬 Chat here", callback_data: `nx:m:${conv.id}` },
+      { text: chatHere(topics), callback_data: `nx:m:${conv.id}` },
       { text: "🔄 Refresh", callback_data: `nx:v:${conv.id}` },
     ],
     [{ text: "⬅ Sessions", callback_data: "nx:s" }, HOME_BUTTON],
@@ -239,7 +254,7 @@ export async function detailView(scope: ChatScope, convId: string): Promise<View
 }
 
 /** A bot with a computer of its own: its last run, and how to write to it. */
-export async function botDetailView(scope: ChatScope, botId: string): Promise<View | null> {
+export async function botDetailView(scope: ChatScope, botId: string, topics = false): Promise<View | null> {
   const bot = await prisma.bot.findUnique({
     where: { id: botId },
     select: {
@@ -249,7 +264,7 @@ export async function botDetailView(scope: ChatScope, botId: string): Promise<Vi
       runs: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, needsInput: true, result: true, error: true } },
     },
   });
-  if (!bot || bot.projectId !== null || !inScope(scope, null)) return null;
+  if (!bot || bot.projectId !== null || !botInScope(scope, botId)) return null;
   const run = bot.runs[0] ?? null;
   const raw = run?.status === "error" ? (run.error ?? "") : (run?.result ?? "");
   const choices = parseChoices(raw);
@@ -265,7 +280,7 @@ export async function botDetailView(scope: ChatScope, botId: string): Promise<Vi
   const keyboard = [
     ...(run && choices ? choiceButtons(run.id, choices.options) : []),
     [
-      { text: "💬 Chat here", callback_data: `nx:n:${botId}` },
+      { text: chatHere(topics), callback_data: `nx:n:${botId}` },
       { text: "🔄 Refresh", callback_data: `nx:o:${botId}` },
     ],
     [{ text: "⬅ Sessions", callback_data: "nx:s" }, HOME_BUTTON],
@@ -288,9 +303,10 @@ export async function projectsView(scope: ChatScope): Promise<View> {
 
 // --- Sending --------------------------------------------------------------
 
-export async function sendView(token: string, chatId: number | string, view: View): Promise<void> {
+export async function sendView(token: string, chatId: number | string, view: View, thread?: number): Promise<void> {
   await callApi(token, "sendMessage", {
     chat_id: chatId,
+    ...(thread !== undefined ? { message_thread_id: thread } : {}),
     text: view.text,
     parse_mode: "HTML",
     disable_web_page_preview: true,
@@ -314,10 +330,15 @@ function inScope(scope: ChatScope, projectId: string | null): boolean {
   return !scope || (projectId !== null && scope.has(projectId));
 }
 
+/** A bot with a computer of its own: the main chat, or a group that is its own. */
+function botInScope(scope: ChatScope, botId: string): boolean {
+  return !scope || scope.has(`bot:${botId}`);
+}
+
 type Callback = {
   id: string;
   data?: string;
-  message?: { message_id: number; text?: string; chat: { id: number } };
+  message?: { message_id: number; text?: string; chat: { id: number }; message_thread_id?: number; is_topic_message?: boolean };
 };
 
 /** A tap on one of this module's buttons. */
@@ -329,13 +350,15 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
     await answer("Unknown button.");
     return;
   }
+  const thread = msg.is_topic_message ? msg.message_thread_id : undefined;
+  const topics = await topicsOn(token, msg.chat.id);
   switch (nav.to) {
     case "home":
-      await editView(token, msg, await homeFor(scope, msg.chat.id));
+      await editView(token, msg, await homeFor(scope, msg.chat.id, token, thread));
       break;
     case "stopChat":
       await saveActive(msg.chat.id, null);
-      await editView(token, msg, await homeFor(scope, msg.chat.id));
+      await editView(token, msg, await homeFor(scope, msg.chat.id, token, thread));
       return void (await answer("Stopped. Pick a conversation to talk to another."));
     case "sessions":
       await editView(token, msg, await sessionsView(scope));
@@ -372,20 +395,20 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
       break;
     }
     case "view": {
-      const view = await detailView(scope, nav.id);
+      const view = await detailView(scope, nav.id, topics);
       if (!view) return void (await answer("Conversation not found."));
       await editView(token, msg, view);
       break;
     }
     case "bot": {
-      const view = await botDetailView(scope, nav.id);
+      const view = await botDetailView(scope, nav.id, topics);
       if (!view) return void (await answer("Bot not found."));
       await editView(token, msg, view);
       break;
     }
     case "messageBot": {
       const bot = await prisma.bot.findUnique({ where: { id: nav.id }, select: { id: true, name: true, projectId: true } });
-      if (!bot || bot.projectId !== null || !inScope(scope, null)) return void (await answer("Bot not found."));
+      if (!bot || bot.projectId !== null || !botInScope(scope, bot.id)) return void (await answer("Bot not found."));
       await chatWith(token, msg, scope, { k: "bot", id: bot.id }, `🤖 ${bot.name}`, `nx:o:${bot.id}`);
       return void (await answer(`Chatting with ${bot.name}`));
     }
@@ -421,16 +444,40 @@ export async function handleNavCallback(token: string, scope: ChatScope, cb: Cal
         text: `${(msg.text ?? "").slice(0, 3500)}\n\n✅ ${option}`,
         reply_markup: { inline_keyboard: [] },
       });
-      await sendAndRelay(run.botId, run.conversationId, option, msg.chat.id, token);
+      await sendAndRelay(run.botId, run.conversationId, option, msg.chat.id, token, thread);
       break;
     }
   }
   await answer();
 }
 
-/** Make this chat talk to `target` from now on, and say so, with how to get out. */
-async function chatWith(token: string, msg: { chat: { id: number }; message_id: number }, scope: ChatScope, target: Active, label: string, openData: string): Promise<void> {
+/**
+ * Make this chat talk to `target` from now on, and say so, with how to get out.
+ * Where the chat has topics: the target's topic instead — this one, if it talks
+ * to nothing yet, else its own (made now if it has none).
+ */
+async function chatWith(token: string, msg: NonNullable<Callback["message"]>, scope: ChatScope, target: Active, label: string, openData: string): Promise<void> {
   void scope;
+  if (await topicsOn(token, msg.chat.id)) {
+    const here = msg.is_topic_message ? msg.message_thread_id : undefined;
+    if (here !== undefined && !(await targetOfThread(msg.chat.id, here))) {
+      await bindThread(msg.chat.id, here, target);
+      await editView(token, msg, {
+        text: `🧵 This topic is now <b>${escapeHtml(label)}</b>.\n\nJust write here — no need to reply to anything. Its answers come here.`,
+        keyboard: [[{ text: "📂 Open", callback_data: openData }, HOME_BUTTON]],
+      });
+      return;
+    }
+    const thread = await ensureTopic(token, msg.chat.id, target);
+    if (thread !== null) {
+      await editView(token, msg, {
+        text: `🧵 <b>${escapeHtml(label)}</b> has its own topic — open it from the list of topics and write there.`,
+        keyboard: [[{ text: "📂 Open", callback_data: openData }, HOME_BUTTON]],
+      });
+      return;
+    }
+    // Telegram would not make one: as before, this chat talks to it.
+  }
   await saveActive(msg.chat.id, target);
   await editView(token, msg, {
     text: `🎯 Chatting with <b>${escapeHtml(label)}</b>\n\nJust write your message — no need to reply to anything. I'll answer here when it finishes.`,
@@ -454,12 +501,12 @@ export const relaying = (): Set<string> => (gRelay[RELAY_KEY] ??= new Set<string
  * with a computer of its own (booted if it has none up) — and send its answer to
  * the chat when it is in.
  */
-async function sendAndRelay(botId: string, conversationId: string | null, prompt: string, chatId: number | string, token: string): Promise<void> {
+async function sendAndRelay(botId: string, conversationId: string | null, prompt: string, chatId: number | string, token: string, thread?: number): Promise<void> {
   const { enqueueBotPrompt } = await import("./bot-manager");
   try {
     const run = await enqueueBotPrompt(botId, prompt, { conversationId });
     relaying().add(run.id);
-    void relayAnswer(run.id, botId, run.conversationId ?? conversationId, chatId, token).finally(() => {
+    void relayAnswer(run.id, botId, run.conversationId ?? conversationId, chatId, token, thread).finally(() => {
       // Kept a minute: the run's own end-of-run hook may come just after the reply.
       setTimeout(() => relaying().delete(run.id), 60_000).unref?.();
     });
@@ -467,20 +514,25 @@ async function sendAndRelay(botId: string, conversationId: string | null, prompt
     // A bot's computer that cannot start (Docker off, its machine asleep) says why.
     await callApi(token, "sendMessage", {
       chat_id: chatId,
+      ...(thread !== undefined ? { message_thread_id: thread } : {}),
       text: `⚠️ ${escapeHtml(err instanceof Error ? err.message : "Could not send the message")}`,
       parse_mode: "HTML",
     });
   }
 }
 
-async function relayAnswer(runId: string, botId: string, conversationId: string | null, chatId: number | string, token: string) {
+async function relayAnswer(runId: string, botId: string, conversationId: string | null, chatId: number | string, token: string, fromThread?: number) {
   const own = await prisma.bot.findUnique({ where: { id: botId }, select: { projectId: true } });
   const standalone = own?.projectId === null;
+  // What the answer is about: its topic is where it goes, where the chat has topics.
+  const about: Active = conversationId ? { k: "conv", id: conversationId } : { k: standalone ? "bot" : "proj", id: botId };
+  const topics = await topicsOn(token, chatId);
+  const typingIn = await peekThread(token, chatId, about, fromThread);
   const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     // "typing…" lasts 5 s on the other side: refreshed while the run works.
-    await callApi(token, "sendChatAction", { chat_id: chatId, action: "typing" });
+    await callApi(token, "sendChatAction", { chat_id: chatId, action: "typing", ...(typingIn !== undefined ? { message_thread_id: typingIn } : {}) });
     const run = await prisma.botRun.findUnique({ where: { id: runId }, select: { id: true, status: true, result: true, error: true } });
     if (!run) return;
     if (run.status === "queued" || run.status === "running") continue;
@@ -489,20 +541,19 @@ async function relayAnswer(runId: string, botId: string, conversationId: string 
       const choices = parseChoices(run.result);
       const text = escapeHtml(clipReply(choices ? choices.body : (run.result ?? "(no reply)")));
       const keyboard = choices ? choiceButtons(run.id, choices.options) : [];
-      // Already chatting with this one: nothing more to offer than a look.
+      // Already chatting with this one (or in its topic): nothing more to offer than a look.
       const here = await loadActive(chatId);
-      if (conversationId) keyboard.push(followUpRow(`nx:v:${conversationId}`, `nx:m:${conversationId}`, sameActive(here, { k: "conv", id: conversationId })));
-      else if (standalone) keyboard.push(followUpRow(`nx:o:${botId}`, `nx:n:${botId}`, sameActive(here, { k: "bot", id: botId })));
-      await callApi(token, "sendMessage", {
-        chat_id: chatId,
+      if (conversationId) keyboard.push(followUpRow(`nx:v:${conversationId}`, `nx:m:${conversationId}`, topics || sameActive(here, { k: "conv", id: conversationId })));
+      else if (standalone) keyboard.push(followUpRow(`nx:o:${botId}`, `nx:n:${botId}`, topics || sameActive(here, { k: "bot", id: botId })));
+      await deliver(token, chatId, about, {
         text: `${text}${choices ? `\n\n<b>${escapeHtml(choices.question)}</b>` : ""}${tag}`,
         parse_mode: "HTML",
         disable_web_page_preview: true,
         ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}),
-      });
+      }, fromThread);
     } else {
       const body = run.status === "canceled" ? "⏹ Stopped." : `❌ ${escapeHtml(run.error ?? "The run failed")}`;
-      await callApi(token, "sendMessage", { chat_id: chatId, text: `${body}${tag}`, parse_mode: "HTML" });
+      await deliver(token, chatId, about, { text: `${body}${tag}`, parse_mode: "HTML" }, fromThread);
     }
     return;
   }
@@ -521,31 +572,33 @@ export function followUpRow(open: string, chat: string, alreadyChatting: boolean
  * went away — a conversation marked done, a deleted bot — is dropped, and the
  * user is told.
  */
-export async function sendToActive(scope: ChatScope, active: Active, prompt: string, chatId: number | string, token: string): Promise<string> {
+export async function sendToActive(scope: ChatScope, active: Active, prompt: string, chatId: number | string, token: string, thread?: number): Promise<string> {
   const gone = async (why: string) => {
-    await saveActive(chatId, null);
+    // A topic stops talking to it; the chat's target, if that is what it was, goes.
+    if (thread !== undefined) await unbindThread(chatId, thread);
+    else await saveActive(chatId, null);
     return `${why} Pick another with /sessions.`;
   };
   if (active.k === "conv") {
     const conv = await prisma.botConversation.findUnique({ where: { id: active.id }, select: { id: true, botId: true, settledAt: true, bot: { select: { projectId: true } } } });
     if (!conv || !inScope(scope, conv.bot.projectId)) return gone("That conversation is gone.");
     if (conv.settledAt) return gone("That conversation is marked done.");
-    await sendAndRelay(conv.botId, conv.id, prompt, chatId, token);
+    await sendAndRelay(conv.botId, conv.id, prompt, chatId, token, thread);
     return "";
   }
   const bot = await prisma.bot.findUnique({ where: { id: active.id }, select: { id: true, kind: true, projectId: true } });
   if (!bot) return gone("That chat is gone.");
   if (active.k === "proj") {
     if (bot.kind !== "nexus" || !inScope(scope, bot.projectId)) return gone("That project is not reachable from this chat.");
-  } else if (bot.projectId !== null || !inScope(scope, null)) {
+  } else if (bot.projectId !== null || !botInScope(scope, bot.id)) {
     return gone("That bot is not reachable from this chat.");
   }
-  await sendAndRelay(bot.id, null, prompt, chatId, token);
+  await sendAndRelay(bot.id, null, prompt, chatId, token, thread);
   return "";
 }
 
 /** A reply to a #conv_ message: the text becomes that conversation's next message. */
-export async function replyToConversation(scope: ChatScope, convId: string, prompt: string, chatId: number | string, token: string): Promise<string> {
+export async function replyToConversation(scope: ChatScope, convId: string, prompt: string, chatId: number | string, token: string, thread?: number): Promise<string> {
   const conv = await prisma.botConversation.findUnique({
     where: { id: convId },
     select: { id: true, botId: true, settledAt: true, bot: { select: { projectId: true } } },
@@ -553,30 +606,30 @@ export async function replyToConversation(scope: ChatScope, convId: string, prom
   if (!conv) return "Conversation not found — it may have been deleted.";
   if (!inScope(scope, conv.bot.projectId)) return "That conversation belongs to another project's chat.";
   if (conv.settledAt) return "That conversation is marked done. Start a new one with /ask.";
-  await sendAndRelay(conv.botId, conv.id, prompt, chatId, token);
+  await sendAndRelay(conv.botId, conv.id, prompt, chatId, token, thread);
   return "💬 Sent — I'll answer here when it finishes.";
 }
 
 /** A reply to a #ask_ message: the text starts work in that project's open conversation. */
-export async function replyToAsk(scope: ChatScope, botId: string, prompt: string, chatId: number | string, token: string): Promise<string> {
+export async function replyToAsk(scope: ChatScope, botId: string, prompt: string, chatId: number | string, token: string, thread?: number): Promise<string> {
   const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, kind: true, projectId: true, project: { select: { name: true } } } });
   if (!bot || bot.kind !== "nexus") return "Project not found.";
   if (!inScope(scope, bot.projectId)) return "That project belongs to another chat.";
-  await sendAndRelay(bot.id, null, prompt, chatId, token);
+  await sendAndRelay(bot.id, null, prompt, chatId, token, thread);
   return `💬 Sent to <code>${escapeHtml(bot.project?.name ?? "")}</code> — I'll answer here when it finishes.`;
 }
 
 /** A reply to a #bot_ message: the text goes to that bot. */
-export async function replyToBot(scope: ChatScope, botId: string, prompt: string, chatId: number | string, token: string): Promise<string> {
+export async function replyToBot(scope: ChatScope, botId: string, prompt: string, chatId: number | string, token: string, thread?: number): Promise<string> {
   const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true, name: true, projectId: true } });
   if (!bot || bot.projectId !== null) return "Bot not found.";
-  if (!inScope(scope, null)) return "Bots are only reachable from the main chat.";
-  await sendAndRelay(bot.id, null, prompt, chatId, token);
+  if (!botInScope(scope, bot.id)) return "That bot is only reachable from the main chat or its own group.";
+  await sendAndRelay(bot.id, null, prompt, chatId, token, thread);
   return `💬 Sent to <b>${escapeHtml(bot.name)}</b> — I'll answer here when it finishes.`;
 }
 
 /** `/ask <project> <text>`: the project's open conversation. */
-export async function askProject(scope: ChatScope, text: string, chatId: number | string, token: string): Promise<string> {
+export async function askProject(scope: ChatScope, text: string, chatId: number | string, token: string, thread?: number): Promise<string> {
   const ask = parseAsk(text);
   if (!ask) return "Use /ask &lt;project&gt; &lt;what to do&gt; (quote a name with spaces), or just /ask to pick a project.";
   const bots = await prisma.bot.findMany({
@@ -591,5 +644,5 @@ export async function askProject(scope: ChatScope, text: string, chatId: number 
   if (pick.length > 1) {
     return `“${escapeHtml(ask.project)}” matches ${pick.map((b) => `<code>${escapeHtml(b.project?.name ?? "")}</code>`).join(", ")} — be more specific.`;
   }
-  return replyToAsk(scope, pick[0].id, ask.prompt, chatId, token);
+  return replyToAsk(scope, pick[0].id, ask.prompt, chatId, token, thread);
 }

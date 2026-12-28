@@ -18,7 +18,10 @@ import { channelById } from "@/lib/bot-channels";
 import { parseMailState, type MailDraft } from "@/lib/bot-mail";
 import { splitReply } from "@/lib/bot-routines";
 import { parseTouchState, type TouchDraft } from "@/lib/bot-touch";
-import { callApi, escapeHtml, getBotToken, getGlobalChatId } from "@/lib/telegram";
+import { escapeHtml, getBotToken, getGlobalChatId } from "@/lib/telegram";
+import { telegramGate } from "@/lib/telegram-presence";
+import type { Active } from "@/lib/telegram-active";
+import { deliver } from "@/lib/telegram-topics";
 import { rememberOpen } from "@/lib/telegram-verdict";
 import { findSetting } from "@/lib/workspace";
 
@@ -87,16 +90,17 @@ async function send(
   html: string,
   rows: Button[][],
   verdict?: { yes: string; no: string; label: string },
+  about: Active | null = null,
 ): Promise<void> {
-  const sent = (await callApi(token, "sendMessage", {
-    chat_id: chatId,
+  // Into the topic of the conversation or bot that wrote it, where the chat has topics.
+  const sent = await deliver(token, chatId, about, {
     text: verdict ? html + VERDICT_HINT : html,
     parse_mode: "HTML",
     disable_web_page_preview: true,
     reply_markup: { inline_keyboard: rows },
-  })) as { message_id?: number } | null;
-  if (verdict && typeof sent?.message_id === "number") {
-    await rememberOpen({ m: sent.message_id, chat: chatId, y: verdict.yes, n: verdict.no, at: Date.now(), label: verdict.label });
+  });
+  if (verdict && sent) {
+    await rememberOpen({ m: sent.message_id, chat: chatId, y: verdict.yes, n: verdict.no, at: Date.now(), label: verdict.label, ...(sent.thread !== undefined ? { t: sent.thread } : {}) });
   }
 }
 
@@ -113,6 +117,15 @@ async function target(workspaceId: string): Promise<{ token: string; chatId: str
  * phone. Called once, when the run is saved; never throws.
  */
 export async function notifyRunApprovals(runId: string): Promise<void> {
+  // At the Mac the cards are on screen; they go to the phone when the user leaves, if still open.
+  const ws = await prisma.botRun
+    .findUnique({ where: { id: runId }, select: { bot: { select: { workspaceId: true } } } })
+    .then((r) => r?.bot.workspaceId ?? null)
+    .catch(() => null);
+  await telegramGate("needs", `approvals:${runId}`, () => sendRunApprovals(runId), ws).catch(() => undefined);
+}
+
+async function sendRunApprovals(runId: string): Promise<void> {
   try {
     const run = await prisma.botRun.findUnique({
       where: { id: runId },
@@ -122,10 +135,13 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
         result: true,
         touchState: true,
         mailState: true,
-        bot: { select: { name: true, workspaceId: true } },
+        botId: true,
+        conversationId: true,
+        bot: { select: { name: true, workspaceId: true, projectId: true } },
       },
     });
     if (!run || run.status !== "completed" || !run.result) return;
+    const about: Active | null = run.conversationId ? { k: "conv", id: run.conversationId } : run.bot.projectId === null ? { k: "bot", id: run.botId } : null;
     const reply = splitReply(run.result);
     if (!reply.touches.length && !reply.mails.length) return;
     const to = await target(run.bot.workspaceId);
@@ -142,7 +158,7 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
       if (count < 2 || count > MAX_CARDS_IN_CHAT) return;
       await send(to.token, to.chatId, `📋 <b>${escapeHtml(name)}</b>: ${count} ${noun} esperan tu OK. Léelos abajo; ✅ los aprueba todos (salen con pausa entre cada uno).`, [
         [{ text: `✅ Aprobar los ${count}`, callback_data: `ap:${kind}:${run.id}:*:s` }],
-      ]);
+      ], undefined, about);
     };
 
     await group("t", openTouches.length, "mensajes");
@@ -152,7 +168,7 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
           { text: "✅ Enviar", callback_data: `ap:t:${run.id}:${i}:s` },
           { text: "❌ Descartar", callback_data: `ap:t:${run.id}:${i}:d` },
         ],
-      ], { yes: `ap:t:${run.id}:${i}:s`, no: `ap:t:${run.id}:${i}:d`, label: `${name}${t.prospect ? ` · ${t.prospect}` : ""}` });
+      ], { yes: `ap:t:${run.id}:${i}:s`, no: `ap:t:${run.id}:${i}:d`, label: `${name}${t.prospect ? ` · ${t.prospect}` : ""}` }, about);
     }
     await group("m", openMails.length, "correos");
     for (const { m, i } of openMails.slice(0, MAX_CARDS_IN_CHAT)) {
@@ -162,12 +178,11 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
           { text: "📝 Borrador", callback_data: `ap:m:${run.id}:${i}:r` },
         ],
         [{ text: "❌ Descartar", callback_data: `ap:m:${run.id}:${i}:d` }],
-      ], { yes: `ap:m:${run.id}:${i}:s`, no: `ap:m:${run.id}:${i}:d`, label: `${name} · ${cut(m.subject || "(sin asunto)", 40)}` });
+      ], { yes: `ap:m:${run.id}:${i}:s`, no: `ap:m:${run.id}:${i}:d`, label: `${name} · ${cut(m.subject || "(sin asunto)", 40)}` }, about);
     }
     const extra = Math.max(0, openTouches.length - MAX_CARDS_IN_CHAT) + Math.max(0, openMails.length - MAX_CARDS_IN_CHAT);
     if (extra > 0) {
-      await callApi(to.token, "sendMessage", {
-        chat_id: to.chatId,
+      await deliver(to.token, to.chatId, about, {
         text: `…y ${extra} más de ${escapeHtml(name)}: apruébalos en Nexus.`,
         parse_mode: "HTML",
       });
@@ -179,7 +194,17 @@ export async function notifyRunApprovals(runId: string): Promise<void> {
 
 /** A project chat asked for the user's OK (spec 39): put Confirm / Cancel on the phone. */
 export async function notifyConfirmation(botId: string, actionId: string, summary: string): Promise<void> {
+  const ws = await prisma.bot
+    .findUnique({ where: { id: botId }, select: { workspaceId: true } })
+    .then((b) => b?.workspaceId ?? null)
+    .catch(() => null);
+  await telegramGate("needs", `confirm:${actionId}`, () => sendConfirmation(botId, actionId, summary), ws).catch(() => undefined);
+}
+
+async function sendConfirmation(botId: string, actionId: string, summary: string): Promise<void> {
   try {
+    const { isConfirmationOpen } = await import("@/lib/nexus-confirmations");
+    if (!isConfirmationOpen(actionId)) return;
     const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { name: true, workspaceId: true } });
     if (!bot) return;
     const to = await target(bot.workspaceId);

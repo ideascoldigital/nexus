@@ -29,6 +29,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { useToast } from "@/hooks/use-toast";
 import { BotCalls } from "@/components/bots/bot-call-rules";
+import { TelegramPlace } from "@/components/bots/telegram-place";
 import { TeamMembership } from "@/components/bots/team-membership";
 import { useT } from "@/i18n/provider";
 import { isSetupChat } from "@/lib/bot-groups";
@@ -505,6 +506,13 @@ function BotSettings({ bot, onDeleted }: { bot: BotListItem; onDeleted: () => vo
       <Section title={t("panelPhoneCalls")}>
         <BotCalls bot={bot} />
       </Section>
+      {bot.projectId == null && !isSetupChat(bot) && (
+        <Section title="Telegram">
+          <div className="rounded-xl border border-border bg-card/60">
+            <TelegramPlace place={{ k: "bot", id: bot.id }} className="px-3" />
+          </div>
+        </Section>
+      )}
       {!isSetupChat(bot) && (
         <Section title={tt("memberTitle")}>
           <TeamMembership bot={bot} />

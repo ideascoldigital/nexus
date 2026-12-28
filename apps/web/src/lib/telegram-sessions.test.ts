@@ -58,7 +58,8 @@ test("the home says whose chat this is, and offers the four places", () => {
   const global = homeView(null);
   assert.match(global.text, /every project/);
   assert.deepEqual(global.keyboard.flat().map((b) => b.callback_data), ["nx:s", "nx:p", "nx:t", "nx:b"]);
-  assert.match(homeView(new Set(["p1"])).text, /linked to one project/);
+  assert.match(homeView(new Set(["p1"])).text, /one project's: just write here/);
+  assert.match(homeView(new Set(["bot:b1"])).text, /one bot's: just write here/);
 });
 
 test("a bot token never reaches a log line", () => {

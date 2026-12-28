@@ -131,7 +131,6 @@ import {
   getSandbox,
   getSandboxes,
   getSandboxPassword,
-  getTelegramBot,
   getVsCodeLink,
   importEnvVars,
   importEnvVarsFromConfig,
@@ -2523,9 +2522,9 @@ function SetupEditor({
 
 /**
  * One-click Telegram group linking. Bots can't create groups themselves, but
- * the t.me/<bot>?startgroup=<projectId> deep link opens Telegram's "add to
+ * the one-use t.me/<bot>?startgroup=grp_<code> deep link opens Telegram's "add to
  * group" picker — where a NEW group can be created on the spot. Joining posts
- * "/start <projectId>" to the group; the poller catches it and saves the chat
+ * "/start grp_<code>" to the group; the poller catches it and saves the chat
  * id on this project's SandboxConfig. Here we poll the setup until that
  * happens and fill the input automatically.
  */
@@ -2662,16 +2661,18 @@ function TelegramGroupLink({
   );
 
   const begin = async () => {
-    const bot = await getTelegramBot();
-    if (!bot.username) {
+    // A one-use link (lib/telegram-places): the project's id alone no longer links a group.
+    const res = await fetch("/api/telegram/place/link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ k: "proj", id: projectId }),
+    }).catch(() => null);
+    const offer = res?.ok ? ((await res.json()) as { url?: string }) : null;
+    if (!offer?.url) {
       setStatus("no-bot");
       return;
     }
-    window.open(
-      `https://t.me/${bot.username}?startgroup=${projectId}`,
-      "_blank",
-      "noopener",
-    );
+    window.open(offer.url, "_blank", "noopener");
     setStatus("waiting");
     deadline.current = Date.now() + 3 * 60_000;
     const baseline = currentChatId.trim();

@@ -22,7 +22,8 @@ import type { Key } from "@/i18n/translate";
 import type { BotShape } from "@/lib/bot-shapes";
 import { parseGitUrls } from "@/lib/nexus-cards";
 import { cn } from "@/lib/utils";
-import { getSlackStatus, getTelegramBot } from "@/services/sandbox";
+import { getSlackStatus } from "@/services/sandbox";
+import { TelegramPlace } from "@/components/bots/telegram-place";
 
 type Repo = { id: string; name: string; repoUrl: string | null; localPath: string | null; isMain: boolean; cloneStatus: string };
 type ProjectView = { id: string; name: string; description: string | null; workspacePath: string | null; repositories: Repo[] };
@@ -184,10 +185,9 @@ export function ProjectDetailsPanel({
     queryFn: async () =>
       json<{ telegramChatId: string | null; slackChannelId: string | null }>(await fetch(`/api/projects/${projectId}/notifications`)),
   });
-  const telegram = useQuery({ queryKey: ["telegram-bot"], queryFn: getTelegramBot, staleTime: 60_000 });
   const slack = useQuery({ queryKey: ["slack-status"], queryFn: getSlackStatus, staleTime: 60_000 });
   const saveNotif = useMutation({
-    mutationFn: async (data: { telegramChatId?: string | null; slackChannelId?: string | null }) =>
+    mutationFn: async (data: { slackChannelId?: string | null }) =>
       json(
         await fetch(`/api/projects/${projectId}/notifications`, {
           method: "PATCH",
@@ -371,16 +371,7 @@ export function ProjectDetailsPanel({
             {/* ---- Notifications ---- */}
             <Section title={t("detailsNotifications")}>
               <div className={cn(card, "divide-y divide-border/60")}>
-                <NotifyRow
-                  brand="telegram"
-                  label="Telegram"
-                  connected={telegram.data?.configured ?? false}
-                  connectedAs={telegram.data?.username ? `@${telegram.data.username}` : null}
-                  placeholder={t("detailsTelegramPlaceholder")}
-                  value={notif.data?.telegramChatId ?? null}
-                  saving={saveNotif.isPending}
-                  onSave={(v) => saveNotif.mutate({ telegramChatId: v })}
-                />
+                <TelegramPlace place={{ k: "proj", id: projectId }} />
                 <NotifyRow
                   brand="slack"
                   label="Slack"

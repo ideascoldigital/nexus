@@ -107,14 +107,15 @@ test("tapping a session edits the message in place; Chat here makes the chat tal
   calls.length = 0;
   const msg = { message_id: 7, chat: { id: 99 }, text: "old" };
   await handleNavCallback("TOKEN", null, { id: "cb1", data: `nx:v:${mine.conv}`, message: msg });
-  assert.deepEqual(calls.map((c) => c.method), ["editMessageText", "answerCallbackQuery"]);
-  assert.equal(calls[0].body.message_id, 7);
+  // getMe: does this chat have topics (telegram-topics.ts) — here it does not.
+  assert.deepEqual(calls.map((c) => c.method).filter((m) => m !== "getMe"), ["editMessageText", "answerCallbackQuery"]);
+  assert.equal(calls.find((c) => c.method === "editMessageText")!.body.message_id, 7);
 
   calls.length = 0;
   await handleNavCallback("TOKEN", null, { id: "cb2", data: `nx:m:${mine.conv}`, message: msg });
   // No forced reply any more: the message is edited to say who the chat talks to.
   assert.ok(!calls.some((c) => c.method === "sendMessage"));
-  assert.match(String(calls[0].body.text), /Chatting with.*landing · deploy/);
+  assert.match(String(calls.find((c) => c.method === "editMessageText")!.body.text), /Chatting with.*landing · deploy/);
   assert.deepEqual(await loadActive(99), { k: "conv", id: mine.conv });
   const home = await homeFor(null, 99);
   assert.match(home.text, /Chatting with <b>landing · deploy<\/b>/);
