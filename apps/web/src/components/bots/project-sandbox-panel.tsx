@@ -24,12 +24,14 @@ import {
   ScrollText,
   Settings,
   ListTodo,
+  Smartphone,
   SquareTerminal,
   X,
 } from "lucide-react";
 
 import { FileApart, FileGlyph, FilesSurface, type FileRef } from "@/components/bots/files-surface";
 import { startLocalProcesses, tailCommand, type LocalProcessView } from "@/components/bots/local-processes-strip";
+import { DeviceSurface } from "@/components/bots/device-surface";
 import { forgetPreviewTab, PreviewSurface } from "@/components/bots/preview-surface";
 import { OPEN_PREVIEW_EVENT, type PreviewClaim } from "@/lib/preview-requests";
 import { ProcessesSurface } from "@/components/bots/processes-surface";
@@ -46,6 +48,7 @@ import type { Key, Translator } from "@/i18n/translate";
 import { BOTS_KEYS, clampDockWidth, PROJECT_PANEL_DEFAULT_WIDTH } from "@/lib/bot-layout";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { closeNativePreview } from "@/lib/native-preview";
 import { dockerTerminalTarget } from "@/lib/terminal-target";
 import { endTerminalSession } from "@/components/terminal/terminal-sessions";
 import { newSessionId, readPanelMemory, writePanelMemory } from "@/lib/panel-memory";
@@ -58,7 +61,7 @@ const RealTerminal = dynamic(() => import("@/components/terminal/real-terminal")
   ssr: false,
 });
 
-export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "processes" | "prs" | "tasks" | "settings";
+export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "devices" | "processes" | "prs" | "tasks" | "settings";
 /** Kept for the chat header's "Sandbox ▾" menu, which opens one of these. */
 export type SandboxTab = "terminal" | "log";
 
@@ -67,6 +70,7 @@ const SURFACES: { kind: SurfaceKind; label: Key<"botPanel">; key: string; icon: 
   { kind: "files", label: "surfaceFiles", key: "F", icon: FileIcon },
   { kind: "log", label: "setupLog", key: "L", icon: ScrollText },
   { kind: "preview", label: "surfacePreview", key: "P", icon: Globe },
+  { kind: "devices", label: "surfaceDevices", key: "D", icon: Smartphone },
   { kind: "processes", label: "processesTitle", key: "O", icon: Activity },
   { kind: "prs", label: "surfacePullRequests", key: "R", icon: GitPullRequest },
   { kind: "tasks", label: "todosTitle", key: "K", icon: ListTodo },
@@ -318,6 +322,7 @@ export function ProjectSandboxPanel({
       for (const pane of paneLeaves(tabPanes(closing))) if (pane.session) endTerminalSession(pane.session);
     } else if (closing?.session) endTerminalSession(closing.session);
     if (closing?.kind === "preview") forgetPreviewTab(projectId, id);
+    if (closing?.kind === "devices") void closeNativePreview(id);
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
     if (active === id) setActive(rest.at(-1)?.id ?? null);
@@ -719,6 +724,13 @@ export function ProjectSandboxPanel({
             );
           })}
         {current && activeTab?.kind === "log" && <SetupLogSurface projectId={projectId} sandbox={current} />}
+        {tabs
+          .filter((tab) => tab.kind === "devices")
+          .map((tab) => (
+            <div key={tab.id} className={cn("absolute inset-0", tab.id === active ? "block" : "hidden")}>
+              <DeviceSurface projectId={projectId} instance={tab.id} visible={tab.id === active} />
+            </div>
+          ))}
         {tabs
           .filter((tab) => tab.kind === "preview")
           .map((tab) => (

@@ -34,7 +34,7 @@ import {
   snapshotNativePreview,
 } from "@/lib/native-preview";
 import { addProfile, browserPrefs, cleanProfileName, DEFAULT_PROFILE, INCOGNITO, removeProfile, type LinkTarget } from "@/lib/browser-prefs";
-import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
+import { isPublicAddress, previewAddress, sameLocalAddress } from "@/lib/preview-frame";
 import { previewRequests } from "@/lib/preview-requests";
 import { cn } from "@/lib/utils";
 import type { SandboxSummary } from "@/services/sandbox";
@@ -107,7 +107,9 @@ export function PreviewSurface({
 }) {
   const t = useT("botPanel");
   const processes = useLocalProcesses(projectId);
-  const apps = (processes.data ?? []).filter((p) => p.running && p.url);
+  // A phone's stream is the Devices tab's (spec 45), not an app to preview.
+  const apps = (processes.data ?? []).filter((p) => p.running && p.url && !p.repo.startsWith("device:"));
+  const deviceStreams = (processes.data ?? []).filter((p) => p.running && p.url && p.repo.startsWith("device:")).map((p) => p.url!);
   const running = sandbox?.status === "running";
   // Where it opens: the sandbox when one runs and nothing runs here.
   const [where, setWhere] = useState<"mac" | "sandbox" | null>(null);
@@ -148,7 +150,13 @@ export function PreviewSurface({
             autoStart={visible}
           />
         ) : (
-          <LocalPreview projectId={projectId} instance={instance} apps={apps.map((p) => ({ label: p.label, url: p.url! }))} onOpenProcesses={onOpenProcesses} />
+          <LocalPreview
+            projectId={projectId}
+            instance={instance}
+            apps={apps.map((p) => ({ label: p.label, url: p.url! }))}
+            deviceStreams={deviceStreams}
+            onOpenProcesses={onOpenProcesses}
+          />
         )}
       </div>
     </div>
@@ -159,17 +167,25 @@ function LocalPreview({
   projectId,
   instance,
   apps,
+  deviceStreams,
   onOpenProcesses,
 }: {
   projectId: string;
   instance: string;
   apps: { label: string; url: string }[];
+  /** The phones' streams running now (spec 45): the Devices tab's, never where a tab starts. */
+  deviceStreams: string[];
   onOpenProcesses: () => void;
 }) {
   const t = useT("botPanel");
   const [chosen, setChosen] = useState<string>(() => lastAddress(projectId, instance));
+  // Picked here, not just remembered from an earlier visit.
+  const [picked, setPicked] = useState(false);
+  // A remembered address that is a phone's stream (opened here before the
+  // Devices tab existed) is not where a tab starts.
+  const remembered = !picked && chosen && deviceStreams.some((d) => sameLocalAddress(d, chosen)) ? "" : chosen;
   // Nothing chosen yet: the first app that runs is the page.
-  const url = chosen || apps[0]?.url || "";
+  const url = remembered || apps[0]?.url || "";
   const [typed, setTyped] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   // The desktop app shows a site in a webview of its own (D-140), which no
@@ -199,6 +215,7 @@ function LocalPreview({
   const navigated = useCallback(
     (next: string) => {
       setTyped(null);
+      setPicked(true);
       setChosen(next);
       rememberAddress(projectId, instance, next);
     },
@@ -210,6 +227,7 @@ function LocalPreview({
     if (!next) return;
     setTyped(null);
     if (next === url) setReloads((n) => n + 1);
+    setPicked(true);
     setChosen(next);
     rememberAddress(projectId, instance, next);
   };
@@ -295,7 +313,10 @@ function LocalPreview({
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        {site && native ? (
+        {/* Every address, a dev server's too, opens in the shell's webview
+            when there is one: there it has profiles and the chat can drive it
+            (nexux_browser), which a frame in this page cannot offer. */}
+        {url && native ? (
           <NativePage url={url} instance={instance} profile={profile} reloads={reloads} onNavigated={navigated} onUnavailable={() => setNative(false)} />
         ) : url && refused ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-[12.5px] text-muted-foreground">
@@ -332,7 +353,7 @@ function LocalPreview({
  * window is laid over it, follows it as the panel moves or resizes, and leaves
  * whenever the panel is hidden or something of the page is drawn over it.
  */
-function NativePage({
+export function NativePage({
   url,
   instance,
   profile,

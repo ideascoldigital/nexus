@@ -56,3 +56,15 @@ export function refusesFraming(headers: { get(name: string): string | null }): b
   }
   return false;
 }
+
+/** The same server on this machine: localhost and 127.0.0.1 alike, same port. Pure. */
+export function sameLocalAddress(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    const local = (h: string) => (h === "localhost" || h === "127.0.0.1" || h === "[::1]" ? "loopback" : h);
+    return local(x.hostname) === local(y.hostname) && (x.port || "80") === (y.port || "80");
+  } catch {
+    return false;
+  }
+}

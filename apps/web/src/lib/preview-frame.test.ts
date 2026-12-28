@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isLocalHost, isPublicAddress, previewAddress, refusesFraming } from "./preview-frame";
+import { isLocalHost, isPublicAddress, previewAddress, refusesFraming, sameLocalAddress } from "./preview-frame";
 
 test("a bare port or a local host is a dev server over http", () => {
   assert.equal(previewAddress("3000"), "http://localhost:3000");
@@ -43,4 +43,12 @@ test("a page that forbids framing is told apart from one that allows it", () => 
   assert.equal(refusesFraming(h({ "content-security-policy": "frame-ancestors *" })), false);
   assert.equal(refusesFraming(h({ "content-security-policy": "frame-ancestors http://localhost:*" })), false);
   assert.equal(refusesFraming(h({ "content-security-policy": "default-src 'self'" })), false);
+});
+
+test("the same server on this machine, whichever loopback name", () => {
+  assert.equal(sameLocalAddress("http://localhost:3200", "http://127.0.0.1:3200/"), true);
+  assert.equal(sameLocalAddress("http://localhost:3200", "http://localhost:3200/some/page"), true);
+  assert.equal(sameLocalAddress("http://localhost:3200", "http://localhost:3000"), false);
+  assert.equal(sameLocalAddress("http://192.168.0.10:3200", "http://localhost:3200"), false);
+  assert.equal(sameLocalAddress("not a url", "http://localhost:3200"), false);
 });

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by the Tauri CLI into the app bundle's Info.plist.
+
+  App Transport Security: the integrated browser (Preview, D-142) is a
+  browser. It must open plain-http pages: a dev server on localhost, an app
+  in a sandbox through a LAN address, a stream such as serve-sim (spec 45).
+  Web content only; Nexus's own requests from Rust keep ATS's defaults.
+-->
+<plist version="1.0">
+<dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+  </dict>
+</dict>
+</plist>

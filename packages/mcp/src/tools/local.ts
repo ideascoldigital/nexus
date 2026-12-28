@@ -1,5 +1,6 @@
 import { asObject, optionalInt, optionalString, requiredEnum, requiredString } from "../args";
 import type { ToolDefinition } from "../types";
+import { device } from "./device";
 
 /**
  * What is running for a project on this Mac (Nexus chat): the processes its
@@ -169,4 +170,4 @@ export const browser: ToolDefinition<BrowserCall> = {
   run: (ctx, a) => ctx.browser(a),
 };
 
-export const LOCAL_TOOLS = [localProcesses, terminals, runLocal, stopLocal, browser];
+export const LOCAL_TOOLS = [localProcesses, terminals, runLocal, stopLocal, browser, device];
