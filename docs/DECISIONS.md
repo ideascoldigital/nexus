@@ -1665,7 +1665,7 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Consequences:** in a topic Telegram marks every message as a reply to the topic's first one; that is not treated as a reply (tags, sí/no). A bare "sí"/"no" settles only a card in the same topic. Held notices do not survive a restart. Watching a video without touching the Mac for 3 minutes counts as away. A report (tdlib/telegram-bot-api#847) says private-chat topics broke for some bots in May 2026: if `createForumTopic` is refused the chat falls back to the old mode by itself. Not checked against the live Telegram API.
 
-## D-157 — A chat's Telegram place: a group of its own in one tap, for project chats and bots alike (2026-12-28)
+## D-158 — A chat's Telegram place: a group of its own in one tap, for project chats and bots alike (2026-12-28)
 
 **Decision:** a project chat's settings and a bot-with-a-computer's settings share one Telegram section (`components/bots/telegram-place.tsx`, `lib/telegram-places.ts`, `/api/telegram/place`). It says in words where the notices go (the main chat, in its own topic when that chat has topics, or a named group), offers **Add to a group** (the words Telegram uses on that screen), **Back to the main chat**, a mute switch, and a chat id by hand tucked under a fold.
 - **Add to a group** makes a one-use code (Settings `telegram_group_link:<code>`, 10 minutes, the newest of a place only) and opens `t.me/<bot>?startgroup=grp_<code>&admin=manage_topics+pin_messages+delete_messages`: Telegram asks which group — or makes a new one — and adds the bot as an admin, which is also what lets it read every message, not only commands. The `/start grp_<code>` it posts links that group. The old `/start <projectId>` is gone: a project's id is not a secret.
@@ -1678,7 +1678,7 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Consequences:** Telegram cannot make the group nor turn its Topics on for the bot: the person taps New Group and switches Topics on. A group where the bot is not an admin sees only commands; the section says so (getChatMember). Approvals are still the main chat's only. Not checked against the live Telegram API.
 
-## D-158 — Our own QR encoder, not a package (2026-12-28)
+## D-159 — Our own QR encoder, not a package (2026-12-28)
 
 **Decision:** QR codes (the Telegram links, to open them with the phone's camera) are drawn by `apps/web/src/lib/qr.ts`, ~400 lines with no dependency: byte mode (UTF-8), versions 1–40, levels L/M/Q/H (raised for free when the text still fits), Reed–Solomon over GF(256), the eight masks scored by the standard's penalty. `components/ui/qr-code.tsx` renders it as one SVG path, dark on white with the quiet zone whatever the theme.
 
