@@ -122,8 +122,10 @@ async function simctl(args: string[], timeoutMs = 30_000): Promise<string> {
 export type DevicesOverview = {
   /** False off macOS, or without Xcode's command line tools. */
   supported: boolean;
-  /** Why not, in one line. */
+  /** Why not, in one line (for the chat). */
   reason?: string;
+  /** Why not, for the Devices tab to say in the user's language. */
+  missing?: "platform" | "xcode";
   /** No iOS runtime installed: the simulators are there but cannot run. */
   needsRuntime: boolean;
   /** serve-sim's helpers are arm64 only: an Intel Mac lists and boots, but shows nothing. */
@@ -135,13 +137,19 @@ export type DevicesOverview = {
 /** What the Devices surface lists: the simulators, which ones stream, and what is missing. */
 export async function devicesOverview(): Promise<DevicesOverview> {
   const empty = { needsRuntime: false, canStream: false, devices: [] };
-  if (process.platform !== "darwin") return { supported: false, reason: "Simulators run on macOS only.", ...empty };
+  if (process.platform !== "darwin") return { supported: false, missing: "platform", reason: "Phone simulators need a Mac (iOS); Android is not supported yet.", ...empty };
   let devicesJson: string;
   let runtimesJson: string;
   try {
     [devicesJson, runtimesJson] = await Promise.all([simctl(["list", "devices", "available", "-j"]), simctl(["list", "runtimes", "-j"])]);
   } catch {
-    return { supported: false, reason: "Xcode's command line tools are not installed (xcrun simctl).", ...empty };
+    return {
+      supported: false,
+      missing: "xcode",
+      reason:
+        "Xcode is needed for the iPhone simulators (xcrun simctl failed): install it from the App Store and open it once; if it is installed, point the tools at it with `sudo xcode-select -s /Applications/Xcode.app`.",
+      ...empty,
+    };
   }
   const streams = deviceStreams();
   return {

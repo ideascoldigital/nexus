@@ -64,6 +64,11 @@ to it, a narrow **devices panel** of Nexus's own.
   says so in a bar; the phone stays on screen. The page's address is
   Nexus's business, not the user's: a link the stream page opens elsewhere
   goes to a regular Preview tab.
+- **Only where it works.** On Windows and Linux the Devices tab is not offered
+  (nor its `D` key) until Android (phase 3), and the assistant's prompt names
+  `nexux_device` only on a Mac. A Mac without Xcode (or with the tools pointed
+  at the Command Line Tools) gets the tab with what to install and the
+  `xcode-select` line, in the user's language.
 - **What is missing is said in one line with the fix**, never a dead screen:
   no iOS runtime ("Download iOS 27.x Simulator — 9 GB" starts
   `xcodebuild -downloadPlatform iOS` as a process in Processes); Intel Mac

@@ -33,6 +33,7 @@ type DeviceRow = {
 type Overview = {
   supported: boolean;
   reason?: string;
+  missing?: "platform" | "xcode";
   needsRuntime: boolean;
   canStream: boolean;
   devices: DeviceRow[];
@@ -181,7 +182,6 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto py-1">
           {isLoading && !data && <Loader2 className="mx-auto mt-4 h-4 w-4 animate-spin text-muted-foreground" />}
-          {data && !data.supported && !folded && <p className="px-3 py-2 text-[11.5px] text-muted-foreground">{data.reason}</p>}
           {data?.supported && data.devices.length === 0 && !folded && <p className="px-3 py-2 text-[11.5px] text-muted-foreground">{t("devicesNone")}</p>}
           {groups.map((g) => (
             <div key={g.label} className="mb-1">
@@ -362,6 +362,27 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
             ) : (
               <iframe key={`${current.streamUrl}#${reloads}`} src={current.streamUrl} title={current.name} className="h-full w-full" />
             )
+          ) : data && !data.supported ? (
+            <Centered>
+              <Smartphone className="h-6 w-6" />
+              {data.missing === "xcode" ? (
+                <>
+                  <p className="max-w-80 font-medium text-foreground">{t("devicesNoXcode")}</p>
+                  <p className="max-w-80">{t("devicesNoXcodeHow")}</p>
+                  <code className="rounded bg-muted px-2 py-1 text-[11px]">sudo xcode-select -s /Applications/Xcode.app</code>
+                  <a
+                    href="https://apps.apple.com/app/xcode/id497799835"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[12px] text-primary underline-offset-2 hover:underline"
+                  >
+                    {t("devicesGetXcode")}
+                  </a>
+                </>
+              ) : (
+                <p className="max-w-80">{t("devicesNoPlatform")}</p>
+              )}
+            </Centered>
           ) : current && data && !data.canStream ? (
             <Centered>
               <p className="max-w-80">{t("devicesIntel")}</p>
