@@ -1720,3 +1720,9 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 ## D-163 — Preview: the webview says it is Safari (2026-12-28)
 
 **Decision:** every Preview window (the app's own profile, named ones and incognito) sends the installed Safari's user agent (`Version/<CFBundleShortVersionString of /Applications/Safari.app> Safari/605.1.15`, read once per launch, a recent constant if unreadable), because a WKWebView's default one has no `Version/… Safari/…` part and sites such as Google then show "this browser version is no longer supported".
+
+## D-164 — The chat's actions in the integrated browser are shown, not hidden (2026-12-28)
+
+**Decision:** each `nexux_browser` script draws Nexus's own cursor in the page before it acts: it glides to what it clicks, ripples there, outlines the field it types in and types it letter by letter (about 2.5 s at most), sweeps the page when it reads it, and keeps a soft glow and a "Nexus" badge round the page until a few seconds after the last action. Drawn in a shadow root with `pointer-events:none` (the person's own mouse keeps working) whose words are CSS `content`, so a snapshot never reads them; removed from the page when idle.
+- **In the page, not a native overlay window.** The scripts already run there, it follows scrolling and needs no change to the shell; a site could see the element, which matters less than the person seeing what the chat does.
+- **Never what makes an action slow.** When macOS throttles a covered or hidden webview's timers (nobody watching), a pause that overruns ends the show for that action, and no action animates past 3.5 s — measured live: a 27-letter field took 2.6 s with the panel out of view instead of timing out.
