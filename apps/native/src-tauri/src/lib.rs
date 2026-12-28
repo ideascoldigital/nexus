@@ -293,6 +293,13 @@ fn show_status(app: &AppHandle, msg: &str) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First: a second launch hands over to this one before it sets up anything.
+        // Closing the window only hides it (the tray keeps Nexus running), so
+        // opening Nexus again must bring that window back — on Windows a second
+        // copy would start its own server and find the database locked.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            status::show_main(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
