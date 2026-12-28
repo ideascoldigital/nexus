@@ -339,7 +339,7 @@ pub async fn preview_show(
             Some(window) => {
                 // Already there (a redirect or a followed link, echoed back by
                 // the address bar), or already asked for: nothing to load again.
-                let there = window.url().map(|now| now == url).unwrap_or(false);
+                let there = url_of(&window).is_some_and(|now| now == url);
                 let asked = before.as_ref().filter(|s| s.profile == profile).map(|s| &s.url) == Some(&url);
                 if !there && !asked {
                     window.navigate(url).map_err(|e| e.to_string())?;
@@ -414,6 +414,30 @@ pub async fn preview_show(
         }
         Ok(())
     }
+}
+
+/// Where a window's page is, or `None` when it is nowhere: a webview whose
+/// first load failed or was called off has no address at all. Asked of WebKit
+/// itself, because tauri's `url()` unwraps that address (wry 0.55,
+/// `url_from_webview`; an error from wry 0.57 on) and, with `panic = "abort"`,
+/// a page that never loaded took the whole app down at the next `preview_show`.
+#[cfg(target_os = "macos")]
+fn url_of(window: &WebviewWindow) -> Option<Url> {
+    use objc2_web_kit::WKWebView;
+    use std::sync::mpsc;
+
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    window
+        .with_webview(move |webview| {
+            // SAFETY: on macOS the platform webview is the window's WKWebView,
+            // alive while its window is; this closure runs on the main thread.
+            let view = unsafe { &*(webview.inner() as *const WKWebView) };
+            let at = unsafe { view.URL() }.and_then(|url| url.absoluteString());
+            let _ = tx.send(at.map(|at| at.to_string()));
+        })
+        .ok()?;
+    // No answer at all (the closure was dropped: the app is closing) is `None` too.
+    Url::parse(&rx.recv().ok()??).ok()
 }
 
 /// An instance's window, if any: its profile's.
