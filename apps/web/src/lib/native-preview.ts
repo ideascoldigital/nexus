@@ -37,29 +37,49 @@ export function panelRect(box: { left: number; top: number; width: number; heigh
 }
 
 /**
+ * Where to ask what lies over a box: every 40 px or less along its edges
+ * (just inside them), where the page's menus, fields and toasts come in from,
+ * and across its middle both ways, where a dialog sits. Pure.
+ */
+export function probePoints(box: { left: number; top: number; width: number; height: number }): [number, number][] {
+  const inset = Math.min(6, box.width / 4, box.height / 4);
+  const line = (from: number, size: number) => {
+    const span = size - 2 * inset;
+    const steps = Math.max(1, Math.ceil(span / 40));
+    return Array.from({ length: steps + 1 }, (_, i) => from + inset + (span * i) / steps);
+  };
+  const xs = line(box.left, box.width);
+  const ys = line(box.top, box.height);
+  const [top, bottom] = [ys[0]!, ys.at(-1)!];
+  const [left, right] = [xs[0]!, xs.at(-1)!];
+  const midX = box.left + box.width / 2;
+  const midY = box.top + box.height / 2;
+  return [
+    ...xs.flatMap((x): [number, number][] => [[x, top], [x, midY], [x, bottom]]),
+    ...ys.flatMap((y): [number, number][] => [[left, y], [midX, y], [right, y]]),
+  ];
+}
+
+/**
  * Where the window goes right now, or `null` when it must not show: the panel
  * is hidden, or a menu, a dialog or a toast of the page lies over any part of
- * it. Asked at the centre and near each corner.
+ * it (`covered`: the panel is on screen, something of the page is on top of
+ * it). Asked at the points of `probePoints`.
  */
-export function visiblePanelRect(el: HTMLElement): PanelRect | null {
-  if (document.visibilityState !== "visible") return null;
+export function panelPlace(el: HTMLElement): { rect: PanelRect | null; covered: boolean } {
+  const nowhere = { rect: null, covered: false };
+  if (document.visibilityState !== "visible") return nowhere;
   const box = el.getBoundingClientRect();
   const rect = panelRect(box, zoomStore.get());
-  if (!rect) return null;
-  const inset = Math.min(6, box.width / 4, box.height / 4);
-  const points: [number, number][] = [
-    [box.left + box.width / 2, box.top + box.height / 2],
-    [box.left + inset, box.top + inset],
-    [box.right - inset, box.top + inset],
-    [box.left + inset, box.bottom - inset],
-    [box.right - inset, box.bottom - inset],
-  ];
-  for (const [x, y] of points) {
+  if (!rect) return nowhere;
+  for (const [x, y] of probePoints(box)) {
     const hit = document.elementFromPoint(x, y);
-    if (!hit || !el.contains(hit)) return null;
+    if (!hit || !el.contains(hit)) return { rect: null, covered: true };
   }
-  return rect;
+  return { rect, covered: false };
 }
+
+export const visiblePanelRect = (el: HTMLElement): PanelRect | null => panelPlace(el).rect;
 
 // One call at a time, in the order asked — across mounts too: a panel that
 // leaves and comes back (or React mounting twice in development) must not
@@ -75,18 +95,40 @@ function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   return result;
 }
 
-/** Open it, send it somewhere else, or move it: whichever of the three changed. */
-export const showNativePreview = (url: string, rect: PanelRect, profile = "") =>
-  call("preview_show", { url, ...rect, profile });
-export const hideNativePreview = () => call("preview_hide").catch(() => undefined);
-export const reloadNativePreview = () => call("preview_reload").catch(() => undefined);
+// Each Preview tab is an *instance* with windows of its own (D-156): it shows,
+// hides, reloads and closes by its id, so two tabs never share a page.
 
-/** The shell says where the visitor navigated, so the address bar can follow. */
-export function onNativePreviewNavigated(listener: (url: string) => void): () => void {
-  const w = window as unknown as { __nexuxPreviewAt?: (url: string) => void };
-  w.__nexuxPreviewAt = listener;
+/** Open it, send it somewhere else, or move it: whichever of the three changed. */
+export const showNativePreview = (url: string, rect: PanelRect, profile = "", instance = "") =>
+  call("preview_show", { url, ...rect, profile, instance });
+/** Off the screen, its page still loaded: one instance's, or every one's. */
+export const hideNativePreview = (instance?: string) =>
+  call("preview_hide", instance === undefined ? {} : { instance }).catch(() => undefined);
+/**
+ * A picture of an instance's page as it is now (a `data:` URL), to show in the
+ * window's place while it steps aside for a menu. Rejects in a shell without it.
+ */
+export const snapshotNativePreview = (instance: string) => call("preview_snapshot", { instance }) as Promise<string>;
+/** Its tab was closed: its windows go too. */
+export const closeNativePreview = (instance: string) => call("preview_hide", { instance, close: true }).catch(() => undefined);
+/** One instance's page again, or (none named) the one shown last. */
+export const reloadNativePreview = (instance?: string) =>
+  call("preview_reload", instance === undefined ? {} : { instance }).catch(() => undefined);
+
+type Navigated = (url: string) => void;
+const navigatedListeners = new Map<string, Navigated>();
+let lastNavigated: Navigated | null = null;
+
+/** The shell says where the visitor of an instance navigated, so its address bar can follow. */
+export function onNativePreviewNavigated(instance: string, listener: Navigated): () => void {
+  const w = window as unknown as { __nexuxPreviewAt?: (url: string, instance?: string) => void };
+  navigatedListeners.set(instance, listener);
+  lastNavigated = listener;
+  // An older shell names no instance: the tab that listened last takes it.
+  w.__nexuxPreviewAt = (url, from) => (from === undefined ? lastNavigated : navigatedListeners.get(from))?.(url);
   return () => {
-    if (w.__nexuxPreviewAt === listener) delete w.__nexuxPreviewAt;
+    if (navigatedListeners.get(instance) === listener) navigatedListeners.delete(instance);
+    if (lastNavigated === listener) lastNavigated = [...navigatedListeners.values()].at(-1) ?? null;
   };
 }
 

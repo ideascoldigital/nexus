@@ -14,6 +14,7 @@ export const browser = {
   profileNew: "Nuevo perfil…",
   profileNamePlaceholder: "Nombre del perfil",
   profileCreate: "Crear",
+  profileCancel: "Cancelar",
   profileForget: "olvidar",
   linksLabel: "Los enlaces fuera de Nexus se abren en",
   linksSystem: "Tu navegador",

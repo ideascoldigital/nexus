@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "sidecar-zoom",
-  "description": "What the app's own page may ask of the shell: set the webview zoom and the status shown in the menu bar / tray and on the Dock icon (set_status), (Settings → Appearance, the status bar, ⌘+ / ⌘− / ⌘0), and show, hide, reload or script (remote control, D-142) a site in the Preview panel's own window, laid over the panel (D-140). Nothing else — the page is a remote origin, and core/shell/opener stay out of its reach. Any port: the sidecar binds an ephemeral one (D-83), and a pinned port silently denied every zoom (D-117).",
+  "description": "What the app's own page may ask of the shell: set the webview zoom and the status shown in the menu bar / tray and on the Dock icon (set_status), (Settings → Appearance, the status bar, ⌘+ / ⌘− / ⌘0), and show, hide, reload, picture (D-156) or script (remote control, D-142) a site in the Preview panel's own windows, laid over the panel (D-140). Nothing else — the page is a remote origin, and core/shell/opener stay out of its reach. Any port: the sidecar binds an ephemeral one (D-83), and a pinned port silently denied every zoom (D-117).",
   "windows": [
     "main",
     "tray"
@@ -23,6 +23,7 @@
     "allow-preview-show",
     "allow-preview-hide",
     "allow-preview-reload",
-    "allow-preview-eval"
+    "allow-preview-eval",
+    "allow-preview-snapshot"
   ]
 }

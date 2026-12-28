@@ -17,6 +17,11 @@
 //! What it shows is somebody else's site. Its label is `preview`, and every
 //! capability names the `main` window, so nothing of the IPC reaches it.
 //!
+//! Several at once (D-156). Each Preview tab of the panel is an *instance*
+//! with windows of its own, so two tabs never share a page: each shows,
+//! hides, reloads and closes by its instance. Remote control and a reload with
+//! no instance act on the one shown last.
+//!
 //! Profiles and remote control (D-142). A profile is a cookie store of its own
 //! (`data_store_identifier`, macOS 14+): sign-ins of one do not reach another.
 //! The empty profile is the app's own store (D-140's behaviour); `incognito` is
@@ -56,7 +61,7 @@ type Rect = (f64, f64, f64, f64);
 #[cfg(any(target_os = "macos", test))]
 type OnScreen = ((i32, i32), (u32, u32));
 
-/// What the page asked for last. The address is told apart from where the
+/// What an instance asked for last. The address is told apart from where the
 /// webview is now: a redirect, or a link the visitor followed, moves the
 /// second and not the first, and must not be undone by navigating back.
 #[cfg(target_os = "macos")]
@@ -71,9 +76,12 @@ struct Shown {
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct Inner {
-    shown: Option<Shown>,
-    /// profile → the label of its window.
-    windows: HashMap<String, String>,
+    /// instance (one Preview tab) → what it asked for last.
+    shown: HashMap<String, Shown>,
+    /// (instance, profile) → the label of its window.
+    windows: HashMap<(String, String), String>,
+    /// The instance shown last: remote control and a bare reload act on it.
+    front: Option<String>,
     made: u32,
 }
 
@@ -111,6 +119,17 @@ fn clean_profile(raw: Option<String>) -> String {
         .take(40)
         .collect();
     name
+}
+
+/// An instance's id as the page may send it (a tab's id); "" for a page that
+/// sends none, which then has one preview as before.
+#[cfg(any(target_os = "macos", test))]
+fn clean_instance(raw: Option<String>) -> String {
+    raw.unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(80)
+        .collect()
 }
 
 /// A name as the 16 bytes a cookie store is identified by: the same name, the
@@ -213,10 +232,11 @@ fn lay(window: &WebviewWindow, position: (i32, i32), size: (u32, u32)) -> Result
 
 /// Show `url` in the preview, laid over a rectangle of the main window's
 /// content (logical pixels, zoom already applied by the page), in the window of
-/// `profile`. One command for "open", "go there" and "move": the page calls it
-/// whenever any of the three changed, and two calls can never be told in the
-/// wrong order.
+/// `profile` of `instance` (one Preview tab). One command for "open", "go
+/// there" and "move": the page calls it whenever any of the three changed, and
+/// two calls can never be told in the wrong order.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn preview_show(
     app: AppHandle,
     url: String,
@@ -225,43 +245,51 @@ pub async fn preview_show(
     width: f64,
     height: f64,
     profile: Option<String>,
+    instance: Option<String>,
 ) -> Result<(), String> {
     let url = site_url(&url)?;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, url, x, y, width, height, profile);
+        let _ = (app, url, x, y, width, height, profile, instance);
         Err(UNSUPPORTED.into())
     }
     #[cfg(target_os = "macos")]
     {
         let rect = (x, y, width, height);
         let profile = clean_profile(profile);
+        let instance = clean_instance(instance);
         let main = main_window(&app)?;
         let (position, size) = place_of(&main, rect)?;
         let state = app.state::<PreviewState>();
         // Held to the end: a second call while the window is being made would
         // make it twice.
         let mut inner = state.0.lock().unwrap();
-        let before = inner.shown.replace(Shown { url: url.clone(), rect, visible: true, profile: profile.clone() });
+        let before = inner
+            .shown
+            .insert(instance.clone(), Shown { url: url.clone(), rect, visible: true, profile: profile.clone() });
+        inner.front = Some(instance.clone());
 
-        // Another profile's window was on the panel: take it off. An incognito
-        // one is closed for good, which is what makes it incognito.
+        // This instance had another profile's window on the panel: take it
+        // off. An incognito one is closed for good, which is what makes it
+        // incognito.
         if let Some(prev) = before.as_ref().filter(|s| s.profile != profile) {
-            if let Some(label) = inner.windows.get(&prev.profile).cloned() {
+            let key = (instance.clone(), prev.profile.clone());
+            if let Some(label) = inner.windows.get(&key).cloned() {
                 if let Some(old) = app.get_webview_window(&label) {
                     if prev.visible {
                         tie(&app, &main, &old, false)?;
                     }
                     if prev.profile == INCOGNITO {
                         let _ = old.destroy();
-                        inner.windows.remove(INCOGNITO);
+                        inner.windows.remove(&key);
                     }
                 }
             }
         }
         let visible_before = before.as_ref().is_some_and(|s| s.visible && s.profile == profile);
 
-        let existing = inner.windows.get(&profile).and_then(|label| app.get_webview_window(label));
+        let key = (instance.clone(), profile.clone());
+        let existing = inner.windows.get(&key).and_then(|label| app.get_webview_window(label));
         let window = match existing {
             Some(window) => {
                 // Already there (a redirect or a followed link, echoed back by
@@ -278,6 +306,7 @@ pub async fn preview_show(
                 let label = format!("{LABEL}-{}", inner.made);
                 let teller = app.clone();
                 let answerer = app.clone();
+                let whose = serde_json::to_string(&instance).map_err(|e| e.to_string())?;
                 let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
                     .title("Preview")
                     .decorations(false)
@@ -316,7 +345,7 @@ pub async fn preview_show(
                         // The page of Nexus is told; the previewed site is told nothing.
                         if let Some(main) = teller.get_webview_window("main") {
                             let _ = main.eval(format!(
-                                "window.__nexuxPreviewAt && window.__nexuxPreviewAt({at})"
+                                "window.__nexuxPreviewAt && window.__nexuxPreviewAt({at},{whose})"
                             ));
                         }
                     });
@@ -328,7 +357,7 @@ pub async fn preview_show(
                     builder.data_store_identifier(store_id(&profile))
                 };
                 let window = builder.build().map_err(|e| e.to_string())?;
-                inner.windows.insert(profile.clone(), label);
+                inner.windows.insert(key, label);
                 window
             }
         };
@@ -340,11 +369,21 @@ pub async fn preview_show(
     }
 }
 
-/// The window on the panel, if any: its profile's.
+/// An instance's window, if any: its profile's.
 #[cfg(target_os = "macos")]
-fn current_window(app: &AppHandle, inner: &Inner) -> Option<WebviewWindow> {
-    let profile = &inner.shown.as_ref()?.profile;
-    app.get_webview_window(inner.windows.get(profile)?)
+fn window_of(app: &AppHandle, inner: &Inner, instance: &str) -> Option<WebviewWindow> {
+    let profile = inner.shown.get(instance)?.profile.clone();
+    app.get_webview_window(inner.windows.get(&(instance.to_string(), profile))?)
+}
+
+/// The window of the instance named, or of the one shown last.
+#[cfg(target_os = "macos")]
+fn target_window(app: &AppHandle, inner: &Inner, instance: Option<String>) -> Option<WebviewWindow> {
+    let instance = match instance {
+        Some(raw) => clean_instance(Some(raw)),
+        None => inner.front.clone()?,
+    };
+    window_of(app, inner, &instance)
 }
 
 /// Tie the preview to the main window, which also puts it on screen above it
@@ -385,52 +424,89 @@ pub fn follow_main(app: &AppHandle) {
     let Ok(inner) = state.0.try_lock() else {
         return;
     };
-    let Some(rect) = inner.shown.as_ref().filter(|s| s.visible).map(|s| s.rect) else {
-        return;
-    };
-    let window = current_window(app, &inner);
+    let laid: Vec<(WebviewWindow, Rect)> = inner
+        .shown
+        .iter()
+        .filter(|(_, s)| s.visible)
+        .filter_map(|(instance, s)| Some((window_of(app, &inner, instance)?, s.rect)))
+        .collect();
     drop(inner);
-    let (Some(window), Some(main)) = (window, app.get_webview_window("main")) else {
+    let Some(main) = app.get_webview_window("main") else {
         return;
     };
-    if let Ok((position, size)) = place_of(&main, rect) {
-        let _ = lay(&window, position, size);
+    for (window, rect) in laid {
+        if let Ok((position, size)) = place_of(&main, rect) {
+            let _ = lay(&window, position, size);
+        }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn follow_main(_app: &AppHandle) {}
 
-/// Take the preview off the screen; the page it shows stays loaded.
+/// Take an instance's preview off the screen (every one's, with none named);
+/// the page it shows stays loaded. With `close`, its tab is gone: its windows
+/// are too.
 #[tauri::command]
-pub async fn preview_hide(app: AppHandle) -> Result<(), String> {
+pub async fn preview_hide(app: AppHandle, instance: Option<String>, close: Option<bool>) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
-    let _ = app;
+    let _ = (app, instance, close);
     #[cfg(target_os = "macos")]
     {
-        let window = {
+        let close = close.unwrap_or(false);
+        let (hidden, closed) = {
             let state = app.state::<PreviewState>();
             let mut inner = state.0.lock().unwrap();
-            let was = inner.shown.as_mut().map(|s| std::mem::replace(&mut s.visible, false));
-            if was == Some(true) { current_window(&app, &inner) } else { None }
+            let which: Vec<String> = match instance {
+                Some(raw) => vec![clean_instance(Some(raw))],
+                None => inner.shown.keys().cloned().collect(),
+            };
+            let mut hidden = Vec::new();
+            let mut closed = Vec::new();
+            for instance in which {
+                let was = inner.shown.get_mut(&instance).map(|s| std::mem::replace(&mut s.visible, false));
+                if was == Some(true) {
+                    hidden.extend(window_of(&app, &inner, &instance));
+                }
+                if close {
+                    inner.shown.remove(&instance);
+                    if inner.front.as_deref() == Some(instance.as_str()) {
+                        inner.front = None;
+                    }
+                    let gone: Vec<(String, String)> =
+                        inner.windows.keys().filter(|(i, _)| *i == instance).cloned().collect();
+                    for key in gone {
+                        if let Some(label) = inner.windows.remove(&key) {
+                            closed.extend(app.get_webview_window(&label));
+                        }
+                    }
+                }
+            }
+            (hidden, closed)
         };
-        if let (Some(window), Some(main)) = (window, app.get_webview_window("main")) {
-            tie(&app, &main, &window, false)?;
+        if let Some(main) = app.get_webview_window("main") {
+            for window in &hidden {
+                tie(&app, &main, window, false)?;
+            }
+        }
+        for window in closed {
+            let _ = window.destroy();
         }
     }
     Ok(())
 }
 
+/// Load an instance's page again (the one shown last, with none named).
 #[tauri::command]
-pub async fn preview_reload(app: AppHandle) -> Result<(), String> {
+pub async fn preview_reload(app: AppHandle, instance: Option<String>) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
-    let _ = app;
+    let _ = (app, instance);
     #[cfg(target_os = "macos")]
     {
         let window = {
             let state = app.state::<PreviewState>();
             let inner = state.0.lock().unwrap();
-            current_window(&app, &inner)
+            target_window(&app, &inner, instance)
         };
         if let Some(window) = window {
             window.reload().map_err(|e| e.to_string())?;
@@ -439,7 +515,86 @@ pub async fn preview_reload(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Run a script in the page of the preview (remote control, D-142). The answer
+/// Standard base64, padded: how a picture travels back to the page as a `data:` URL.
+#[cfg(any(target_os = "macos", test))]
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// An `NSImage` as JPEG bytes.
+#[cfg(target_os = "macos")]
+fn jpeg(image: &objc2_app_kit::NSImage) -> Option<Vec<u8>> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::NSDictionary;
+    let tiff = image.TIFFRepresentation()?;
+    let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+    // SAFETY: an empty properties dictionary is always valid.
+    let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &NSDictionary::new()) }?;
+    Some(data.to_vec())
+}
+
+/// A picture of an instance's page as it is right now, as a
+/// `data:image/jpeg;base64,…` URL. The panel shows it in the window's place
+/// while the window steps aside for a menu of Nexus drawn over it, so the page
+/// does not blink out every time a menu opens.
+#[tauri::command]
+pub async fn preview_snapshot(app: AppHandle, instance: Option<String>) -> Result<String, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, instance);
+        Err(UNSUPPORTED.into())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use block2::RcBlock;
+        use objc2_app_kit::NSImage;
+        use objc2_foundation::NSError;
+        use objc2_web_kit::WKWebView;
+        use std::{sync::mpsc, time::Duration};
+
+        let window = {
+            let state = app.state::<PreviewState>();
+            let inner = state.0.lock().unwrap();
+            window_of(&app, &inner, &clean_instance(instance))
+        };
+        let window = window.ok_or_else(|| "the preview is not open".to_string())?;
+        let (tx, rx) = mpsc::channel::<Option<Vec<u8>>>();
+        window
+            .with_webview(move |webview| {
+                let tx = tx.clone();
+                let done = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+                    // SAFETY: WebKit hands a live image (or null) for the duration of the call.
+                    let _ = tx.send(unsafe { image.as_ref() }.and_then(jpeg));
+                });
+                // SAFETY: on macOS the platform webview is the window's WKWebView,
+                // alive while its window is (never closed while a call runs);
+                // this closure runs on the main thread, as WebKit wants.
+                let view = unsafe { &*(webview.inner() as *const WKWebView) };
+                unsafe { view.takeSnapshotWithConfiguration_completionHandler(None, &done) };
+            })
+            .map_err(|e| e.to_string())?;
+        let bytes = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_millis(1500)))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|_| "the page gave no picture in time".to_string())?
+            .ok_or_else(|| "the page gave no picture".to_string())?;
+        Ok(format!("data:image/jpeg;base64,{}", base64(&bytes)))
+    }
+}
+
+/// Run a script in the page of the preview shown last (remote control, D-142). The answer
 /// does not come back from this call: it arrives through `__nexuxPreviewResult`
 /// on the main page, under `id`. Nexus's own page is the only one that can call
 /// this — the previewed site has no IPC.
@@ -455,7 +610,7 @@ pub async fn preview_eval(app: AppHandle, id: String, script: String) -> Result<
         let window = {
             let state = app.state::<PreviewState>();
             let inner = state.0.lock().unwrap();
-            current_window(&app, &inner)
+            target_window(&app, &inner, None)
         };
         let window = window.ok_or_else(|| "the preview is not open".to_string())?;
         window.eval(wrap_script(&id, &script)?).map_err(|e| e.to_string())
@@ -465,6 +620,16 @@ pub async fn preview_eval(app: AppHandle, id: String, script: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_travels_as_padded_base64() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xff, 0xfe, 0x00]), "//4A");
+    }
 
     #[test]
     fn only_sites_open_in_the_preview() {
@@ -493,6 +658,14 @@ mod tests {
         assert_eq!(clean_profile(Some("x".repeat(100))).len(), 40);
         assert_eq!(store_id("work"), store_id("work"));
         assert_ne!(store_id("work"), store_id("home"));
+    }
+
+    #[test]
+    fn an_instance_is_a_tab_id_and_nothing_else() {
+        assert_eq!(clean_instance(Some("preview-mj3k-4".into())), "preview-mj3k-4");
+        assert_eq!(clean_instance(Some("a/../b c'".into())), "abc");
+        assert_eq!(clean_instance(None), "");
+        assert_eq!(clean_instance(Some("x".repeat(200))).len(), 80);
     }
 
     #[test]

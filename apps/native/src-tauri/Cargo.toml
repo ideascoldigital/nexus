@@ -51,13 +51,29 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSButton",
   "NSControl",
   "NSView",
+  "NSImage",
+  "NSImageRep",
+  "NSBitmapImageRep",
 ] }
 # The menu-bar click target (status.rs fit_click_target): the views and frames
 # it reads. Same version tray-icon builds with.
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSArray",
   "NSGeometry",
+  "NSData",
+  "NSDictionary",
+  "NSError",
 ] }
+# A picture of a Preview page (preview.rs preview_snapshot), shown while its
+# window steps aside for a menu. The versions wry already builds with.
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "objc2-app-kit",
+  "WKWebView",
+  "WKSnapshotConfiguration",
+] }
+block2 = "0.6"
 
 [profile.release]
 panic = "abort"

@@ -15,6 +15,7 @@ fn main() {
                 "preview_hide",
                 "preview_reload",
                 "preview_eval",
+                "preview_snapshot",
             ])),
     )
     .expect("failed to run tauri-build");

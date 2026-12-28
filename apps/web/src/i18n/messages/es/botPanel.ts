@@ -104,6 +104,7 @@ export const botPanel: typeof en = {
   surfaceTerminalN: "Terminal {n}",
   surfaceFiles: "Archivos",
   surfacePreview: "Vista previa",
+  surfacePreviewN: "Vista previa {n}",
   surfacePullRequests: "Pull requests",
   surfaceSettings: "Ajustes",
   surfaceTerminalSandbox: "Terminal en el sandbox",

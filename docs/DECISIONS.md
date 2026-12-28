@@ -1641,3 +1641,16 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 **Why:** reaching a bot meant the mouse or ⌘K.
 
 **Consequence:** a browser keeps Ctrl/⌘+digit for its own tabs, so this is for the desktop app. Off macOS, Ctrl+digit inside a terminal is left to the terminal. Reads the physical digit key, so Shift/Alt combinations and non-US layouts do not misfire. Not checked in the running app.
+
+## D-156 — Preview opens as many tabs as you need, each with its own window (2026-12-26)
+
+**Context:** the panel kept one tab of each surface except terminals, so "+ Preview" only went back to the one already open, and the shell's preview (D-140, D-142) held a single "what is shown": one page for the whole app.
+**Decision:** "+ Preview" (and P) opens another Preview tab, like "+ Terminal"; anything else that asks for Preview — the chat header, a link sent to the integrated browser, `nexux_browser` — goes to the Preview tab in front, else the last one, else a new one (the panel says which in `claim(tab)`, and only that tab takes the request). Each tab is an *instance*: `preview_show` takes its id, the shell keeps a window per (instance, profile), and `preview_hide`/`preview_reload` name the instance; `preview_hide { close: true }` destroys the tab's windows when it is closed. The page is told where a window navigated with its instance (`__nexuxPreviewAt(url, instance)`), so each address bar follows only its own.
+- **Profile per tab**: each tab browses with its own profile (a new tab starts with the one picked last), so two tabs can be signed in as two people side by side.
+- **Remote control acts on the tab shown last** (`front` in the shell): `preview_eval` and a reload with no instance. One tab answers the chat at a time.
+- **One new permission, `allow-preview-snapshot`**: closing rides on `preview_hide` (an optional flag); the picture below is a command of its own. An older page that names no instance still works: it is the instance `""`, and hide without one hides them all.
+
+- **A menu over the page no longer blanks it**: the window still steps aside for anything of Nexus drawn over the panel (it is always on top, D-140), but first `preview_snapshot` takes a picture of the page (WebKit's `takeSnapshot`, as JPEG) and the panel shows it in the window's place until the window comes back. Only when the panel is *covered*; a hidden tab just hides. A shell without the command keeps the old blank.
+- **"Covered" is asked along every edge**: points no more than 40 px apart just inside the panel's edges, and across its middle both ways — five points (centre and corners) missed a small field, which then stayed under the window. The new-profile field also moved into the address bar, off the page.
+
+**Consequences:** a closed tab's address is forgotten; a new tab starts at the project's last local address, else its first running app. Two tabs on the sandbox show the same browser inside it (spec 23 has one). Unit-tested (instance ids, navigation routing, request target, probe points, base64); several tabs and a new profile were tried by hand in `pnpm dev:native` on macOS; the picture under a menu was not — its permission was missing in that run, so the window just stepped aside as before.
