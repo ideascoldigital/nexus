@@ -76,7 +76,8 @@ test("only a simulator id reaches a command", () => {
 
 test("serve-sim's command, through fnpm or npx, and its port read back", () => {
   const withFnpm = serveSimCommand(A, 3201, true);
-  assert.equal(withFnpm, `fnpm dlx @expo/serve-sim -- --single-device ${A} --disable-share -p 3201`);
+  assert.equal(withFnpm, `fnpm dlx @expo/serve-sim@0.16.0 -- --single-device ${A} --disable-share -p 3201`);
+  assert.equal(serveSimCommand(A, 3201, true, false), `fnpm dlx @expo/serve-sim -- --single-device ${A} --disable-share -p 3201`);
   assert.equal(serveSimCommand(A, 3200, false), `npx -y @expo/serve-sim@0.16.0 --single-device ${A} --disable-share -p 3200`);
   assert.equal(streamPort(withFnpm), 3201);
   assert.equal(streamPort("npm run dev"), null);

@@ -2,6 +2,7 @@
 // a JS repository on this Mac (spec 39): it keeps the repo's own lockfile and
 // audits packages before they land. Nexus uses it when it is installed.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +26,36 @@ export function fnpmPath(): string | null {
   });
   cached = { at: Date.now(), path: found ?? null };
   return cached.path;
+}
+
+/** "fnpm 0.5.0" / "v0.5.0" → [0, 5, 0], or null. Pure. */
+export function parseFnpmVersion(out: string): [number, number, number] | null {
+  const m = /\bv?(\d+)\.(\d+)\.(\d+)\b/.exec(out);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Whether a version is at least another. Pure. */
+export function versionAtLeast(v: [number, number, number] | null, min: [number, number, number]): boolean {
+  if (!v) return false;
+  for (let i = 0; i < 3; i++) if (v[i] !== min[i]) return v[i]! > min[i]!;
+  return true;
+}
+
+let versionCached: { at: number; bin: string; version: [number, number, number] | null } | null = null;
+
+/** The installed fnpm's version (`fnpm --version`), or null; read once a minute. */
+export function fnpmVersion(): [number, number, number] | null {
+  const bin = fnpmPath();
+  if (!bin) return null;
+  if (versionCached && versionCached.bin === bin && Date.now() - versionCached.at < 60_000) return versionCached.version;
+  let version: [number, number, number] | null = null;
+  try {
+    version = parseFnpmVersion(execFileSync(bin, ["--version"], { encoding: "utf8", timeout: 5_000 }));
+  } catch {
+    // Not answering: treated as an old one.
+  }
+  versionCached = { at: Date.now(), bin, version };
+  return version;
 }
 
 /**

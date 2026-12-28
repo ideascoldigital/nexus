@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 import { getConfig } from "@nexux/config";
 
 import { applySetting, DeviceTestError, recordingNow, runFlow, startRecording, stopRecording } from "@/lib/device-testing";
-import { fnpmPath } from "@/lib/fnpm";
+import { fnpmPath, fnpmVersion, versionAtLeast } from "@/lib/fnpm";
 import { isAlive, listLocalProcesses, startLocalProcess, stopLocalProcess, type LocalProcessView } from "@/lib/local-processes";
 
 const execFileP = promisify(execFile);
@@ -218,14 +218,20 @@ export function streamPort(command: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** The serve-sim command for one device, on a port. Pure. */
-export function serveSimCommand(udid: string, port: number, withFnpm: boolean): string {
+/** The first fnpm whose `dlx` audits a pinned scoped package (`@scope/pkg@x.y.z`). */
+export const FNPM_PINS_DLX: [number, number, number] = [0, 5, 0];
+
+/**
+ * The serve-sim command for one device, on a port. Pure. Through fnpm it is
+ * audited first and blocked unless reviewed (`fnpm allow`); its `--` is needed.
+ * Pinned everywhere but an fnpm older than 0.5.0, whose dlx cannot audit
+ * `@scope/pkg@version` ("could not find package.json") — there by name only.
+ */
+export function serveSimCommand(udid: string, port: number, withFnpm: boolean, fnpmPins = true): string {
   if (!isUdid(udid)) throw new DeviceError("Not a simulator id");
   const args = `--single-device ${udid} --disable-share -p ${port}`;
-  // fnpm audits it first and blocks a version nobody reviewed (`fnpm allow`),
-  // which is the pin there; its `--` is needed. Named without a version: fnpm
-  // cannot audit `pkg@version` in dlx yet ("could not find package.json").
-  return withFnpm ? `fnpm dlx ${SERVE_SIM.replace(/@[\d.]+$/, "")} -- ${args}` : `npx -y ${SERVE_SIM} ${args}`;
+  if (!withFnpm) return `npx -y ${SERVE_SIM} ${args}`;
+  return `fnpm dlx ${fnpmPins ? SERVE_SIM : SERVE_SIM.replace(/@[\d.]+$/, "")} -- ${args}`;
 }
 
 type Stream = { url: string; port: number; process: LocalProcessView };
@@ -328,7 +334,7 @@ async function startStream(input: { projectId: string; udid: string; name: strin
     projectId: input.projectId,
     repo: streamKey(udid),
     label: `Device · ${input.name}`,
-    command: serveSimCommand(udid, port, Boolean(fnpmPath())),
+    command: serveSimCommand(udid, port, Boolean(fnpmPath()), versionAtLeast(fnpmVersion(), FNPM_PINS_DLX)),
     cwd: input.cwd,
   });
   const url = `http://127.0.0.1:${port}/`;
