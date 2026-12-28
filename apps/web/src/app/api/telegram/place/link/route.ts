@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const schema = z.object({ k: z.enum(["proj", "bot"]), id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
 /**
- * "Create group": a one-use link that opens Telegram's "add to a group" with the
+ * "Add to a group": a one-use link that opens Telegram's "add to a group" with the
  * bot as an admin; the group picked (or made) there becomes this chat's or
  * bot's. Local requests only (no auth on the sidecar, D-34).
  */

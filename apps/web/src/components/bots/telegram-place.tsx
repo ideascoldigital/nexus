@@ -36,7 +36,7 @@ export function TelegramPlace({ place, className }: { place: TelegramPlaceTarget
   // The group shown when the link was opened: a different one means it worked.
   const [pending, setPending] = useState<{ base: string | null } | null>(null);
   const [byHand, setByHand] = useState<string | null>(null);
-  // The last "Create group" link: shown so it can be opened again, or copied to the phone.
+  // The last "Add to a group" link: shown so it can be opened again, or copied to the phone.
   const [offer, setOffer] = useState<string | null>(null);
 
   const view = useQuery({

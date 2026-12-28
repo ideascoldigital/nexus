@@ -747,7 +747,7 @@ async function linkGroupFrom(token: string, chatId: number, code: string | null)
   if (!place || !name) {
     await callApi(token, "sendMessage", {
       chat_id: chatId,
-      text: "That link expired or was already used. In Nexus, open the chat's settings and tap <b>Create group</b> again.",
+      text: "That link expired or was already used. In Nexus, open the chat's settings and tap <b>Add to a group</b> again.",
       parse_mode: "HTML",
     });
     return;
@@ -796,7 +796,7 @@ export async function handleUpdate(
   // Writing in Telegram is a sign of being away from the Mac (telegram-presence).
   if (routes.has(chatKey)) (await import("./telegram-presence")).noteTelegramActivity();
 
-  // "Create group" in a chat's settings: the one-use t.me/<bot>?startgroup=grp_<code>
+  // "Add to a group" in a chat's settings: the one-use t.me/<bot>?startgroup=grp_<code>
   // link makes Telegram add the bot to a (possibly brand-new) group and post
   // "/start grp_<code>" there — that group becomes the chat's (telegram-places.ts).
   const start = text.match(/^\/start(?:@\S+)?(?:\s+(\S+))?/);
