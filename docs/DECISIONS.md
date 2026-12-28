@@ -1678,3 +1678,11 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Consequences:** Telegram cannot make the group nor turn its Topics on for the bot: the person taps New Group and switches Topics on. A group where the bot is not an admin sees only commands; the section says so (getChatMember). Approvals are still the main chat's only. Not checked against the live Telegram API.
 
+## D-158 — Our own QR encoder, not a package (2026-12-28)
+
+**Decision:** QR codes (the Telegram links, to open them with the phone's camera) are drawn by `apps/web/src/lib/qr.ts`, ~400 lines with no dependency: byte mode (UTF-8), versions 1–40, levels L/M/Q/H (raised for free when the text still fits), Reed–Solomon over GF(256), the eight masks scored by the standard's penalty. `components/ui/qr-code.tsx` renders it as one SVG path, dark on white with the quiet zone whatever the theme.
+
+**Why:** the user wants as few outside packages as possible, and a QR encoder is small, fixed by a standard, and never changes.
+
+**Consequences:** checked by decoding its output with macOS's own reader (Vision): all 8 masks at all 4 levels, versions 1 to 40, UTF-8 and emoji — 47 of 47. The tests pin the standard's worked Reed–Solomon example, the capacity, format, version and alignment tables, and fingerprints of two outputs the reader accepted. No numeric/alphanumeric/kanji modes: they would only make some codes one size smaller.
+

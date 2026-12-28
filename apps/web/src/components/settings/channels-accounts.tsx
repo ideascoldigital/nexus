@@ -17,6 +17,7 @@ import { AppIcon, McpSetup } from "@/components/connectors/connect-apps";
 import { GitHubAccountsSection } from "@/components/github/github-accounts-section";
 import { GitLabServersSection } from "@/components/gitlab/gitlab-servers-section";
 import { Button } from "@/components/ui/button";
+import { QrCode } from "@/components/ui/qr-code";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
@@ -412,7 +413,7 @@ function TelegramLink({ tokenSaved, chatValue }: { tokenSaved: boolean; chatValu
   const qc = useQueryClient();
   const { toast } = useToast();
   // The chat id shown in Settings when the link was opened: a different one means it worked.
-  const [pending, setPending] = useState<{ base: string | null } | null>(null);
+  const [pending, setPending] = useState<{ base: string | null; url: string } | null>(null);
   const done = pending !== null && chatValue !== pending.base;
   const waiting = pending !== null && !done;
 
@@ -438,7 +439,7 @@ function TelegramLink({ tokenSaved, chatValue }: { tokenSaved: boolean; chatValu
       return body.url;
     },
     onSuccess: async (url) => {
-      setPending({ base: chatValue });
+      setPending({ base: chatValue, url });
       await openExternal(url);
     },
     onError: (err) => toast({ title: t("telegramLinkFailed"), description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
@@ -449,6 +450,12 @@ function TelegramLink({ tokenSaved, chatValue }: { tokenSaved: boolean; chatValu
       <div className="text-[12.5px] font-medium">{t("telegramLinkTitle")}</div>
       <p className="text-[12px] text-muted-foreground">{waiting ? t("telegramLinkWaiting") : chatValue ? t("telegramLinkLinked") : t("telegramLinkBody")}</p>
       {!tokenSaved && <p className="text-[12px] text-muted-foreground">{t("telegramLinkNeedsToken")}</p>}
+      {waiting && pending && (
+        <div className="flex items-center gap-3">
+          <QrCode value={pending.url} size={132} label={t("telegramLinkScan")} />
+          <p className="text-[12px] text-muted-foreground">{t("telegramLinkScan")}</p>
+        </div>
+      )}
       <Button size="sm" className="h-8 rounded-lg" disabled={!tokenSaved || link.isPending} onClick={() => link.mutate()}>
         {(link.isPending || waiting) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         {chatValue && !waiting ? t("telegramLinkAnother") : t("telegramLinkButton")}

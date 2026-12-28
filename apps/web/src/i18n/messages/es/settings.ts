@@ -182,6 +182,7 @@ export const settings: typeof en = {
   telegramLinkLinked: "Vinculado — este chat es el principal.",
   telegramLinkDone: "Telegram vinculado",
   telegramLinkNeedsToken: "Guarda primero el token del bot.",
+  telegramLinkScan: "O escanéalo con la cámara del teléfono: abre el bot en Telegram.",
   telegramLinkFailed: "No se pudo crear el enlace",
   telegramNotifyTitle: "Cuándo escribirte",
   telegramNotifyBody: "Dejar Nexus abierto en pantalla no cuenta como estar: cuenta el teclado y el ratón de este Mac. Mientras lo usas, Nexus te lo muestra aquí; las preguntas y aprobaciones esperan, y si al irte siguen pendientes llegan a Telegram.",

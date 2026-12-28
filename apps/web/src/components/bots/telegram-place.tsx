@@ -11,6 +11,7 @@ import { Copy, ExternalLink, Loader2 } from "lucide-react";
 
 import type { TelegramPlaceView } from "@/app/api/telegram/place/route";
 import { Button } from "@/components/ui/button";
+import { QrCode } from "@/components/ui/qr-code";
 import { BrandIcon } from "@/components/ui/brand-icon";
 import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
@@ -165,7 +166,12 @@ export function TelegramPlace({ place, className }: { place: TelegramPlaceTarget
                   </button>
                 </div>
               )}
-              {offer && <p className="text-[11px] text-muted-foreground">{t("tgLinkPhoneHint")}</p>}
+              {offer && (
+                <div className="flex items-center gap-3 pt-0.5">
+                  <QrCode value={offer} size={132} label={t("tgScanQr")} />
+                  <p className="text-[11px] text-muted-foreground">{t("tgLinkPhoneHint")}</p>
+                </div>
+              )}
             </div>
           ) : (
             !d.group && <p className="text-[11.5px] text-muted-foreground">{t("tgCreateHint")}</p>

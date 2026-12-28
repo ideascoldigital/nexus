@@ -181,7 +181,8 @@ export const botPanel: typeof en = {
   tgOpenLink: "Abrir el enlace",
   tgCopyLink: "Copiar el enlace",
   tgCopied: "Enlace copiado",
-  tgLinkPhoneHint: "¿No se abrió? Toca el enlace, o cópialo y ábrelo en tu teléfono.",
+  tgLinkPhoneHint: "¿No se abrió? Toca el enlace, o escanea el código con la cámara del teléfono.",
+  tgScanQr: "Escanéalo con el teléfono para abrirlo en Telegram",
   tgByHand: "Id del chat a mano",
   // files-surface
   filesDiscardConfirm: "¿Descartar tus cambios sin guardar en {name}?",

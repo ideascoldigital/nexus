@@ -179,7 +179,8 @@ export const botPanel = {
   tgOpenLink: "Open the link",
   tgCopyLink: "Copy the link",
   tgCopied: "Link copied",
-  tgLinkPhoneHint: "Didn't open? Tap the link, or copy it and open it on your phone.",
+  tgLinkPhoneHint: "Didn't open? Tap the link, or scan the code with your phone's camera.",
+  tgScanQr: "Scan with your phone to open it in Telegram",
   tgByHand: "Chat id by hand",
   // files-surface
   filesDiscardConfirm: "Discard your unsaved changes to {name}?",

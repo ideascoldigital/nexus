@@ -180,6 +180,7 @@ export const settings = {
   telegramLinkLinked: "Linked — this chat is the main one.",
   telegramLinkDone: "Telegram linked",
   telegramLinkNeedsToken: "Save the bot token first.",
+  telegramLinkScan: "Or scan it with your phone's camera: it opens the bot in Telegram.",
   telegramLinkFailed: "Could not make the link",
   telegramNotifyTitle: "When to message you",
   telegramNotifyBody: "Leaving Nexus open in front does not count as being there: what counts is the keyboard and mouse of this Mac. While you use it, Nexus shows things here; questions and approvals wait, and go to Telegram when you leave if they still wait.",
