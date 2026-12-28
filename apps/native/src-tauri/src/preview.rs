@@ -515,6 +515,85 @@ pub async fn preview_reload(app: AppHandle, instance: Option<String>) -> Result<
     Ok(())
 }
 
+/// Standard base64, padded: how a picture travels back to the page as a `data:` URL.
+#[cfg(any(target_os = "macos", test))]
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// An `NSImage` as JPEG bytes.
+#[cfg(target_os = "macos")]
+fn jpeg(image: &objc2_app_kit::NSImage) -> Option<Vec<u8>> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::NSDictionary;
+    let tiff = image.TIFFRepresentation()?;
+    let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+    // SAFETY: an empty properties dictionary is always valid.
+    let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &NSDictionary::new()) }?;
+    Some(data.to_vec())
+}
+
+/// A picture of an instance's page as it is right now, as a
+/// `data:image/jpeg;base64,…` URL. The panel shows it in the window's place
+/// while the window steps aside for a menu of Nexus drawn over it, so the page
+/// does not blink out every time a menu opens.
+#[tauri::command]
+pub async fn preview_snapshot(app: AppHandle, instance: Option<String>) -> Result<String, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, instance);
+        Err(UNSUPPORTED.into())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use block2::RcBlock;
+        use objc2_app_kit::NSImage;
+        use objc2_foundation::NSError;
+        use objc2_web_kit::WKWebView;
+        use std::{sync::mpsc, time::Duration};
+
+        let window = {
+            let state = app.state::<PreviewState>();
+            let inner = state.0.lock().unwrap();
+            window_of(&app, &inner, &clean_instance(instance))
+        };
+        let window = window.ok_or_else(|| "the preview is not open".to_string())?;
+        let (tx, rx) = mpsc::channel::<Option<Vec<u8>>>();
+        window
+            .with_webview(move |webview| {
+                let tx = tx.clone();
+                let done = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+                    // SAFETY: WebKit hands a live image (or null) for the duration of the call.
+                    let _ = tx.send(unsafe { image.as_ref() }.and_then(jpeg));
+                });
+                // SAFETY: on macOS the platform webview is the window's WKWebView,
+                // alive while its window is (never closed while a call runs);
+                // this closure runs on the main thread, as WebKit wants.
+                let view = unsafe { &*(webview.inner() as *const WKWebView) };
+                unsafe { view.takeSnapshotWithConfiguration_completionHandler(None, &done) };
+            })
+            .map_err(|e| e.to_string())?;
+        let bytes = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_millis(1500)))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|_| "the page gave no picture in time".to_string())?
+            .ok_or_else(|| "the page gave no picture".to_string())?;
+        Ok(format!("data:image/jpeg;base64,{}", base64(&bytes)))
+    }
+}
+
 /// Run a script in the page of the preview shown last (remote control, D-142). The answer
 /// does not come back from this call: it arrives through `__nexuxPreviewResult`
 /// on the main page, under `id`. Nexus's own page is the only one that can call
@@ -541,6 +620,16 @@ pub async fn preview_eval(app: AppHandle, id: String, script: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_travels_as_padded_base64() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xff, 0xfe, 0x00]), "//4A");
+    }
 
     #[test]
     fn only_sites_open_in_the_preview() {

@@ -2085,9 +2085,11 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 name = "nexux"
 version = "0.5.51"
 dependencies = [
+ "block2",
  "mac-notification-sys",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "tauri",

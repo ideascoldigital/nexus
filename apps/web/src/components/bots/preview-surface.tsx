@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ExternalLink, Laptop, Play, RotateCw, UserRound, VenetianMask } from "lucide-react";
+import { Check, ExternalLink, Laptop, Play, RotateCw, UserRound, VenetianMask, X } from "lucide-react";
 
 import { useLocalProcesses } from "@/components/bots/local-processes-strip";
 import { SandboxBrowserPanel } from "@/components/projects/sandbox-browser";
@@ -28,9 +28,10 @@ import {
   hasNativePreview,
   hideNativePreview,
   onNativePreviewNavigated,
+  panelPlace,
   reloadNativePreview,
   showNativePreview,
-  visiblePanelRect,
+  snapshotNativePreview,
 } from "@/lib/native-preview";
 import { addProfile, browserPrefs, cleanProfileName, DEFAULT_PROFILE, INCOGNITO, removeProfile, type LinkTarget } from "@/lib/browser-prefs";
 import { isPublicAddress, previewAddress } from "@/lib/preview-frame";
@@ -182,6 +183,8 @@ function LocalPreview({
     setProfile(p);
     browserPrefs.set({ profile: p });
   };
+  /** Naming a new profile, in the bar where the address was. */
+  const [naming, setNaming] = useState(false);
   const site = Boolean(url) && isPublicAddress(url);
   // Anywhere else a site that forbids framing leaves the frame blank without
   // a word: ask before showing it, so the panel can say why and offer the way out.
@@ -238,14 +241,26 @@ function LocalPreview({
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
         <Laptop className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <input
-          value={typed ?? url}
-          onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && go(typed ?? url)}
-          placeholder="localhost:3000"
-          className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring"
-        />
-        {native && <ProfileMenu prefs={prefs} profile={profile} onPick={pickProfile} onMade={setProfile} />}
+        {naming ? (
+          // In the bar, not over the page: the site's window lies on top of
+          // anything drawn there, and would hide the field.
+          <NewProfileField
+            onMade={(made) => {
+              setNaming(false);
+              pickProfile(made);
+            }}
+            onCancel={() => setNaming(false)}
+          />
+        ) : (
+          <input
+            value={typed ?? url}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && go(typed ?? url)}
+            placeholder="localhost:3000"
+            className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ring"
+          />
+        )}
+        {native && <ProfileMenu prefs={prefs} profile={profile} onPick={pickProfile} onNew={() => setNaming(true)} />}
         <Button size="icon-sm" variant="ghost" className="rounded-md" disabled={!url} onClick={() => setReloads((n) => n + 1)} title={t("previewReload")} aria-label={t("previewReload")}>
           <RotateCw className="h-3.5 w-3.5" />
         </Button>
@@ -350,6 +365,10 @@ function NativePage({
 
   useEffect(() => onNativePreviewNavigated(instance, onNavigated), [instance, onNavigated]);
 
+  // A picture of the page, shown in the window's place while it steps aside
+  // for a menu of Nexus: the menu shows, and the page does not blink out.
+  const [shot, setShot] = useState<string | null>(null);
+
   useEffect(() => {
     let last: string | null = null;
     let shown = false;
@@ -357,14 +376,26 @@ function NativePage({
     // Polled: nothing tells a page that a menu opened over one of its boxes,
     // or that a panel beside it was dragged wider.
     const sync = () => {
-      const rect = ref.current ? visiblePanelRect(ref.current) : null;
-      const key = rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : "";
+      const { rect, covered } = ref.current ? panelPlace(ref.current) : { rect: null, covered: false };
+      const key = rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : covered ? "covered" : "";
       if (key === last) return;
       last = key;
-      if (!rect) return void hideNativePreview(instance);
+      if (!rect) {
+        // Pictured first, then taken away: the calls run in that order.
+        if (covered && shown) {
+          snapshotNativePreview(instance).then(
+            (src) => {
+              if (!stopped && last === "covered") setShot(src);
+            },
+            () => undefined,
+          );
+        }
+        return void hideNativePreview(instance);
+      }
       showNativePreview(url, rect, profile, instance).then(
         () => {
           shown = true;
+          if (!stopped) setShot(null);
         },
         () => {
           // Refused before it ever showed: this shell has no such window.
@@ -378,6 +409,7 @@ function NativePage({
     return () => {
       stopped = true;
       clearInterval(timer);
+      setShot(null);
       void hideNativePreview(instance);
     };
   }, [url, profile, instance]);
@@ -386,7 +418,12 @@ function NativePage({
   // exactly where this is. Clear of the left edge, where the panel's resize
   // handle lies: under a window it could not be grabbed, and it would read as
   // something of the page drawn over the panel.
-  return <div ref={ref} className="absolute inset-y-0 right-0 left-3 bg-background" />;
+  return (
+    <div ref={ref} className="absolute inset-y-0 right-0 left-3 overflow-hidden bg-background">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL from the shell, nothing to optimise */}
+      {shot && <img src={shot} alt="" draggable={false} className="pointer-events-none h-full w-full object-cover object-top-left select-none" />}
+    </div>
+  );
 }
 
 /**
@@ -398,17 +435,16 @@ function ProfileMenu({
   prefs,
   profile,
   onPick,
-  onMade,
+  onNew,
 }: {
   prefs: ReturnType<typeof browserPrefs.get>;
   /** This tab's. */
   profile: string;
   onPick: (profile: string) => void;
-  onMade: (profile: string) => void;
+  /** "New profile…": the bar asks for its name. */
+  onNew: () => void;
 }) {
   const t = useT("browser");
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState("");
   const incognito = profile === INCOGNITO;
   const label = incognito ? t("incognito") : profile || t("profileDefault");
   const links: { id: LinkTarget; label: string }[] = [
@@ -417,8 +453,7 @@ function ProfileMenu({
     { id: "integrated", label: t("linksIntegrated") },
   ];
   return (
-    <>
-      <DropdownMenu>
+    <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button
@@ -459,7 +494,7 @@ function ProfileMenu({
               <span className="min-w-0 flex-1 truncate">{t("incognito")}</span>
               {incognito && <Check className="h-3.5 w-3.5" />}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setNaming(true)}>{t("profileNew")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={onNew}>{t("profileNew")}</DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
@@ -472,33 +507,44 @@ function ProfileMenu({
             ))}
           </DropdownMenuGroup>
         </DropdownMenuContent>
-      </DropdownMenu>
-      {naming && (
-        <form
-          className="absolute top-10 right-2 z-10 flex gap-1 rounded-md border border-border bg-popover p-1.5 shadow-md"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const made = addProfile(name);
-            if (made) {
-              onMade(made);
-              setName("");
-              setNaming(false);
-            }
-          }}
-        >
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setNaming(false)}
-            placeholder={t("profileNamePlaceholder")}
-            className="h-7 w-36 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none focus:border-ring"
-          />
-          <Button type="submit" size="sm" variant="outline" disabled={!name.trim()}>
-            {t("profileCreate")}
-          </Button>
-        </form>
-      )}
-    </>
+    </DropdownMenu>
+  );
+}
+
+/** A new profile's name, typed in the bar; Enter makes it, Escape leaves. */
+function NewProfileField({ onMade, onCancel }: { onMade: (profile: string) => void; onCancel: () => void }) {
+  const t = useT("browser");
+  const [name, setName] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  // The menu it came from hands focus back to its button as it closes: take
+  // it after that, or typing would go nowhere.
+  useEffect(() => {
+    const timer = setTimeout(() => input.current?.focus(), 80);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <form
+      className="flex min-w-0 flex-1 gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const made = addProfile(name);
+        if (made) onMade(made);
+      }}
+    >
+      <input
+        ref={input}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onCancel()}
+        placeholder={t("profileNamePlaceholder")}
+        className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none focus:border-ring"
+      />
+      <Button type="submit" size="sm" variant="outline" disabled={!name.trim()}>
+        {t("profileCreate")}
+      </Button>
+      <Button type="button" size="icon-sm" variant="ghost" className="rounded-md" onClick={onCancel} aria-label={t("profileCancel")} title={t("profileCancel")}>
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </form>
   );
 }

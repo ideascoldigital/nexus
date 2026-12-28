@@ -306,7 +306,8 @@ pub fn run() {
             preview::preview_show,
             preview::preview_hide,
             preview::preview_reload,
-            preview::preview_eval
+            preview::preview_eval,
+            preview::preview_snapshot
         ])
         .setup(|app| {
             // View menu with webview zoom, appended to the default menu so the

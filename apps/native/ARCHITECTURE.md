@@ -17,7 +17,7 @@
 | File | Role |
 |---|---|
 | `src-tauri/src/lib.rs` | Sidecar lifecycle, port wait, zoom menu, clean shutdown |
-| `src-tauri/src/preview.rs` | The Preview panel's own window (D-140): a borderless window tied to the main one through AppKit and laid over the panel, macOS only; `preview_show/hide/reload/eval`; a window per Preview tab and profile (instance × default, incognito, named data stores; D-156) and scripts answered through a `nexuxctl://` navigation (D-142) |
+| `src-tauri/src/preview.rs` | The Preview panel's own window (D-140): a borderless window tied to the main one through AppKit and laid over the panel, macOS only; `preview_show/hide/reload/eval/snapshot` (a picture of the page shown while a menu covers the panel); a window per Preview tab and profile (instance × default, incognito, named data stores; D-156) and scripts answered through a `nexuxctl://` navigation (D-142) |
 | `src-tauri/tauri.conf.json` | Window, sidecar binaries/resources, `devUrl` :3100, bundle `targets: all` |
 | `src-tauri/tauri.bun.conf.json` | Merged by `tauri:build --bun`: the compiled `nexus-server` sidecar instead of Node and `sidecar/` |
 | `scripts/build-sidecar.ts` | Builds + **slims** the sidecar bundle (see below) |

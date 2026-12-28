@@ -37,29 +37,49 @@ export function panelRect(box: { left: number; top: number; width: number; heigh
 }
 
 /**
+ * Where to ask what lies over a box: every 40 px or less along its edges
+ * (just inside them), where the page's menus, fields and toasts come in from,
+ * and across its middle both ways, where a dialog sits. Pure.
+ */
+export function probePoints(box: { left: number; top: number; width: number; height: number }): [number, number][] {
+  const inset = Math.min(6, box.width / 4, box.height / 4);
+  const line = (from: number, size: number) => {
+    const span = size - 2 * inset;
+    const steps = Math.max(1, Math.ceil(span / 40));
+    return Array.from({ length: steps + 1 }, (_, i) => from + inset + (span * i) / steps);
+  };
+  const xs = line(box.left, box.width);
+  const ys = line(box.top, box.height);
+  const [top, bottom] = [ys[0]!, ys.at(-1)!];
+  const [left, right] = [xs[0]!, xs.at(-1)!];
+  const midX = box.left + box.width / 2;
+  const midY = box.top + box.height / 2;
+  return [
+    ...xs.flatMap((x): [number, number][] => [[x, top], [x, midY], [x, bottom]]),
+    ...ys.flatMap((y): [number, number][] => [[left, y], [midX, y], [right, y]]),
+  ];
+}
+
+/**
  * Where the window goes right now, or `null` when it must not show: the panel
  * is hidden, or a menu, a dialog or a toast of the page lies over any part of
- * it. Asked at the centre and near each corner.
+ * it (`covered`: the panel is on screen, something of the page is on top of
+ * it). Asked at the points of `probePoints`.
  */
-export function visiblePanelRect(el: HTMLElement): PanelRect | null {
-  if (document.visibilityState !== "visible") return null;
+export function panelPlace(el: HTMLElement): { rect: PanelRect | null; covered: boolean } {
+  const nowhere = { rect: null, covered: false };
+  if (document.visibilityState !== "visible") return nowhere;
   const box = el.getBoundingClientRect();
   const rect = panelRect(box, zoomStore.get());
-  if (!rect) return null;
-  const inset = Math.min(6, box.width / 4, box.height / 4);
-  const points: [number, number][] = [
-    [box.left + box.width / 2, box.top + box.height / 2],
-    [box.left + inset, box.top + inset],
-    [box.right - inset, box.top + inset],
-    [box.left + inset, box.bottom - inset],
-    [box.right - inset, box.bottom - inset],
-  ];
-  for (const [x, y] of points) {
+  if (!rect) return nowhere;
+  for (const [x, y] of probePoints(box)) {
     const hit = document.elementFromPoint(x, y);
-    if (!hit || !el.contains(hit)) return null;
+    if (!hit || !el.contains(hit)) return { rect: null, covered: true };
   }
-  return rect;
+  return { rect, covered: false };
 }
+
+export const visiblePanelRect = (el: HTMLElement): PanelRect | null => panelPlace(el).rect;
 
 // One call at a time, in the order asked — across mounts too: a panel that
 // leaves and comes back (or React mounting twice in development) must not
@@ -84,6 +104,11 @@ export const showNativePreview = (url: string, rect: PanelRect, profile = "", in
 /** Off the screen, its page still loaded: one instance's, or every one's. */
 export const hideNativePreview = (instance?: string) =>
   call("preview_hide", instance === undefined ? {} : { instance }).catch(() => undefined);
+/**
+ * A picture of an instance's page as it is now (a `data:` URL), to show in the
+ * window's place while it steps aside for a menu. Rejects in a shell without it.
+ */
+export const snapshotNativePreview = (instance: string) => call("preview_snapshot", { instance }) as Promise<string>;
 /** Its tab was closed: its windows go too. */
 export const closeNativePreview = (instance: string) => call("preview_hide", { instance, close: true }).catch(() => undefined);
 /** One instance's page again, or (none named) the one shown last. */
