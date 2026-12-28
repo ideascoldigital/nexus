@@ -17,7 +17,7 @@ export const LOOSE_TTL_MS = 10 * 60 * 1000;
 const KEEP = 30;
 
 /** One card waiting for an answer: its message, what "yes" and "no" do (button data), and a name for the reply. */
-export type OpenApproval = { m: number; chat: string; y: string; n: string; at: number; label: string };
+export type OpenApproval = { m: number; chat: string; y: string; n: string; at: number; label: string; /** Its topic, if it went to one. */ t?: number };
 
 const YES = new Set(["si", "sí", "yes", "y", "s", "aprobar", "aprobado", "apruebo", "enviar", "confirmar", "confirmo", "dale"]);
 const NO = new Set(["no", "n", "rechazar", "rechazado", "rechazo", "descartar", "cancelar", "cancela"]);
@@ -61,10 +61,11 @@ export function parseOpen(raw: string | null | undefined, now = Date.now()): Ope
  * newest in that chat — but only a recent one, because a "sí" that replies to
  * nothing may well be for the conversation the chat is talking to. Pure.
  */
-export function pickOpen(list: OpenApproval[], chat: string, replyTo?: number, now = Date.now()): OpenApproval | null {
+export function pickOpen(list: OpenApproval[], chat: string, replyTo?: number, now = Date.now(), thread?: number): OpenApproval | null {
   const mine = list.filter((e) => e.chat === chat);
   if (replyTo !== undefined) return mine.find((e) => e.m === replyTo) ?? null;
-  const newest = mine.sort((a, b) => b.at - a.at)[0];
+  // A bare word in a topic is for that topic's card: in another, it is for that conversation.
+  const newest = mine.filter((e) => e.t === thread).sort((a, b) => b.at - a.at)[0];
   return newest && now - newest.at < LOOSE_TTL_MS ? newest : null;
 }
 
@@ -93,8 +94,8 @@ export async function forgetOpen(chat: string, message: number): Promise<void> {
   if (next.length !== list.length) await store(next);
 }
 
-export async function openFor(chat: string, replyTo?: number): Promise<{ pick: OpenApproval | null; others: number }> {
+export async function openFor(chat: string, replyTo?: number, thread?: number): Promise<{ pick: OpenApproval | null; others: number }> {
   const list = (await load()).filter((e) => e.chat === chat);
-  const pick = pickOpen(list, chat, replyTo);
+  const pick = pickOpen(list, chat, replyTo, Date.now(), thread);
   return { pick, others: pick ? list.length - 1 : 0 };
 }

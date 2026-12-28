@@ -32,13 +32,16 @@ export type TelegramUpdate = {
     message_id: number;
     text?: string;
     chat: { id: number };
+    /** The topic it was written in (telegram-topics.ts), with is_topic_message. */
+    message_thread_id?: number;
+    is_topic_message?: boolean;
     reply_to_message?: { message_id: number; text?: string };
   };
   /** A tap on an inline button (approvals, telegram-approvals.ts). */
   callback_query?: {
     id: string;
     data?: string;
-    message?: { message_id: number; text?: string; chat: { id: number } };
+    message?: { message_id: number; text?: string; chat: { id: number }; message_thread_id?: number; is_topic_message?: boolean };
   };
 };
 
@@ -92,6 +95,19 @@ export async function getBotUsername(): Promise<string | null> {
   const username = me?.username ?? null;
   botUsernameCache = { token, username };
   return username;
+}
+
+// Threaded Mode can be switched in @BotFather at any time: asked again after a minute.
+let botTopicsCache: { token: string; at: number; on: boolean } | null = null;
+
+/** Is the bot's Threaded Mode on (topics in the private chat, telegram-topics.ts)? */
+export async function getBotTopics(): Promise<boolean> {
+  const token = await getBotToken();
+  if (!token) return false;
+  if (botTopicsCache?.token === token && Date.now() - botTopicsCache.at < 60_000) return botTopicsCache.on;
+  const me = (await callApi(token, "getMe", {})) as { has_topics_enabled?: boolean } | null;
+  botTopicsCache = { token, at: Date.now(), on: me?.has_topics_enabled === true };
+  return botTopicsCache.on;
 }
 
 /** Health-strip check: a bot token plus at least one routable chat. */
@@ -158,6 +174,15 @@ export async function callApi(
   method: string,
   body: Record<string, unknown>,
 ): Promise<unknown | null> {
+  return (await callApiRaw(token, method, body)).result;
+}
+
+/** callApi with Telegram's reason when it refuses ("message thread not found"…). */
+export async function callApiRaw(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+): Promise<{ result: unknown | null; error: string | null }> {
   try {
     const res = await fetch(`${API}/bot${token}/${method}`, {
       method: "POST",
@@ -176,13 +201,13 @@ export async function callApi(
       console.error(
         `[telegram] ${method} failed${"chat_id" in body ? ` (chat ${body.chat_id})` : ""}: ${json.error_code ?? "?"} ${json.description ?? "unknown error"}`,
       );
-      return null;
+      return { result: null, error: json.description ?? "unknown error" };
     }
-    return json.result ?? null;
+    return { result: json.result ?? null, error: null };
   } catch (err) {
     // The error carries the request URL, and the URL carries the token.
     console.error(`[telegram] ${method} request failed: ${redactToken(inspect(err, { depth: 2 }))}`);
-    return null;
+    return { result: null, error: "request failed" };
   }
 }
 
@@ -191,11 +216,13 @@ export async function sendTelegramMessage(
   html: string,
   chatId: string,
   token?: string | null,
+  thread?: number,
 ): Promise<boolean> {
   const botToken = token ?? (await getBotToken());
   if (!botToken || !chatId) return false;
   const result = await callApi(botToken, "sendMessage", {
     chat_id: chatId,
+    ...(thread !== undefined ? { message_thread_id: thread } : {}),
     text: html,
     parse_mode: "HTML",
     disable_web_page_preview: true,
@@ -288,6 +315,15 @@ function formatDuration(ms: number | null | undefined): string {
 
 /** Notify the owning project's chat that a task finished (completed or error). */
 export async function notifyTaskFinished(taskId: string): Promise<void> {
+  const { telegramGate } = await import("./telegram-presence");
+  const projectId = await prisma.sandboxTask
+    .findUnique({ where: { id: taskId }, select: { sandbox: { select: { projectId: true } } } })
+    .then((t) => t?.sandbox.projectId ?? null);
+  if (!projectId) return;
+  await telegramGate("info", `task:${taskId}`, () => sendTaskFinished(taskId), await workspaceIdOfProject(projectId));
+}
+
+async function sendTaskFinished(taskId: string): Promise<void> {
   const task = await prisma.sandboxTask.findUnique({
     where: { id: taskId },
     include: { sandbox: true, feature: true },
@@ -332,11 +368,31 @@ export async function notifyTaskFinished(taskId: string): Promise<void> {
  * double-notify; replying to the message queues the next prompt.
  */
 export async function notifyDevTask(taskId: string): Promise<void> {
+  const { telegramGate } = await import("./telegram-presence");
+  const t = await prisma.sandboxTask.findUnique({
+    where: { id: taskId },
+    select: { kind: true, phase: true, status: true, sandbox: { select: { projectId: true } } },
+  });
+  if (!t || t.kind !== "dev") return;
+  // A question waits for the user to leave the Mac; a plain answer is on screen already.
+  const needs = t.status !== "completed" ? false : t.phase === "needs_input";
+  await telegramGate(needs ? "needs" : "info", `dev:${taskId}`, () => sendDevTask(taskId, needs), await workspaceIdOfProject(t.sandbox.projectId));
+}
+
+async function sendDevTask(taskId: string, late: boolean): Promise<void> {
   const task = await prisma.sandboxTask.findUnique({
     where: { id: taskId },
     include: { sandbox: true },
   });
   if (!task || task.kind !== "dev") return;
+  if (late) {
+    // Held while the user was at the Mac: not if a newer prompt went to that sandbox since.
+    const newer = await prisma.sandboxTask.findFirst({
+      where: { sandboxId: task.sandboxId, kind: "dev", createdAt: { gt: task.createdAt } },
+      select: { id: true },
+    });
+    if (newer) return;
+  }
   if (task.sandbox.muteTelegram) return;
   const ws = await workspaceIdOfProject(task.sandbox.projectId);
   const chatId = await resolveProjectChatId(task.sandbox.projectId, ws);
@@ -373,6 +429,15 @@ export async function notifyDevTask(taskId: string): Promise<void> {
 
 /** Notify the owning project's chat that a sandbox provisioned or failed. */
 export async function notifySandboxStatus(sandboxId: string): Promise<void> {
+  const { telegramGate } = await import("./telegram-presence");
+  const projectId = await prisma.sandbox
+    .findUnique({ where: { id: sandboxId }, select: { projectId: true } })
+    .then((s) => s?.projectId ?? null);
+  if (!projectId) return;
+  await telegramGate("info", `sandbox:${sandboxId}`, () => sendSandboxStatus(sandboxId), await workspaceIdOfProject(projectId));
+}
+
+async function sendSandboxStatus(sandboxId: string): Promise<void> {
   const sandbox = await prisma.sandbox.findUnique({ where: { id: sandboxId } });
   if (!sandbox) return;
   if (sandbox.muteTelegram) return;
@@ -607,12 +672,14 @@ async function answerWithWord(
   token: string,
   msg: NonNullable<TelegramUpdate["message"]>,
   text: string,
+  thread: number | undefined,
+  replyTo: number | undefined,
 ): Promise<boolean> {
   const { verdictOf, openFor, forgetOpen } = await import("./telegram-verdict");
   const verdict = verdictOf(text);
   if (!verdict) return false;
   const chatKey = String(msg.chat.id);
-  const { pick, others } = await openFor(chatKey, msg.reply_to_message?.message_id);
+  const { pick, others } = await openFor(chatKey, replyTo, thread);
   if (!pick) return false;
   const { parseTap, applyTap } = await import("./telegram-approvals");
   const tap = parseTap(verdict === "yes" ? pick.y : pick.n);
@@ -626,6 +693,7 @@ async function answerWithWord(
   const more = out.ok && others > 0 ? `\n${others} más esperan tu OK — responde otra vez para la siguiente.` : "";
   await callApi(token, "sendMessage", {
     chat_id: msg.chat.id,
+    ...(thread !== undefined ? { message_thread_id: thread } : {}),
     text: `${out.done} · <b>${escapeHtml(pick.label)}</b>${more}`,
     parse_mode: "HTML",
     reply_parameters: { message_id: pick.m, allow_sending_without_reply: true },
@@ -639,6 +707,8 @@ export async function handleUpdate(
   update: TelegramUpdate,
 ) {
   if (update.callback_query) {
+    const from = update.callback_query.message?.chat.id;
+    if (from !== undefined && routes.has(String(from))) (await import("./telegram-presence")).noteTelegramActivity();
     await handleCallback(token, routes, update.callback_query);
     return;
   }
@@ -647,6 +717,8 @@ export async function handleUpdate(
   if (!msg || !text) return;
 
   const chatKey = String(msg.chat.id);
+  // Writing in Telegram is a sign of being away from the Mac (telegram-presence).
+  if (routes.has(chatKey)) (await import("./telegram-presence")).noteTelegramActivity();
 
   // "Create/link group" flow: the t.me/<bot>?startgroup=<projectId> deep link
   // makes Telegram add the bot to a (possibly brand-new) group and post
@@ -663,7 +735,7 @@ export async function handleUpdate(
         parse_mode: "HTML",
       });
       const nav = await import("./telegram-sessions");
-      await nav.sendView(token, chatKey, await nav.homeFor(null, chatKey));
+      await nav.sendView(token, chatKey, await nav.homeFor(null, chatKey, token));
     } else {
       await callApi(token, "sendMessage", {
         chat_id: msg.chat.id,
@@ -710,46 +782,53 @@ export async function handleUpdate(
   }
 
   const scope = routes.get(chatKey) ?? null;
+  // In a topic, Telegram makes every message a reply to the topic's first one:
+  // that is not a reply to anything.
+  const thread = msg.is_topic_message ? msg.message_thread_id : undefined;
+  const repliedTo = msg.reply_to_message && msg.reply_to_message.message_id !== thread ? msg.reply_to_message : undefined;
   // "sí" / "no" settles a card waiting for the user's OK — the way to answer from a
   // notification that cannot show buttons (a watch). The main chat only.
-  if (scope === null && routes.has(chatKey) && (await answerWithWord(token, msg, text))) return;
+  if (scope === null && routes.has(chatKey) && (await answerWithWord(token, msg, text, thread, repliedTo?.message_id))) return;
   const sessions = await import("./telegram-sessions");
-  const replied = msg.reply_to_message?.text;
+  const replied = repliedTo?.text;
   const convTag = replied?.match(sessions.TAG_CONV);
   const askTag = replied?.match(sessions.TAG_ASK);
   const botTag = replied?.match(sessions.TAG_BOT);
   let reply: string;
-  if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token);
-  else if (askTag) reply = await sessions.replyToAsk(scope, askTag[1], text, chatKey, token);
-  else if (botTag) reply = await sessions.replyToBot(scope, botTag[1], text, chatKey, token);
-  else if (replied) reply = await handleReply(scope, replied, text);
+  // A topic is its conversation (telegram-topics.ts): plain text in it goes there.
+  const topicTarget = thread !== undefined && !text.startsWith("/") ? await (await import("./telegram-topics")).targetOfThread(chatKey, thread) : null;
+  if (convTag) reply = await sessions.replyToConversation(scope, convTag[1], text, chatKey, token, thread);
+  else if (askTag) reply = await sessions.replyToAsk(scope, askTag[1], text, chatKey, token, thread);
+  else if (botTag) reply = await sessions.replyToBot(scope, botTag[1], text, chatKey, token, thread);
+  else if (replied && !topicTarget) reply = await handleReply(scope, replied, text);
+  else if (topicTarget) reply = await sessions.sendToActive(scope, topicTarget, text, chatKey, token, thread);
   else if (/^\/sessions\b/.test(text)) {
-    await sessions.sendView(token, chatKey, await sessions.sessionsView(scope));
+    await sessions.sendView(token, chatKey, await sessions.sessionsView(scope), thread);
     return;
   } else if (/^\/ask\b/.test(text)) {
     if (!sessions.parseAsk(text)) {
-      await sessions.sendView(token, chatKey, await sessions.projectsView(scope));
+      await sessions.sendView(token, chatKey, await sessions.projectsView(scope), thread);
       return;
     }
-    reply = await sessions.askProject(scope, text, chatKey, token);
+    reply = await sessions.askProject(scope, text, chatKey, token, thread);
   } else if (/^\/sandboxes\b/.test(text)) {
     const { controlsView } = await import("./telegram-controls");
-    await sessions.sendView(token, chatKey, await controlsView(scope));
+    await sessions.sendView(token, chatKey, await controlsView(scope), thread);
     return;
   } else if (/^\/tasks\b/.test(text)) reply = await handleCommand(scope, text);
   else {
     // Plain text while talking to a conversation, project or bot: it goes there.
     const { loadActive } = await import("./telegram-active");
-    const active = text.startsWith("/") ? null : await loadActive(chatKey);
+    const active = text.startsWith("/") || thread !== undefined ? null : await loadActive(chatKey);
     if (active) reply = await sessions.sendToActive(scope, active, text, chatKey, token);
     else {
       // /start, /help and anything else: the home, with its buttons.
-      await sessions.sendView(token, chatKey, await sessions.homeFor(scope, chatKey));
+      await sessions.sendView(token, chatKey, await sessions.homeFor(scope, chatKey, token, thread), thread);
       return;
     }
   }
   // Nothing to say back (the answer comes by itself): a message that was sent.
-  if (reply) await sendTelegramMessage(reply, chatKey, token);
+  if (reply) await sendTelegramMessage(reply, chatKey, token, thread);
 }
 
 // Survives dev-mode hot reloads like the prisma/stack-runner globals.

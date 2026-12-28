@@ -9,15 +9,34 @@
 
 import { prisma } from "@nexux/db";
 
-import { callApi, getBotToken, getGlobalChatId } from "@/lib/telegram";
+import { getBotToken, getGlobalChatId } from "@/lib/telegram";
 import { loadActive, sameActive, type Active } from "@/lib/telegram-active";
 import { earnsNotice, noticeFor } from "@/lib/telegram-run-notice";
+import { telegramGate } from "@/lib/telegram-presence";
 import { relaying } from "@/lib/telegram-sessions";
+import { deliver, topicsOn } from "@/lib/telegram-topics";
 import { workspaceIdOfProject } from "@/lib/workspace";
 
 export async function telegramForRun(runId: string): Promise<void> {
   try {
     if (relaying().has(runId)) return;
+    const head = await prisma.botRun.findUnique({
+      where: { id: runId },
+      select: { status: true, needsInput: true, durationMs: true, bot: { select: { projectId: true } } },
+    });
+    if (!head || !earnsNotice(head)) return;
+    const ws = head.bot.projectId ? await workspaceIdOfProject(head.bot.projectId) : null;
+    // At the Mac: a question waits until the user leaves; the rest Nexus already shows.
+    const needs = head.status === "completed" && head.needsInput;
+    await telegramGate(needs ? "needs" : "info", `run:${runId}`, () => sendRunNotice(runId, needs), ws);
+  } catch (err) {
+    console.warn("[telegram] run notice failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** `late`: it was held while the user was at the Mac — only if it is still the latest and still asks. */
+async function sendRunNotice(runId: string, late: boolean): Promise<void> {
+  try {
     const run = await prisma.botRun.findUnique({
       where: { id: runId },
       select: {
@@ -34,6 +53,7 @@ export async function telegramForRun(runId: string): Promise<void> {
       },
     });
     if (!run || !earnsNotice(run)) return;
+    if (late && (await answeredSince(run))) return;
     const projectId = run.bot.projectId;
     const ws = projectId ? await workspaceIdOfProject(projectId) : null;
     const token = await getBotToken(ws);
@@ -50,7 +70,8 @@ export async function telegramForRun(runId: string): Promise<void> {
       ? { k: "conv", id: run.conversationId }
       : { k: projectId ? "proj" : "bot", id: run.botId };
     for (const chat of chats) {
-      const here = sameActive(await loadActive(chat), target);
+      // In its own topic, or the chat already talks to it: no "Chat here" to offer.
+      const here = (await topicsOn(token, chat)) || sameActive(await loadActive(chat), target);
       const view = noticeFor(
         {
           id: run.id,
@@ -68,8 +89,7 @@ export async function telegramForRun(runId: string): Promise<void> {
         },
         here,
       );
-      await callApi(token, "sendMessage", {
-        chat_id: chat,
+      await deliver(token, chat, target, {
         text: view.text,
         parse_mode: "HTML",
         disable_web_page_preview: true,
@@ -79,4 +99,15 @@ export async function telegramForRun(runId: string): Promise<void> {
   } catch (err) {
     console.warn("[telegram] run notice failed:", err instanceof Error ? err.message : err);
   }
+}
+
+/** A newer run in the same conversation (or of the same bot, outside one): the question was answered. */
+async function answeredSince(run: { id: string; botId: string; conversationId: string | null }): Promise<boolean> {
+  const me = await prisma.botRun.findUnique({ where: { id: run.id }, select: { createdAt: true, needsInput: true } });
+  if (!me?.needsInput) return true;
+  const newer = await prisma.botRun.findFirst({
+    where: { botId: run.botId, conversationId: run.conversationId, createdAt: { gt: me.createdAt } },
+    select: { id: true },
+  });
+  return newer !== null;
 }

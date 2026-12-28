@@ -62,7 +62,7 @@ Lightweight scoping layer in `lib/workspace.ts`, designed so everything predatin
 - **Client:** components → React Query hooks → `services/*` fetch layer → `/api` routes. Prisma types imported end-to-end from `@nexux/db`.
 - **Server components** hit Prisma directly (`force-dynamic` where live).
 - **Real-time:** xterm over WS to `@nexux/terminal` — the client asks `/api/terminal/info` for the live port rather than hardcoding it (3002 standalone / 3032 Tauri / 3102 native dev); agent stream events typed by `@nexux/core`.
-- **Telegram:** long-polling bot singleton in `lib/telegram.ts` (survives hot reload) — per-project routing, task/sandbox notifications, reply-to-control, screenshots, `/tasks` `/sandboxes` commands.
+- **Telegram:** long-polling bot singleton in `lib/telegram.ts` (survives hot reload) — per-project routing, task/sandbox notifications, reply-to-control, screenshots, `/tasks` `/sandboxes` commands. Every proactive notice passes `lib/telegram-presence.ts` (sent only while the user is away from the Mac; questions and approvals wait for that), and where the chat has topics each conversation and bot gets its own (`lib/telegram-topics.ts`, D-156).
 - **Forms:** react-hook-form + zod. **No** Redux/Zustand — React Query + localStorage (assistant chat) only.
 
 ## Key subsystems

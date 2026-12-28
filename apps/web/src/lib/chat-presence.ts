@@ -31,3 +31,9 @@ export function isWatched(botId: string, now = Date.now(), s: Store = store()): 
   for (const v of s.values()) if (v.botId === botId && now - v.at <= PRESENCE_TTL_MS) return true;
   return false;
 }
+
+/** Some focused Nexus window is looking at a chat. */
+export function anyWatched(now = Date.now(), s: Store = store()): boolean {
+  for (const v of s.values()) if (now - v.at <= PRESENCE_TTL_MS) return true;
+  return false;
+}

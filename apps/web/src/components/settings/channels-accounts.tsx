@@ -324,6 +324,81 @@ export function KeysForm({ app }: { app: App }) {
         })}
       </div>
       {app.id === "telegram" && <TelegramLink tokenSaved={!!saved("telegram_bot_token")} chatValue={saved("telegram_chat_id")?.value ?? null} />}
+      {app.id === "telegram" && saved("telegram_bot_token") && (
+        <TelegramPrefs value={(key) => saved(key)?.value ?? null} onSave={(key, value) => save.mutate({ key, value })} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * When Telegram messages you (lib/telegram-presence: away = no keyboard or
+ * mouse on this Mac for a while, or the screen locked), and whether each
+ * conversation gets its own topic (lib/telegram-topics).
+ */
+function TelegramPrefs({ value, onSave }: { value: (key: string) => string | null; onSave: (key: string, value: string) => void }) {
+  const t = useT("settings");
+  const bot = useQuery({ queryKey: ["telegram-bot"], queryFn: getTelegramBot, staleTime: 60_000 });
+  const mode = value("telegram_notify") ?? "away";
+  const minutes = value("telegram_away_minutes") ?? "3";
+  const [draftMinutes, setDraftMinutes] = useState<string | null>(null);
+  const topicsAllowed = value("telegram_topics") !== "off";
+  const modes = [
+    ["away", t("telegramNotifyAway")],
+    ["always", t("telegramNotifyAlways")],
+    ["never", t("telegramNotifyNever")],
+  ] as const;
+  return (
+    <div className="space-y-3">
+      <div className="space-y-2 rounded-2xl border border-border bg-card/60 px-4 py-3.5">
+        <div className="text-[12.5px] font-medium">{t("telegramNotifyTitle")}</div>
+        <p className="text-[12px] text-muted-foreground">{t("telegramNotifyBody")}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {modes.map(([id, label]) => (
+            <Button
+              key={id}
+              size="sm"
+              variant={mode === id ? "default" : "outline"}
+              className="h-8 rounded-lg"
+              onClick={() => mode !== id && onSave("telegram_notify", id)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        {mode === "away" && (
+          <form
+            className="flex items-center gap-2 pt-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const n = Number(draftMinutes);
+              if (Number.isFinite(n) && n >= 1 && n <= 120) {
+                onSave("telegram_away_minutes", String(Math.round(n)));
+                setDraftMinutes(null);
+              }
+            }}
+          >
+            <input
+              type="number"
+              min={1}
+              max={120}
+              value={draftMinutes ?? minutes}
+              onChange={(e) => setDraftMinutes(e.target.value)}
+              onBlur={(e) => e.currentTarget.form?.requestSubmit()}
+              className={`${field} w-20`}
+            />
+            <span className="text-[12px] text-muted-foreground">{t("telegramAwayMinutes")}</span>
+          </form>
+        )}
+      </div>
+      <div className="space-y-2 rounded-2xl border border-border bg-card/60 px-4 py-3.5">
+        <div className="text-[12.5px] font-medium">{t("telegramTopicsTitle")}</div>
+        <p className="text-[12px] text-muted-foreground">{bot.data?.topics && topicsAllowed ? t("telegramTopicsOn") : t("telegramTopicsOff")}</p>
+        <label className="flex items-center gap-2 text-[12px]">
+          <input type="checkbox" checked={topicsAllowed} onChange={(e) => onSave("telegram_topics", e.target.checked ? "on" : "off")} />
+          {t("telegramTopicsUse")}
+        </label>
+      </div>
     </div>
   );
 }

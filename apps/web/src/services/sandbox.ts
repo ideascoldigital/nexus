@@ -704,6 +704,8 @@ export async function getSlackStatus(): Promise<SlackStatus> {
 export async function getTelegramBot(): Promise<{
   configured: boolean;
   username: string | null;
+  /** The bot's Threaded Mode is on: one topic per conversation. */
+  topics?: boolean;
 }> {
   const res = await fetch(`/api/telegram/bot`);
   if (!res.ok) return { configured: false, username: null };
