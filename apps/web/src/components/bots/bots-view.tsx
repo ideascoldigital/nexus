@@ -361,6 +361,10 @@ export function BotsView() {
   const { active: activeBots, disabled: disabledBots } = splitDisabled(bots ?? []);
   // Nothing picked yet: the first bot at work, not one that was put away.
   const selected = bots?.find((b) => b.id === selectedId) ?? activeBots[0] ?? bots?.[0] ?? null;
+  // The list is ordered by activity, so "the first one" moves: /clear empties
+  // the chat and another bot rises to the top. The one shown stays shown.
+  // (Set while rendering, React's way to adjust state to what it derives.)
+  if (selected && selectedId !== selected.id) setSelectedId(selected.id);
   const showChat = !narrow || mobileChat;
   // ⌘1–9 (Ctrl+1–9): the rows as they read on screen, numbered; holding the modifier shows the numbers.
   const shortcutIds = visibleBotIds(activeBots, teamNames, teamOrder, closedTeams);
