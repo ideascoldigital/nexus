@@ -162,7 +162,8 @@ export async function devicesOverview(): Promise<DevicesOverview> {
     canStream: os.arch() === "arm64",
     devices: parseSimctlDevices(devicesJson).map((d) => ({
       ...d,
-      streamUrl: ready.get(d.udid) ? pageOf(streams.get(d.udid)) : null,
+      // Turned off (here or in Apple's window), its stream shows nothing live.
+      streamUrl: d.state === "booted" && ready.get(d.udid) ? pageOf(streams.get(d.udid)) : null,
       inUse: Date.now() - (usedAt.get(d.udid) ?? 0) < IN_USE_MS,
       recording: d.state === "booted" && recordingNow(d.udid) !== null,
     })),
@@ -359,10 +360,14 @@ async function startStream(input: { projectId: string; udid: string; name: strin
   if (os.arch() !== "arm64") throw new DeviceError("serve-sim needs an Apple silicon Mac. Use Open in Simulator instead.");
   const streams = deviceStreams();
   const running = streams.get(udid);
-  if (running && (await getStatus(`${running.url}readyz`, 3000)) === 200) return { url: running.url, processId: running.process.id };
+  const booted = parseSimctlDevices(await simctl(["list", "devices", "available", "-j"])).find((d) => d.udid === udid)?.state === "booted";
+  if (running && booted && (await getStatus(`${running.url}readyz`, 3000)) === 200) return { url: running.url, processId: running.process.id };
+  // The phone was turned off outside Nexus: its old stream is not of the phone booted now.
+  if (running && !booted) stopLocalProcess(running.process.id);
 
   await bootDevice(udid);
-  const port = running?.port ?? (await freePort(new Set([...streams.values()].map((s) => s.port))));
+  // A stopped one may hold its port a moment longer: the new one takes another.
+  const port = running && booted ? running.port : await freePort(new Set([...streams.values()].map((s) => s.port)));
   const proc = startLocalProcess({
     projectId: input.projectId,
     repo: streamKey(udid),

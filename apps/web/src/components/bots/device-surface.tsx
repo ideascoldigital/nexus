@@ -117,7 +117,8 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
   const current = data?.devices.find((d) => d.udid === picked) ?? null;
   // Picked before, its stream gone (Nexus restarted, it was stopped): start it
   // again, once per device while this tab lives. Nexus starts one at a time.
-  const needsStream = Boolean(visible && current && !current.streamUrl && !error && data?.canStream);
+  // One that is off stays off until asked: shut down here or by the chat, it is not turned on again.
+  const needsStream = Boolean(visible && current && current.state !== "shutdown" && !current.streamUrl && !error && data?.canStream);
   useEffect(() => {
     if (!needsStream || !current || revived.current.has(current.udid)) return;
     revived.current.add(current.udid);
@@ -137,6 +138,17 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
       await qc.invalidateQueries({ queryKey: ["devices", projectId] });
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // The phone being shut down: said as such, not as one starting.
+  const [stopping, setStopping] = useState<string | null>(null);
+  const shutDown = async (udid: string) => {
+    setStopping(udid);
+    try {
+      await act({ action: "shutdown", device: udid });
+    } finally {
+      setStopping(null);
     }
   };
 
@@ -220,7 +232,7 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
                           {inUse && <span className="block truncate text-[10.5px] text-sky-400">{t("devicesInUse")}</span>}
                         </span>
                       )}
-                      {!folded && starting === d.udid && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
+                      {!folded && (starting === d.udid || stopping === d.udid) && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
                     </button>
                     {!folded && (
                       <DropdownMenu>
@@ -235,7 +247,7 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
                             <AppWindow className="h-3.5 w-3.5" /> {t("devicesOpenSimulator")}
                           </DropdownMenuItem>
                           {on && (
-                            <DropdownMenuItem onClick={() => void act({ action: "shutdown", device: d.udid })}>
+                            <DropdownMenuItem onClick={() => void shutDown(d.udid)}>
                               <Power className="h-3.5 w-3.5" /> {t("devicesShutDown")}
                             </DropdownMenuItem>
                           )}
@@ -349,6 +361,11 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
                 </Button>
               )}
             </Centered>
+          ) : current && stopping === current.udid ? (
+            <Centered>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <p>{t("devicesStopping", { name: current.name })}</p>
+            </Centered>
           ) : current?.streamUrl && data?.canStream ? (
             native ? (
               <NativePage
@@ -386,6 +403,14 @@ export function DeviceSurface({ projectId, instance, visible }: { projectId: str
           ) : current && data && !data.canStream ? (
             <Centered>
               <p className="max-w-80">{t("devicesIntel")}</p>
+            </Centered>
+          ) : current && current.state === "shutdown" && starting !== current.udid ? (
+            <Centered>
+              <Power className="h-6 w-6" />
+              <p>{t("devicesOff", { name: current.name })}</p>
+              <Button size="sm" variant="outline" onClick={() => void show(current.udid)}>
+                {t("devicesTurnOn")}
+              </Button>
             </Centered>
           ) : current ? (
             <Centered>
