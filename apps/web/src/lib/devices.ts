@@ -162,7 +162,7 @@ export async function devicesOverview(): Promise<DevicesOverview> {
     canStream: os.arch() === "arm64",
     devices: parseSimctlDevices(devicesJson).map((d) => ({
       ...d,
-      streamUrl: ready.get(d.udid) ? (streams.get(d.udid)?.url ?? null) : null,
+      streamUrl: ready.get(d.udid) ? pageOf(streams.get(d.udid)) : null,
       inUse: Date.now() - (usedAt.get(d.udid) ?? 0) < IN_USE_MS,
       recording: d.state === "booted" && recordingNow(d.udid) !== null,
     })),
@@ -249,6 +249,16 @@ export function serveSimCommand(udid: string, port: number, withFnpm: boolean, f
 type Stream = { url: string; port: number; process: LocalProcessView };
 
 /** The device streams running now, by udid. */
+/**
+ * The stream's page for the Devices tab, named after its process. The tab's
+ * window outlives a stream (it hides with the phone shut down) and does not
+ * load an address it already has: a stream started again on the same port
+ * would leave the dead one's page in it. serve-sim ignores the query.
+ */
+export function pageOf(stream: { url: string; process: { id: string } } | undefined): string | null {
+  return stream ? `${stream.url}?stream=${encodeURIComponent(stream.process.id)}` : null;
+}
+
 // A process found answering once is not asked again: it is checked again only when it is a new one.
 const answered = new Set<string>();
 

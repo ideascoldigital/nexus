@@ -12,6 +12,7 @@ import {
   logPredicate,
   normalize,
   ownNode,
+  pageOf,
   parseSimctlDevices,
   runtimeName,
   screenText,
@@ -209,4 +210,10 @@ test("the app in front comes after serve-sim clears it; none is the home screen"
 test("serve-sim's CLI runs on Nexus's own node, never on a Bun-built Nexus", () => {
   assert.equal(ownNode({}, "/Applications/Nexus.app/Contents/MacOS/node"), "/Applications/Nexus.app/Contents/MacOS/node");
   assert.equal(ownNode({ bun: "1.5.0" }, "/Applications/Nexus.app/Contents/MacOS/nexus-server"), null);
+});
+
+test("each stream's page has its own address, so a restarted stream is loaded again", () => {
+  assert.equal(pageOf({ url: "http://127.0.0.1:3200/", process: { id: "proc_a" } }), "http://127.0.0.1:3200/?stream=proc_a");
+  assert.notEqual(pageOf({ url: "http://127.0.0.1:3200/", process: { id: "proc_b" } }), pageOf({ url: "http://127.0.0.1:3200/", process: { id: "proc_a" } }));
+  assert.equal(pageOf(undefined), null);
 });
