@@ -152,13 +152,17 @@ export async function devicesOverview(): Promise<DevicesOverview> {
     };
   }
   const streams = deviceStreams();
+  // A stream is offered to the tab only once it answers: shown while serve-sim
+  // is still starting (about 5 s), the page's first load fails and the window
+  // is left with nothing in it.
+  const ready = new Map(await Promise.all([...streams].map(async ([udid, st]) => [udid, await streamReady(st.url, st.process.id)] as const)));
   return {
     supported: true,
     needsRuntime: !hasIosRuntime(runtimesJson),
     canStream: os.arch() === "arm64",
     devices: parseSimctlDevices(devicesJson).map((d) => ({
       ...d,
-      streamUrl: streams.get(d.udid)?.url ?? null,
+      streamUrl: ready.get(d.udid) ? (streams.get(d.udid)?.url ?? null) : null,
       inUse: Date.now() - (usedAt.get(d.udid) ?? 0) < IN_USE_MS,
       recording: d.state === "booted" && recordingNow(d.udid) !== null,
     })),
@@ -245,6 +249,17 @@ export function serveSimCommand(udid: string, port: number, withFnpm: boolean, f
 type Stream = { url: string; port: number; process: LocalProcessView };
 
 /** The device streams running now, by udid. */
+// A process found answering once is not asked again: it is checked again only when it is a new one.
+const answered = new Set<string>();
+
+/** Whether a stream's server answers yet (its /readyz), remembered per process. */
+async function streamReady(url: string, processId: string): Promise<boolean> {
+  if (answered.has(processId)) return true;
+  const ok = (await getStatus(`${url}readyz`, 800)) === 200;
+  if (ok) answered.add(processId);
+  return ok;
+}
+
 function deviceStreams(): Map<string, Stream> {
   const out = new Map<string, Stream>();
   for (const p of listLocalProcesses()) {
