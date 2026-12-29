@@ -152,13 +152,18 @@ export async function devicesOverview(): Promise<DevicesOverview> {
     };
   }
   const streams = deviceStreams();
+  // A stream is offered to the tab only once it answers: shown while serve-sim
+  // is still starting (about 5 s), the page's first load fails and the window
+  // is left with nothing in it.
+  const ready = new Map(await Promise.all([...streams].map(async ([udid, st]) => [udid, await streamReady(st.url, st.process.id)] as const)));
   return {
     supported: true,
     needsRuntime: !hasIosRuntime(runtimesJson),
     canStream: os.arch() === "arm64",
     devices: parseSimctlDevices(devicesJson).map((d) => ({
       ...d,
-      streamUrl: streams.get(d.udid)?.url ?? null,
+      // Turned off (here or in Apple's window), its stream shows nothing live.
+      streamUrl: d.state === "booted" && ready.get(d.udid) ? pageOf(streams.get(d.udid)) : null,
       inUse: Date.now() - (usedAt.get(d.udid) ?? 0) < IN_USE_MS,
       recording: d.state === "booted" && recordingNow(d.udid) !== null,
     })),
@@ -245,6 +250,27 @@ export function serveSimCommand(udid: string, port: number, withFnpm: boolean, f
 type Stream = { url: string; port: number; process: LocalProcessView };
 
 /** The device streams running now, by udid. */
+/**
+ * The stream's page for the Devices tab, named after its process. The tab's
+ * window outlives a stream (it hides with the phone shut down) and does not
+ * load an address it already has: a stream started again on the same port
+ * would leave the dead one's page in it. serve-sim ignores the query.
+ */
+export function pageOf(stream: { url: string; process: { id: string } } | undefined): string | null {
+  return stream ? `${stream.url}?stream=${encodeURIComponent(stream.process.id)}` : null;
+}
+
+// A process found answering once is not asked again: it is checked again only when it is a new one.
+const answered = new Set<string>();
+
+/** Whether a stream's server answers yet (its /readyz), remembered per process. */
+async function streamReady(url: string, processId: string): Promise<boolean> {
+  if (answered.has(processId)) return true;
+  const ok = (await getStatus(`${url}readyz`, 800)) === 200;
+  if (ok) answered.add(processId);
+  return ok;
+}
+
 function deviceStreams(): Map<string, Stream> {
   const out = new Map<string, Stream>();
   for (const p of listLocalProcesses()) {
@@ -334,10 +360,14 @@ async function startStream(input: { projectId: string; udid: string; name: strin
   if (os.arch() !== "arm64") throw new DeviceError("serve-sim needs an Apple silicon Mac. Use Open in Simulator instead.");
   const streams = deviceStreams();
   const running = streams.get(udid);
-  if (running && (await getStatus(`${running.url}readyz`, 3000)) === 200) return { url: running.url, processId: running.process.id };
+  const booted = parseSimctlDevices(await simctl(["list", "devices", "available", "-j"])).find((d) => d.udid === udid)?.state === "booted";
+  if (running && booted && (await getStatus(`${running.url}readyz`, 3000)) === 200) return { url: running.url, processId: running.process.id };
+  // The phone was turned off outside Nexus: its old stream is not of the phone booted now.
+  if (running && !booted) stopLocalProcess(running.process.id);
 
   await bootDevice(udid);
-  const port = running?.port ?? (await freePort(new Set([...streams.values()].map((s) => s.port))));
+  // A stopped one may hold its port a moment longer: the new one takes another.
+  const port = running && booted ? running.port : await freePort(new Set([...streams.values()].map((s) => s.port)));
   const proc = startLocalProcess({
     projectId: input.projectId,
     repo: streamKey(udid),
