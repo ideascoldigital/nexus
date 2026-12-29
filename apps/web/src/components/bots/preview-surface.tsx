@@ -44,10 +44,17 @@ const LAST_KEY = "nexux:preview-last";
 
 const tabKey = (projectId: string, instance: string) => `${projectId}#${instance}`;
 
+// While Nexus is open each tab keeps whatever page it was on, a site too:
+// switching conversations remounts the panel, and that is not "the next time
+// it opens". Gone with the app.
+const sessionAddress = new Map<string, string>();
+
 // Only an app of this project comes back on its own. A site somebody looked
 // up once is not what the panel is for the next time it opens. Each tab has
 // its own; a new tab starts where the project's last one was.
 function lastAddress(projectId: string, instance: string): string {
+  const now = sessionAddress.get(tabKey(projectId, instance));
+  if (now) return now;
   try {
     const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
     const last = all[tabKey(projectId, instance)] ?? all[projectId] ?? "";
@@ -58,6 +65,7 @@ function lastAddress(projectId: string, instance: string): string {
 }
 
 function rememberAddress(projectId: string, instance: string, url: string) {
+  sessionAddress.set(tabKey(projectId, instance), url);
   if (isPublicAddress(url)) return;
   try {
     const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
@@ -72,6 +80,7 @@ function rememberAddress(projectId: string, instance: string, url: string) {
 /** A Preview tab was closed: its address is not kept, and its windows close. */
 export function forgetPreviewTab(projectId: string, instance: string) {
   void closeNativePreview(instance);
+  sessionAddress.delete(tabKey(projectId, instance));
   try {
     const all = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Record<string, string>;
     if (!(tabKey(projectId, instance) in all)) return;
