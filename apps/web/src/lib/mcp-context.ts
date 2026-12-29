@@ -16,6 +16,7 @@ import type {
 } from "@nexux/mcp";
 
 import { runBrowserTool } from "@/services/browser-tool";
+import { deviceAction } from "@/services/devices";
 import { createTask } from "@/lib/task-manager";
 import { isPlaceKind } from "@/lib/conversation-places";
 import { setProjectDefaultPlace } from "@/services/conversation-places";
@@ -403,6 +404,12 @@ export function createMcpContext(opts: McpContextOptions = {}): NexuxContext {
       if (!opts.botId) throw new Error("The integrated browser is only available in the Nexus chat.");
       await assertProject(call.projectId);
       return runBrowserTool(call);
+    },
+    // A phone on this Mac (spec 45): only the Nexus chat, like the browser.
+    async device(call) {
+      if (!opts.botId) throw new Error("The phones on this Mac are only available in the Nexus chat.");
+      await assertProject(call.projectId);
+      return deviceAction(call);
     },
     async stopLocal(projectId: string, processId: string) {
       if (!opts.botId) throw new Error("Stopping processes on this Mac is only available in the Nexus chat.");

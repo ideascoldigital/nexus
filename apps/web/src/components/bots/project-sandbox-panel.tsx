@@ -8,7 +8,7 @@
 // it opens on its setup log, and adds a terminal once the machine is running.
 // Its left edge drags to resize it; the width is remembered per viewer.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import {
@@ -24,12 +24,14 @@ import {
   ScrollText,
   Settings,
   ListTodo,
+  Smartphone,
   SquareTerminal,
   X,
 } from "lucide-react";
 
 import { FileApart, FileGlyph, FilesSurface, type FileRef } from "@/components/bots/files-surface";
 import { startLocalProcesses, tailCommand, type LocalProcessView } from "@/components/bots/local-processes-strip";
+import { DeviceSurface } from "@/components/bots/device-surface";
 import { forgetPreviewTab, PreviewSurface } from "@/components/bots/preview-surface";
 import { OPEN_PREVIEW_EVENT, type PreviewClaim } from "@/lib/preview-requests";
 import { ProcessesSurface } from "@/components/bots/processes-surface";
@@ -44,8 +46,10 @@ import { useToast } from "@/hooks/use-toast";
 import { useT } from "@/i18n/provider";
 import type { Key, Translator } from "@/i18n/translate";
 import { BOTS_KEYS, clampDockWidth, PROJECT_PANEL_DEFAULT_WIDTH } from "@/lib/bot-layout";
+import { isMacLike } from "@/lib/bot-shortcuts";
 import type { BotShape } from "@/lib/bot-shapes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { closeNativePreview } from "@/lib/native-preview";
 import { dockerTerminalTarget } from "@/lib/terminal-target";
 import { endTerminalSession } from "@/components/terminal/terminal-sessions";
 import { newSessionId, readPanelMemory, writePanelMemory } from "@/lib/panel-memory";
@@ -58,7 +62,7 @@ const RealTerminal = dynamic(() => import("@/components/terminal/real-terminal")
   ssr: false,
 });
 
-export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "processes" | "prs" | "tasks" | "settings";
+export type SurfaceKind = "terminal" | "files" | "log" | "preview" | "devices" | "processes" | "prs" | "tasks" | "settings";
 /** Kept for the chat header's "Sandbox ▾" menu, which opens one of these. */
 export type SandboxTab = "terminal" | "log";
 
@@ -67,11 +71,24 @@ const SURFACES: { kind: SurfaceKind; label: Key<"botPanel">; key: string; icon: 
   { kind: "files", label: "surfaceFiles", key: "F", icon: FileIcon },
   { kind: "log", label: "setupLog", key: "L", icon: ScrollText },
   { kind: "preview", label: "surfacePreview", key: "P", icon: Globe },
+  { kind: "devices", label: "surfaceDevices", key: "D", icon: Smartphone },
   { kind: "processes", label: "processesTitle", key: "O", icon: Activity },
   { kind: "prs", label: "surfacePullRequests", key: "R", icon: GitPullRequest },
   { kind: "tasks", label: "todosTitle", key: "K", icon: ListTodo },
   { kind: "settings", label: "surfaceSettings", key: "S", icon: Settings },
 ];
+
+/**
+ * The surfaces this computer has: Devices (iOS simulators, spec 45) only on a
+ * Mac until Android comes. Nexus's page runs on the same computer as its
+ * server, so the browser's platform is the simulators' too.
+ */
+const onMacNow = () => isMacLike(navigator.platform || navigator.userAgent);
+const noSubscribe = () => () => {};
+function useSurfaces() {
+  const mac = useSyncExternalStore(noSubscribe, onMacNow, () => true);
+  return mac ? SURFACES : SURFACES.filter((s) => s.kind !== "devices");
+}
 
 /** A terminal keeps the place it opened in: this Mac or the sandbox. */
 type Tab = {
@@ -215,6 +232,7 @@ export function ProjectSandboxPanel({
   onClose: () => void;
 }) {
   const t = useT("botPanel");
+  const surfaces = useSurfaces();
   const sandboxes = useProjectSandboxes(projectId);
   // Dragged by its left edge; kept inside what the window allows, so the chat keeps its room.
   const [width, setWidth] = useState(() =>
@@ -318,6 +336,7 @@ export function ProjectSandboxPanel({
       for (const pane of paneLeaves(tabPanes(closing))) if (pane.session) endTerminalSession(pane.session);
     } else if (closing?.session) endTerminalSession(closing.session);
     if (closing?.kind === "preview") forgetPreviewTab(projectId, id);
+    if (closing?.kind === "devices") void closeNativePreview(id);
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
     if (active === id) setActive(rest.at(-1)?.id ?? null);
@@ -447,7 +466,7 @@ export function ProjectSandboxPanel({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || target.closest("input, textarea, select, .xterm, .cm-editor, [contenteditable]")) return;
-      const s = SURFACES.find((x) => x.key === e.key.toUpperCase());
+      const s = surfaces.find((x) => x.key === e.key.toUpperCase());
       if (s) {
         e.preventDefault();
         openSurface(s.kind, undefined, true);
@@ -534,7 +553,7 @@ export function ProjectSandboxPanel({
               <Plus className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">
-              {SURFACES.map((s) => (
+              {surfaces.map((s) => (
                 <DropdownMenuItem key={s.kind} onClick={() => openSurface(s.kind, undefined, true)}>
                   <s.icon />
                   <span className="flex-1">{s.kind === "terminal" && cwd ? t("surfaceTerminalSandbox") : t(s.label)}</span>
@@ -592,7 +611,7 @@ export function ProjectSandboxPanel({
               </p>
             )}
             <div className="w-64 space-y-0.5">
-              {SURFACES.map((s) => (
+              {surfaces.map((s) => (
                 <button
                   key={s.kind}
                   type="button"
@@ -719,6 +738,13 @@ export function ProjectSandboxPanel({
             );
           })}
         {current && activeTab?.kind === "log" && <SetupLogSurface projectId={projectId} sandbox={current} />}
+        {tabs
+          .filter((tab) => tab.kind === "devices")
+          .map((tab) => (
+            <div key={tab.id} className={cn("absolute inset-0", tab.id === active ? "block" : "hidden")}>
+              <DeviceSurface projectId={projectId} instance={tab.id} visible={tab.id === active} />
+            </div>
+          ))}
         {tabs
           .filter((tab) => tab.kind === "preview")
           .map((tab) => (

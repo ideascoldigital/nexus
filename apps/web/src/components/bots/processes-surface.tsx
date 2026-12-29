@@ -63,7 +63,7 @@ export function ProcessesSurface({
                 <button type="button" onClick={() => onOpen(p)} className="min-w-0 flex-1 text-left" title={t("procShowOutput")}>
                   <p className="flex items-baseline gap-1.5 truncate text-[13px] font-medium">
                     <span className={cn("truncate", !p.running && "text-muted-foreground")}>{p.label}</span>
-                    {p.label !== p.repo && <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">{p.repo}</span>}
+                    {p.label !== p.repo && !p.repo.startsWith("device:") && <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">{p.repo}</span>}
                     <span className="ml-auto shrink-0 font-mono text-[11px] font-normal text-muted-foreground tabular-nums">
                       {p.running ? elapsedLabel(p.startedAt, now) : crashed ? t("procEnded") : t("procStopped")}
                     </span>

@@ -67,6 +67,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSData",
   "NSDictionary",
   "NSError",
+  "NSString",
+  "NSURL",
 ] }
 # A picture of a Preview page (preview.rs preview_snapshot), shown while its
 # window steps aside for a menu. The versions wry already builds with.

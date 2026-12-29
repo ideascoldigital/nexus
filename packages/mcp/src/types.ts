@@ -9,6 +9,8 @@
  * database directly could reach every table regardless of its scopes.
  */
 
+import type { DeviceCall } from "./tools/device";
+
 /** Scope names, duplicated deliberately — see `SCOPES` below. */
 export const SCOPES = [
   "projects:read",
@@ -330,6 +332,8 @@ export type NexuxContext = {
     script?: string;
     submit?: boolean;
   }): Promise<unknown>;
+  /** A phone on this Mac — an iOS simulator — to try or test a mobile app on (spec 45). Only the Nexus chat. */
+  device(call: DeviceCall): Promise<unknown>;
   /** Stop one of those processes. Only the Nexus chat. */
   stopLocal(projectId: string, processId: string): Promise<unknown>;
   listSandboxes(projectId: string): Promise<SandboxSummary[]>;

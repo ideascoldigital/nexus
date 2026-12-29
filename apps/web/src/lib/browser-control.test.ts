@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 
 import { browserPrefs, cleanProfileName, parsePrefs } from "@/lib/browser-prefs";
 import { answerBrowserCommand, browserAttached, runBrowserCommand, takeBrowserCommand } from "@/lib/browser-control";
-import { backScript, clickScript, evalScript, snapshotScript, typeScript } from "@/lib/browser-scripts";
+import { backScript, clickScript, evalScript, snapshotScript, typeScript, typingPace } from "@/lib/browser-scripts";
 import { browserUrl, commandFor } from "@/services/browser-tool";
 
 test("a profile name is plain and short, and never the reserved one", () => {
@@ -42,6 +42,23 @@ test("an eval of one expression answers with it; a body answers with its return"
   assert.equal(await run("document.title"), "T");
   assert.equal(await run("document.title;"), "T");
   assert.equal(await run("const a = 2;\nreturn a * 3;"), 6);
+});
+
+test("typing is paced for the person to watch, and never takes long", () => {
+  assert.deepEqual(typingPace(10), { step: 1, delay: 45 });
+  for (const n of [1, 10, 80, 81, 500, 5000]) {
+    const { step, delay } = typingPace(n);
+    assert.ok(Math.ceil(n / step) * delay <= 2600, `${n} chars`);
+  }
+  assert.ok(typingPace(5000).step > 1);
+});
+
+test("Nexus's cursor never takes the person's clicks, and an eval still answers where it cannot be drawn", async () => {
+  for (const s of [clickScript({ ref: 1 }), typeScript({ ref: 1 }, "x", false), snapshotScript(), backScript()]) {
+    assert.ok(s.includes("pointer-events:none"));
+  }
+  // No window here: the cursor is skipped, the chat's value still comes back.
+  assert.equal(await (runInNewContext(evalScript("1 + 1"), {}) as Promise<unknown>), 2);
 });
 
 test("the chat's text is data inside the script, never code", () => {

@@ -1686,3 +1686,45 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 
 **Consequences:** checked by decoding its output with macOS's own reader (Vision): all 8 masks at all 4 levels, versions 1 to 40, UTF-8 and emoji — 47 of 47. The tests pin the standard's worked Reed–Solomon example, the capacity, format, version and alignment tables, and fingerprints of two outputs the reader accepted. No numeric/alphanumeric/kanji modes: they would only make some codes one size smaller.
 
+
+## D-160 — Preview: every address in the shell's webview, plain http allowed (2026-12-28)
+
+**Context:** D-140 put public sites in the shell's webview and left local addresses in a frame of Nexus's page, "which already works for them". Since D-142 the chat drives Preview through `nexux_browser`, and it can only drive the webview: a dev server on `localhost` — the thing a project's chat most wants to try — sat in a frame it could not see. Opening one in the webview did not help either: the app's bundle had no App Transport Security keys, and macOS refused every `http://` page in it (localhost, a LAN IP, a public http site), silently, leaving the previous page in place.
+**Decision:** (1) In the desktop app every address opens in the webview (`preview-surface.tsx`: `url && native`); the frame stays only for Nexus opened in a browser, and as the fallback when the shell says it cannot. (2) `apps/native/src-tauri/Info.plist` (merged by the Tauri CLI) sets `NSAllowsArbitraryLoadsInWebContent` and `NSAllowsLocalNetworking`: web content may load plain http; Nexus's own requests from Rust keep ATS's defaults.
+- **The webview, not a bridge into the frame.** The frame is another origin than Nexus's page, so the page cannot script it; the webview already has profiles, eval and snapshots.
+- **ATS for web content only.** Preview is a browser and must open what a browser opens; `NSAllowsArbitraryLoads` would also loosen the shell's own connections, which have no reason to use http.
+
+**Consequences:** a dev server's page gets the profiles (D-142) and the chat can click and read it. Local pages share the webview's cookie store with public ones. Found while trying spec 45 (serve-sim's page on `localhost:3200`); checked in a build installed on this Mac: `http://neverssl.com` now opens. The local-address change was type-checked, not yet tried in a running build.
+
+## D-161 — Devices: serve-sim in the browser, and our own tool over its endpoints (2026-12-28)
+
+**Context:** spec 45 wants a phone in the panel that the user and the chat both use. serve-sim (Expo, Apache-2.0) already captures the simulator, takes input and has a page with rotation, keyboard and tools; it also serves the accessibility tree (`/ax`), the app in front (`/appstate`) and the app's events as server-sent events, and its CLI sends taps, gestures, typing and buttons.
+**Decision:** (1) The Devices tab is the integrated browser (D-140, own instance per D-156) with no address bar, showing serve-sim started per device with `--single-device <udid> --disable-share` (no device sidebar, no Share), next to a list of the Mac's simulators drawn by Nexus. (2) The stream is a process of the project (`device:<udid>` as its repo key, so a dev server's Run does not replace it and Processes shows it), on a free port from 3200, loopback only. (3) `nexux_device` acts on the simulator, not on the page: `simctl` for boot, install, launch, deep links, screenshots and logs (`log show` by the app's executable or pid); serve-sim's CLI (run with Nexus's own node from the stream's own install, found in `ps`) for tap, gesture, type and buttons; its `/ax` stream for the screen, numbered into refs like `nexux_browser`'s snapshot.
+- **Fresh, not cached.** `/ax` answers at once with the tree it read last, which can predate the tap just made; the screen waits for the next event (≤2.5 s). `/appstate` first clears and then names the app; the first named one is used.
+- **Through fnpm, without a version.** fnpm audits serve-sim before it runs and blocks a version nobody allowed — that is the pin. It cannot audit `pkg@version` in `dlx` yet ("could not find package.json"), so the fnpm command names the package alone; without fnpm, `npx` gets the pinned version.
+- **One start per device.** The panel and the chat can ask at the same moment; starts are shared per udid.
+- **Installs only from the project's folders or DerivedData**, `.app`/`.ipa`; bundle ids, udids and log predicates are checked before they reach a command; typed text goes as an argument after `--`.
+
+**Consequences:** iOS only (phase 1), Apple silicon only for the stream. serve-sim listens on 127.0.0.1 without a token: another program on this Mac could drive the simulator. Shut down stops the device's stream too. Checked live against an iPhone 18 Pro (iOS 27.3): show in ~8 s, tap by label, screen with the app in front, swipe, screenshot, logs, deep link, home.
+
+## D-162 — Testing on the phone: simctl for clips and settings, Maestro for flows (2026-12-28)
+
+**Context:** spec 45 phase 2: the chat should leave proof (a clip), set the device the way a test needs it, and run flows the project keeps.
+**Decision:** `nexux_device` gains `record` (start/stop), `set` and `flow`, in `lib/device-testing.ts`. Recording is `simctl io recordVideo --codec=h264` in its own process group, kept in `dataDir/run/device-recordings.json` so a restart of Nexus does not orphan it, and stopped with SIGINT (what simctl needs to finish the file) — not through `local-processes`, whose stop sends SIGTERM/SIGHUP. `set` maps each setting to one simctl command and only accepts values simctl knows (appearance, content size, a latitude/longitude, a privacy verb and service, a push payload with `aps` written to a temp file). Flows are Maestro (`maestro --device <udid> test <flow> --format junit --output … --test-output-dir …`) through the login shell, so `~/.maestro/bin` and Java are found as in the user's terminal; the flow must be inside the project; the arguments go in as `$1…$4`. Nexus does not install Maestro: the tool answers with the install line and asks the chat to ask the user.
+- **Not serve-sim's `record-video`.** It works, but needs serve-sim's server running; simctl's does not, and both give H.264 at the device's size.
+- **Maestro, not XCUITest or Detox.** A flow is a YAML file a chat can write and a person can read, needs nothing in the app, and runs on Android too (phase 3).
+- **Network capture waits (2b).** It needs mitmproxy and serve-sim's session token; its own page already shows the requests to the user.
+
+**Consequences:** clips and step screenshots live under `dataDir/run/` (not cleaned up yet). Checked live on an iPhone 18 Pro: an 8 s clip (H.264, 1206×2622), dark/light, location, text size, a photos permission; a flow outside the project and a bad value are refused. A Maestro run was not tried here (not installed).
+
+## D-163 — Preview: the webview says it is Safari (2026-12-28)
+
+**Decision:** every Preview window (the app's own profile, named ones and incognito) sends the installed Safari's user agent (`Version/<CFBundleShortVersionString of /Applications/Safari.app> Safari/605.1.15`, read once per launch, a recent constant if unreadable), because a WKWebView's default one has no `Version/… Safari/…` part and sites such as Google then show "this browser version is no longer supported".
+
+## D-164 — The chat's actions in the integrated browser are shown, not hidden (2026-12-28)
+
+**Decision:** each `nexux_browser` script draws Nexus's own cursor in the page before it acts: it glides to what it clicks, ripples there, outlines the field it types in and types it letter by letter (about 2.5 s at most), sweeps the page when it reads it, and keeps a soft glow and a "Nexus" badge round the page until a few seconds after the last action. Drawn in a shadow root with `pointer-events:none` (the person's own mouse keeps working) whose words are CSS `content`, so a snapshot never reads them; removed from the page when idle.
+- **In the page, not a native overlay window.** The scripts already run there, it follows scrolling and needs no change to the shell; a site could see the element, which matters less than the person seeing what the chat does.
+- **Never what makes an action slow.** When macOS throttles a covered or hidden webview's timers (nobody watching), a pause that overruns ends the show for that action, and no action animates past 3.5 s — measured live: a 27-letter field took 2.6 s with the panel out of view instead of timing out.
+
+**Update to D-161 (2026-12-28):** serve-sim's CLI (tap, swipe, type, buttons) runs on Nexus's own `process.execPath` only when that is Node. A release built with Bun (D-141) is one executable whose command line is Nexus's server — `<it> serve-sim.js tap …` would start a second Nexus — so there it runs on the user's node, found once through their login shell (`command -v node`), the same node the stream runs on through `fnpm dlx`/`npx`. Checked under Bun 1.5.0: a button press reaches the simulator and serve-sim's event streams read the same as under Node.

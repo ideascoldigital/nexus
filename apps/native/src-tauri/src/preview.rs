@@ -177,6 +177,51 @@ fn wrap_script(id: &str, script: &str) -> Result<String, String> {
     ))
 }
 
+/// The Safari version said when the installed one cannot be read.
+#[cfg(any(target_os = "macos", test))]
+const SAFARI_FALLBACK: &str = "26.2";
+
+/// Safari's user agent for a version (D-163). A WKWebView's own has no
+/// `Version/… Safari/…` part, and Google takes it for an old browser ("This
+/// browser version is no longer supported"). "Intel Mac OS X 10_15_7" is what
+/// Safari itself says on every Mac: Apple froze it. Anything that is not a
+/// plain dotted number is the fallback's.
+#[cfg(any(target_os = "macos", test))]
+fn safari_user_agent(version: Option<&str>) -> String {
+    let version = version
+        .map(str::trim)
+        .filter(|v| {
+            (1..=16).contains(&v.len())
+                && v.starts_with(|c: char| c.is_ascii_digit())
+                && v.chars().all(|c| c.is_ascii_digit() || c == '.')
+        })
+        .unwrap_or(SAFARI_FALLBACK);
+    format!(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+         (KHTML, like Gecko) Version/{version} Safari/605.1.15"
+    )
+}
+
+/// The installed Safari's user agent, read once per launch.
+#[cfg(target_os = "macos")]
+fn user_agent() -> &'static str {
+    static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    UA.get_or_init(|| {
+        let version = std::process::Command::new("/usr/bin/plutil")
+            .args([
+                "-extract",
+                "CFBundleShortVersionString",
+                "raw",
+                "/Applications/Safari.app/Contents/Info.plist",
+            ])
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| String::from_utf8(out.stdout).ok());
+        safari_user_agent(version.as_deref())
+    })
+}
+
 /// A rectangle of the main window's content, in its logical pixels, as a place
 /// on the screen. `None` when it is not a rectangle anything could be shown in.
 #[cfg(any(target_os = "macos", test))]
@@ -294,7 +339,7 @@ pub async fn preview_show(
             Some(window) => {
                 // Already there (a redirect or a followed link, echoed back by
                 // the address bar), or already asked for: nothing to load again.
-                let there = window.url().map(|now| now == url).unwrap_or(false);
+                let there = url_of(&window).is_some_and(|now| now == url);
                 let asked = before.as_ref().filter(|s| s.profile == profile).map(|s| &s.url) == Some(&url);
                 if !there && !asked {
                     window.navigate(url).map_err(|e| e.to_string())?;
@@ -309,6 +354,8 @@ pub async fn preview_show(
                 let whose = serde_json::to_string(&instance).map_err(|e| e.to_string())?;
                 let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
                     .title("Preview")
+                    // Every profile's window, incognito too: sites see Safari.
+                    .user_agent(user_agent())
                     .decorations(false)
                     .shadow(false)
                     .resizable(false)
@@ -367,6 +414,30 @@ pub async fn preview_show(
         }
         Ok(())
     }
+}
+
+/// Where a window's page is, or `None` when it is nowhere: a webview whose
+/// first load failed or was called off has no address at all. Asked of WebKit
+/// itself, because tauri's `url()` unwraps that address (wry 0.55,
+/// `url_from_webview`; an error from wry 0.57 on) and, with `panic = "abort"`,
+/// a page that never loaded took the whole app down at the next `preview_show`.
+#[cfg(target_os = "macos")]
+fn url_of(window: &WebviewWindow) -> Option<Url> {
+    use objc2_web_kit::WKWebView;
+    use std::sync::mpsc;
+
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    window
+        .with_webview(move |webview| {
+            // SAFETY: on macOS the platform webview is the window's WKWebView,
+            // alive while its window is; this closure runs on the main thread.
+            let view = unsafe { &*(webview.inner() as *const WKWebView) };
+            let at = unsafe { view.URL() }.and_then(|url| url.absoluteString());
+            let _ = tx.send(at.map(|at| at.to_string()));
+        })
+        .ok()?;
+    // No answer at all (the closure was dropped: the app is closing) is `None` too.
+    Url::parse(&rx.recv().ok()??).ok()
 }
 
 /// An instance's window, if any: its profile's.
@@ -678,6 +749,22 @@ mod tests {
         assert_eq!(ctl_answer(&u("https://example.com/abc?d=1")), None);
         assert!(!may_navigate(&u("nexuxctl://r/abc?d=1")));
         assert!(wrap_script("i\"d", "1+1").unwrap().contains("nexuxctl://r/"));
+    }
+
+    #[test]
+    fn the_preview_says_it_is_safari() {
+        let ua = |v: &str| {
+            format!(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+                 (KHTML, like Gecko) Version/{v} Safari/605.1.15"
+            )
+        };
+        assert_eq!(safari_user_agent(Some("26.2")), ua("26.2"));
+        assert_eq!(safari_user_agent(Some("27.3.1\n")), ua("27.3.1"));
+        assert_eq!(safari_user_agent(None), ua(SAFARI_FALLBACK));
+        assert_eq!(safari_user_agent(Some("")), ua(SAFARI_FALLBACK));
+        assert_eq!(safari_user_agent(Some("26) Evil/1")), ua(SAFARI_FALLBACK));
+        assert_eq!(safari_user_agent(Some(".1")), ua(SAFARI_FALLBACK));
     }
 
     #[test]
