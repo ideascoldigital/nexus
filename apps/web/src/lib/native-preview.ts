@@ -107,9 +107,19 @@ function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
 // Each Preview tab is an *instance* with windows of its own (D-156): it shows,
 // hides, reloads and closes by its id, so two tabs never share a page.
 
+/**
+ * The page's width in the units of `panelRect` (its pixels times its zoom).
+ * Linux's shell measures it against the webview's real width, so the panel
+ * lands right however that WebKit applies the zoom (D-165). Pure.
+ */
+export function viewportWidth(innerWidth: number, zoom: number): number {
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  return Math.round(innerWidth * z);
+}
+
 /** Open it, send it somewhere else, or move it: whichever of the three changed. */
 export const showNativePreview = (url: string, rect: PanelRect, profile = "", instance = "") =>
-  call("preview_show", { url, ...rect, profile, instance });
+  call("preview_show", { url, ...rect, profile, instance, viewportWidth: viewportWidth(window.innerWidth, zoomStore.get()) });
 /** Off the screen, its page still loaded: one instance's, or every one's. */
 export const hideNativePreview = (instance?: string) =>
   call("preview_hide", instance === undefined ? {} : { instance }).catch(() => undefined);

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { onNativePreviewNavigated, panelPlace, panelRect, probePoints, shellHasPreview } from "./native-preview";
+import { onNativePreviewNavigated, panelPlace, panelRect, probePoints, shellHasPreview, viewportWidth } from "./native-preview";
+
+test("the page's width goes in the same units as the panel's rectangle", () => {
+  assert.equal(viewportWidth(1280, 1.25), 1600);
+  assert.equal(viewportWidth(1280, 1), 1280);
+  assert.equal(viewportWidth(1280, Number.NaN), 1280);
+  assert.equal(viewportWidth(1280, 0), 1280);
+});
 
 test("the preview's own webview is there on macOS and Linux, not on Windows", () => {
   assert.equal(shellHasPreview("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"), true);
