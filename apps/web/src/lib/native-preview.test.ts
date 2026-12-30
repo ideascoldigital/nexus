@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { onNativePreviewNavigated, panelPlace, panelRect, probePoints } from "./native-preview";
+import { onNativePreviewNavigated, panelPlace, panelRect, probePoints, shellHasPreview } from "./native-preview";
+
+test("the preview's own webview is there on macOS and Linux, not on Windows", () => {
+  assert.equal(shellHasPreview("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"), true);
+  assert.equal(shellHasPreview("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)"), true);
+  assert.equal(shellHasPreview("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/131.0"), false);
+  assert.equal(shellHasPreview("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"), false);
+});
 
 test("the panel's box reaches the shell in the window's pixels", () => {
   assert.deepEqual(panelRect({ left: 900, top: 80.4, width: 380, height: 600 }, 1), { x: 900, y: 80, width: 380, height: 600 });

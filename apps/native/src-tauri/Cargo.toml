@@ -39,6 +39,12 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Threading",
 ] }
 
+# The Preview panel's webview on Linux (D-165): the same gtk and WebKitGTK
+# that tauri and wry use, to lay it over the panel inside the main window.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+
 # The Preview window (preview.rs) is tied to the main one by hand: AppKit lets
 # go of a child window when it is ordered out, and tauri has no call to tie it
 # again. The version tao and wry already build with.

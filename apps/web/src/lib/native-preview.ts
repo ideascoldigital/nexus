@@ -14,9 +14,18 @@ function shell(): Shell | null {
   return (window as unknown as { __TAURI_INTERNALS__?: Shell }).__TAURI_INTERNALS__ ?? null;
 }
 
-/** macOS in the desktop app: the only place the shell has this window so far. */
+/**
+ * Whether the desktop shell on a system has the preview's own webview: macOS
+ * (a window over the panel, D-140) and Linux (a webview inside the window,
+ * D-165). Not Windows yet. Pure.
+ */
+export function shellHasPreview(userAgent: string): boolean {
+  return /Mac/i.test(userAgent) || (/Linux/i.test(userAgent) && !/Android/i.test(userAgent));
+}
+
+/** In the desktop app, on a system whose shell has the preview's webview. */
 export function hasNativePreview(): boolean {
-  return shell() !== null && /Mac/i.test(navigator.userAgent);
+  return shell() !== null && shellHasPreview(navigator.userAgent);
 }
 
 export type PanelRect = { x: number; y: number; width: number; height: number };

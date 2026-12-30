@@ -2086,6 +2086,7 @@ name = "nexux"
 version = "0.5.54"
 dependencies = [
  "block2",
+ "gtk",
  "mac-notification-sys",
  "objc2-app-kit",
  "objc2-foundation",
@@ -2098,6 +2099,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
+ "webkit2gtk",
  "windows-sys 0.61.2",
 ]
 
