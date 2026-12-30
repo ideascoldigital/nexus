@@ -34,7 +34,7 @@ use webkit2gtk::{
     WebViewExt, WebsiteDataManagerExt,
 };
 
-use super::{base64, clean_instance, clean_profile, ctl_answer, may_navigate, overlay_rect, store_id, wrap_script, Rect, INCOGNITO};
+use super::{base64, clean_instance, clean_profile, ctl_answer, fit_to_page, may_navigate, overlay_rect, store_id, wrap_script, Rect, INCOGNITO};
 
 /// What an instance asked for last (as on macOS: the address asked for, told
 /// apart from where its page went on its own).
@@ -48,6 +48,10 @@ struct Shown {
 struct Inner {
     /// The page's webview wrapped, once, in the overlay the previews go on.
     overlay: Option<gtk::Overlay>,
+    /// The window's box the page sits in, as wide as the page's webview: its
+    /// width says how the page's pixels map to the window's. Not the webview's
+    /// own, which right after the move into the overlay is not laid out yet.
+    vbox: Option<gtk::Box>,
     shown: HashMap<String, Shown>,
     /// (instance, profile) → its view.
     views: HashMap<(String, String), WebView>,
@@ -124,6 +128,7 @@ fn overlay(app: &AppHandle, inner: &mut Inner) -> Result<gtk::Overlay, String> {
         page.grab_focus();
     }
     inner.overlay = Some(overlay.clone());
+    inner.vbox = Some(vbox);
     Ok(overlay)
 }
 
@@ -303,14 +308,25 @@ fn drop_view(overlay: Option<&gtk::Overlay>, view: &WebView) {
     }
 }
 
-pub(super) async fn show(app: AppHandle, url: Url, rect: Rect, profile: Option<String>, instance: Option<String>) -> Result<(), String> {
-    let place_at = overlay_rect(rect).ok_or("not a place to show anything")?;
+pub(super) async fn show(
+    app: AppHandle,
+    url: Url,
+    rect: Rect,
+    viewport: Option<f64>,
+    profile: Option<String>,
+    instance: Option<String>,
+) -> Result<(), String> {
+    overlay_rect(rect).ok_or("not a place to show anything")?;
     let profile = clean_profile(profile);
     let instance = clean_instance(instance);
     on_main(&app, move |app| {
         INNER.with(|cell| -> Result<(), String> {
             let mut inner = cell.borrow_mut();
             let overlay = overlay(app, &mut inner)?;
+            // The page's pixels as the window's: measured, not assumed — how a
+            // zoom reaches getBoundingClientRect differs between WebKitGTKs.
+            let page_width = inner.vbox.as_ref().map_or(0.0, |b| b.allocated_width() as f64);
+            let place_at = overlay_rect(fit_to_page(rect, page_width, viewport)).ok_or("not a place to show anything")?;
             let before = inner
                 .shown
                 .insert(instance.clone(), Shown { url: url.clone(), visible: true, profile: profile.clone() });

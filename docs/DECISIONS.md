@@ -1741,3 +1741,5 @@ A project's chat was one long thread: every task piled on the same Claude sessio
 - **Windows keeps the notice and the system browser** for now.
 
 Checked in a Linux container (Debian, WebKitGTK 4.1, Xvfb, arm64) with the shell's debug build: github.com shown on the panel's rectangle under the menu bar, the address told back, `document.title` through `nexuxctl://`, a snapshot, moved and resized, hidden, an incognito view, clicks on the page and on the site. Not yet on a Wayland compositor.
+
+**Update (2026-12-30):** on Omarchy (Hyprland, Arch's WebKitGTK) the preview landed about ×1.25 off — shifted right and down and too big — because the page's rectangle (its pixels times Nexus's zoom) did not come to the window's pixels there as it does on Debian's WebKitGTK. The page now also sends its viewport's width in the same units, and the shell scales the rectangle by the window box's width over it (`fit_to_page`): measured, so right however a WebKitGTK applies the zoom; ratio 1 where it already was. The box (`default_vbox`), not the webview, is measured: right after the move into the overlay the webview is not laid out yet (width 1).

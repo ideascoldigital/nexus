@@ -252,6 +252,24 @@ fn screen_rect(
     ))
 }
 
+/// The panel's rectangle in the page webview's own pixels on Linux. The page
+/// sends it, and its viewport's width, in its pixels times its zoom; the
+/// webview's width in the window is what those pixels come to. Their ratio
+/// maps one to the other whatever WebKit did with the zoom (a WebKitGTK whose
+/// rectangles already carried it put the preview ×1.25 off, at zoom 1.25).
+/// Unchanged without a viewport, or when the ratio is not a sane one.
+#[cfg(any(target_os = "linux", test))]
+fn fit_to_page(rect: Rect, page_width: f64, viewport: Option<f64>) -> Rect {
+    let Some(viewport) = viewport.filter(|v| v.is_finite() && *v >= 1.0) else {
+        return rect;
+    };
+    let k = page_width / viewport;
+    if !k.is_finite() || !(0.2..=5.0).contains(&k) || page_width < 1.0 {
+        return rect;
+    }
+    (rect.0 * k, rect.1 * k, rect.2 * k, rect.3 * k)
+}
+
 /// The panel's rectangle as a place in the window's own (logical) pixels, for
 /// the overlay that holds the preview on Linux: whole pixels, nothing empty,
 /// absurd or off the top-left. `None` when nothing could be shown there.
@@ -308,19 +326,22 @@ pub async fn preview_show(
     height: f64,
     profile: Option<String>,
     instance: Option<String>,
+    viewport_width: Option<f64>,
 ) -> Result<(), String> {
     let url = site_url(&url)?;
     #[cfg(target_os = "linux")]
     {
-        linux::show(app, url, (x, y, width, height), profile, instance).await
+        linux::show(app, url, (x, y, width, height), viewport_width, profile, instance).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (app, url, x, y, width, height, profile, instance);
+        let _ = (app, url, x, y, width, height, profile, instance, viewport_width);
         Err(UNSUPPORTED.into())
     }
     #[cfg(target_os = "macos")]
     {
+        // AppKit places by the window's own geometry and the page's zoom (D-140).
+        let _ = viewport_width;
         let rect = (x, y, width, height);
         let profile = clean_profile(profile);
         let instance = clean_instance(instance);
@@ -798,6 +819,19 @@ mod tests {
         assert_eq!(safari_user_agent(Some("")), ua(SAFARI_FALLBACK));
         assert_eq!(safari_user_agent(Some("26) Evil/1")), ua(SAFARI_FALLBACK));
         assert_eq!(safari_user_agent(Some(".1")), ua(SAFARI_FALLBACK));
+    }
+
+    #[test]
+    fn the_page_pixels_are_measured_against_the_webview() {
+        let r = (100.0, 80.0, 800.0, 600.0);
+        // Rectangles that already carried a 1.25 zoom, multiplied by it again.
+        assert_eq!(fit_to_page((125.0, 100.0, 1000.0, 750.0), 1600.0, Some(2000.0)), r);
+        assert_eq!(fit_to_page(r, 1600.0, Some(1600.0)), r);
+        assert_eq!(fit_to_page(r, 1600.0, None), r);
+        assert_eq!(fit_to_page(r, 0.0, Some(1600.0)), r);
+        assert_eq!(fit_to_page(r, 1600.0, Some(0.0)), r);
+        assert_eq!(fit_to_page(r, 1600.0, Some(f64::NAN)), r);
+        assert_eq!(fit_to_page(r, 1600.0, Some(16.0)), r);
     }
 
     #[test]
