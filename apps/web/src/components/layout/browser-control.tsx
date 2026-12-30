@@ -3,7 +3,7 @@
 // The integrated browser, outside its panel (D-142): the question a link asks
 // ("where do you want it?") and the bridge that lets the chat drive it.
 // Both are optional — a link goes to the system's browser until someone says
-// otherwise, and nothing is polled outside the desktop app on macOS.
+// otherwise, and nothing is polled outside the desktop app on macOS and Linux.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
@@ -154,7 +154,7 @@ async function execute({ command }: Queued): Promise<unknown> {
   }
 }
 
-/** Polls Nexus's server for commands the chat queued, and answers them. Desktop app on macOS only. */
+/** Polls Nexus's server for commands the chat queued, and answers them. Desktop app on macOS and Linux only. */
 export function BrowserBridge() {
   useEffect(() => {
     if (!hasNativePreview()) return;

@@ -1,7 +1,7 @@
 // Remote control of the integrated browser (D-142): the hand-off between the
 // chat's `nexux_browser` tool (server side) and Nexus's page (which owns the
 // webview). The tool queues a command; the page — polling, only inside the
-// desktop app on macOS — takes it, drives the webview and answers.
+// desktop app on macOS and Linux — takes it, drives the webview and answers.
 //
 // In memory, on one `globalThis` slot: Next may load this module once per route.
 
@@ -44,7 +44,7 @@ export function runBrowserCommand(command: BrowserCommand, timeoutMs = 30_000): 
     return Promise.resolve({
       ok: false,
       error:
-        "No integrated browser is attached. It needs the Nexus desktop app on macOS, open and in the foreground — remote control runs through its Preview panel.",
+        "No integrated browser is attached. It needs the Nexus desktop app on macOS or Linux, open and in the foreground — remote control runs through its Preview panel.",
     });
   }
   const id = Math.random().toString(36).slice(2) + Date.now().toString(36);

@@ -31,11 +31,15 @@
 //! navigating to `nexuxctl://…`, which `on_navigation` takes and cancels — a
 //! webview's `eval` returns nothing, and the site has no IPC to answer with.
 //!
-//! macOS only for now: a child window follows its parent there. On Windows and
-//! Linux it does not (and Wayland places no window at all), so those keep the
-//! panel's notice and the system browser.
+//! macOS: a child window follows its parent there. Linux (D-165, `linux.rs`):
+//! no window — one does not follow its parent, Wayland places none and a tiling
+//! compositor tiles it — but a WebKitWebView laid over the panel inside the
+//! main window. Windows keeps the panel's notice and the system browser.
 
 use tauri::{AppHandle, Url};
+
+#[cfg(target_os = "linux")]
+mod linux;
 
 #[cfg(target_os = "macos")]
 use std::{collections::HashMap, sync::Mutex};
@@ -50,11 +54,11 @@ use tauri::{
 pub const LABEL: &str = "preview";
 const INCOGNITO: &str = "incognito";
 const CTL_SCHEME: &str = "nexuxctl";
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const UNSUPPORTED: &str = "the preview window is not available on this system";
 
 /// A rectangle of the main window's content, in its logical pixels.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 type Rect = (f64, f64, f64, f64);
 
 /// A place on the screen, in its physical pixels: where, and how big.
@@ -103,13 +107,13 @@ pub fn site_url(raw: &str) -> Result<Url, String> {
 }
 
 /// What a page inside the preview may navigate to on its own.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn may_navigate(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "about" | "blob" | "data")
 }
 
 /// A profile's name as the page may send it: short, plain, never empty by accident.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn clean_profile(raw: Option<String>) -> String {
     let name: String = raw
         .unwrap_or_default()
@@ -123,7 +127,7 @@ fn clean_profile(raw: Option<String>) -> String {
 
 /// An instance's id as the page may send it (a tab's id); "" for a page that
 /// sends none, which then has one preview as before.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn clean_instance(raw: Option<String>) -> String {
     raw.unwrap_or_default()
         .chars()
@@ -134,7 +138,7 @@ fn clean_instance(raw: Option<String>) -> String {
 
 /// A name as the 16 bytes a cookie store is identified by: the same name, the
 /// same store, every launch. Two FNV-1a passes, the second seeded differently.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn store_id(name: &str) -> [u8; 16] {
     let pass = |seed: u64| {
         let mut h = seed;
@@ -152,7 +156,7 @@ fn store_id(name: &str) -> [u8; 16] {
 }
 
 /// What a script sent back: `nexuxctl://r/<id>?d=<json>` → (id, json).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn ctl_answer(url: &Url) -> Option<(String, String)> {
     if url.scheme() != CTL_SCHEME {
         return None;
@@ -164,7 +168,7 @@ fn ctl_answer(url: &Url) -> Option<(String, String)> {
 
 /// The script run for `preview_eval`: the page's own code, awaited, its answer
 /// (or its error) sent back as JSON through the navigation channel.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn wrap_script(id: &str, script: &str) -> Result<String, String> {
     let id = serde_json::to_string(id).map_err(|e| e.to_string())?;
     // The script is spliced in as code, not passed to `eval`: a site's CSP can
@@ -248,6 +252,19 @@ fn screen_rect(
     ))
 }
 
+/// The panel's rectangle as a place in the window's own (logical) pixels, for
+/// the overlay that holds the preview on Linux: whole pixels, nothing empty,
+/// absurd or off the top-left. `None` when nothing could be shown there.
+#[cfg(any(target_os = "linux", test))]
+fn overlay_rect(rect: Rect) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, width, height) = rect;
+    let ok = |v: f64| v.is_finite() && (0.0..=100_000.0).contains(&v);
+    if !(ok(x) && ok(y) && ok(width) && ok(height)) || width < 1.0 || height < 1.0 {
+        return None;
+    }
+    Some((x.round() as i32, y.round() as i32, width.round() as i32, height.round() as i32))
+}
+
 #[cfg(target_os = "macos")]
 fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window("main").ok_or_else(|| "no main window".to_string())
@@ -293,7 +310,11 @@ pub async fn preview_show(
     instance: Option<String>,
 ) -> Result<(), String> {
     let url = site_url(&url)?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::show(app, url, (x, y, width, height), profile, instance).await
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, url, x, y, width, height, profile, instance);
         Err(UNSUPPORTED.into())
@@ -520,7 +541,9 @@ pub fn follow_main(_app: &AppHandle) {}
 /// are too.
 #[tauri::command]
 pub async fn preview_hide(app: AppHandle, instance: Option<String>, close: Option<bool>) -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    linux::hide(app, instance, close.unwrap_or(false)).await?;
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = (app, instance, close);
     #[cfg(target_os = "macos")]
     {
@@ -570,7 +593,9 @@ pub async fn preview_hide(app: AppHandle, instance: Option<String>, close: Optio
 /// Load an instance's page again (the one shown last, with none named).
 #[tauri::command]
 pub async fn preview_reload(app: AppHandle, instance: Option<String>) -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    linux::reload(app, instance).await?;
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = (app, instance);
     #[cfg(target_os = "macos")]
     {
@@ -587,7 +612,7 @@ pub async fn preview_reload(app: AppHandle, instance: Option<String>) -> Result<
 }
 
 /// Standard base64, padded: how a picture travels back to the page as a `data:` URL.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn base64(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -622,7 +647,11 @@ fn jpeg(image: &objc2_app_kit::NSImage) -> Option<Vec<u8>> {
 /// does not blink out every time a menu opens.
 #[tauri::command]
 pub async fn preview_snapshot(app: AppHandle, instance: Option<String>) -> Result<String, String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::snapshot(app, instance).await
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, instance);
         Err(UNSUPPORTED.into())
@@ -671,7 +700,11 @@ pub async fn preview_snapshot(app: AppHandle, instance: Option<String>) -> Resul
 /// this — the previewed site has no IPC.
 #[tauri::command]
 pub async fn preview_eval(app: AppHandle, id: String, script: String) -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::eval(app, id, script).await
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, id, script);
         Err(UNSUPPORTED.into())
@@ -765,6 +798,15 @@ mod tests {
         assert_eq!(safari_user_agent(Some("")), ua(SAFARI_FALLBACK));
         assert_eq!(safari_user_agent(Some("26) Evil/1")), ua(SAFARI_FALLBACK));
         assert_eq!(safari_user_agent(Some(".1")), ua(SAFARI_FALLBACK));
+    }
+
+    #[test]
+    fn the_panel_rectangle_is_a_place_in_the_window() {
+        assert_eq!(overlay_rect((10.4, 20.6, 300.5, 200.0)), Some((10, 21, 301, 200)));
+        assert_eq!(overlay_rect((0.0, 0.0, 0.5, 200.0)), None);
+        assert_eq!(overlay_rect((-5.0, 0.0, 10.0, 10.0)), None);
+        assert_eq!(overlay_rect((0.0, f64::NAN, 10.0, 10.0)), None);
+        assert_eq!(overlay_rect((0.0, 0.0, 1e9, 10.0)), None);
     }
 
     #[test]
