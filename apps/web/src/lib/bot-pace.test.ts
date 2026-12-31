@@ -46,7 +46,10 @@ test("what does not fit in today's window finishes in tomorrow's, not at night",
   const dates = paceSchedule({ count: 3, hours: "08:00-12:00", from: at(11, 50) });
   assert.equal(dates[0]!.getHours(), 11, "the first still goes out now");
   assert.equal(dates[1]!.getHours(), 8, "the second waits for the window to open");
-  assert.equal(dates[1]!.getDate(), at(11, 50).getDate() + 1);
+  // Tomorrow as a date, not today's day plus one: on the 31st that is 32.
+  const tomorrow = at(11, 50);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  assert.equal(dates[1]!.getDate(), tomorrow.getDate());
   assert.equal(dates[2]!.getTime() - dates[1]!.getTime(), 30 * 60_000);
   assert.equal(spillsToTomorrow(dates), true, "the user is told before approving");
 });
